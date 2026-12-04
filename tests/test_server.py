@@ -20,9 +20,11 @@ class MovieScheduleServerTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls._orig_presets_path = app.PRESETS_PATH
         cls._orig_data_dir = app.DATA_DIR
+        cls._orig_template_dir = app.TEMPLATE_DIR
         cls._tmpdir = tempfile.TemporaryDirectory()
-        app.DATA_DIR = Path(cls._tmpdir.name)
+        app.DATA_DIR = Path(cls._tmpdir.name) / "data"
         app.PRESETS_PATH = app.DATA_DIR / "presets.json"
+        app.TEMPLATE_DIR = Path(cls._tmpdir.name) / "template"
 
         cls.server = app.create_server(host="127.0.0.1", port=0)
         cls.port = cls.server.server_address[1]
@@ -36,6 +38,7 @@ class MovieScheduleServerTests(unittest.TestCase):
         cls.server.server_close()
         app.DATA_DIR = cls._orig_data_dir
         app.PRESETS_PATH = cls._orig_presets_path
+        app.TEMPLATE_DIR = cls._orig_template_dir
         cls._tmpdir.cleanup()
 
     def _request(self, path: str, method: str = "GET", body: dict | None = None, headers: dict | None = None):
@@ -161,6 +164,59 @@ class MovieScheduleServerTests(unittest.TestCase):
         html = b"".join(wsgi.application(environ2, start_response))
         self.assertEqual(captured["status"], "200 OK")
         self.assertIn(b"CineSchedule Studio", html)
+
+    def test_template_folder_lifecycle(self) -> None:
+        # Initially empty -> no firstTemplate
+        status, _, body = self._request("/api/templates")
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertEqual(payload["templates"], [])
+        self.assertIsNone(payload["firstTemplate"])
+
+        # Upload a secondary template first
+        status, _, body = self._request(
+            "/api/templates",
+            method="POST",
+            body={
+                "filename": "alpha.json",
+                "content": json.dumps({"header": {"theaterName": "Alpha Cinema"}, "movies": []}),
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue((app.TEMPLATE_DIR / "alpha.json").is_file())
+
+        # Upload template.json -> should be sorted first automatically
+        status, _, body = self._request(
+            "/api/templates",
+            method="POST",
+            body={
+                "filename": "template.json",
+                "data": {"header": {"theaterName": "Main Template Theater"}, "movies": []},
+            },
+        )
+        self.assertEqual(status, 200)
+
+        status, _, body = self._request("/api/templates")
+        self.assertEqual(status, 200)
+        listed = json.loads(body)
+        self.assertEqual([t["filename"] for t in listed["templates"]], ["template.json", "alpha.json"])
+        self.assertEqual(listed["firstTemplate"]["filename"], "template.json")
+        self.assertEqual(listed["firstTemplate"]["data"]["header"]["theaterName"], "Main Template Theater")
+
+        # Load specific template
+        status, _, body = self._request("/api/templates/alpha.json")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["data"]["header"]["theaterName"], "Alpha Cinema")
+
+        # Path traversal blocked
+        status, _, _ = self._request("/api/templates/..%2Fapp.py")
+        self.assertEqual(status, 400)
+
+        # Delete templates
+        status, _, body = self._request("/api/templates/template.json", method="DELETE")
+        self.assertEqual(status, 200)
+        self.assertEqual([t["filename"] for t in json.loads(body)["templates"]], ["alpha.json"])
+        self._request("/api/templates/alpha.json", method="DELETE")
 
 
 if __name__ == "__main__":

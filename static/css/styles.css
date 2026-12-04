@@ -146,6 +146,12 @@ code {
   margin: 0 2px;
 }
 
+.top-template-select {
+  max-width: 210px;
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}
+
 .status-dot {
   width: 8px;
   height: 8px;

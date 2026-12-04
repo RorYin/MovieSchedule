@@ -5,6 +5,7 @@
 (() => {
   const STORAGE_KEY = "cineschedule_state_v1";
   const TMDB_LOCAL_KEY = "cineschedule_tmdb_key";
+  const ACTIVE_TEMPLATE_KEY = "cineschedule_active_template";
 
   const QUICK_TIMES = ["10:00 AM", "1:15 PM", "4:30 PM", "7:30 PM", "10:15 PM"];
 
@@ -1406,6 +1407,7 @@
 
   document.getElementById("btnPresets").addEventListener("click", () => {
     loadPresetsList();
+    refreshTemplatesFolderUI();
     openModal("presetsModal");
   });
 
@@ -1427,6 +1429,237 @@
       nameInput.value = "";
       renderPresetsList(data.presets || []);
       showToast(`Saved preset "${name}"`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  // --- Template Folder (template/*.json) Management ---
+  function applyTemplateData(rawPreset) {
+    state = deepMerge(defaultState(), rawPreset);
+    if (Array.isArray(state.movies)) {
+      state.movies = state.movies.map((m) => ({
+        ...m,
+        uid: m.uid || cryptoRandomId(),
+        language: window.CineRenderer.formatLanguageFull(m.language || ""),
+        isDciFlat: Boolean(m.isDciFlat),
+      }));
+    }
+    populateFormFromState();
+    renderMoviesList();
+    scheduleRender();
+  }
+
+  function populateTopTemplateSelect(templates, activeFilename) {
+    const sel = document.getElementById("topTemplateSelect");
+    sel.innerHTML = "";
+    if (templates.length) {
+      for (const tpl of templates) {
+        const opt = document.createElement("option");
+        opt.value = tpl.filename;
+        opt.textContent = tpl.name || tpl.filename;
+        sel.appendChild(opt);
+      }
+      const defOpt = document.createElement("option");
+      defOpt.value = "__user_default__";
+      defOpt.textContent = "Default Template (Built-in)";
+      sel.appendChild(defOpt);
+      sel.value = activeFilename && templates.some((t) => t.filename === activeFilename)
+        ? activeFilename
+        : activeFilename === "__user_default__"
+          ? "__user_default__"
+          : templates[0].filename;
+    } else {
+      const defOpt = document.createElement("option");
+      defOpt.value = "__default__";
+      defOpt.textContent = "Default Template";
+      sel.appendChild(defOpt);
+      sel.value = "__default__";
+    }
+  }
+
+  function renderTemplatesFolderList(templates) {
+    const listEl = document.getElementById("templatesFolderList");
+    if (!listEl) return;
+    listEl.innerHTML = "";
+    if (!templates.length) {
+      listEl.innerHTML = `<p class="muted small">No <code>.json</code> files found in <code>template/</code>. Currently using the built-in default template.</p>`;
+      return;
+    }
+    const active = localStorage.getItem(ACTIVE_TEMPLATE_KEY) || templates[0].filename;
+    for (const tpl of templates) {
+      const row = document.createElement("div");
+      row.className = "preset-row";
+      const labelWrap = document.createElement("div");
+      const strong = document.createElement("strong");
+      strong.textContent = tpl.name || tpl.filename;
+      const sub = document.createElement("div");
+      sub.className = "muted small";
+      sub.textContent = `template/${tpl.filename}${tpl.filename === active ? " • Active" : ""}`;
+      labelWrap.append(strong, sub);
+
+      const btns = document.createElement("div");
+      btns.className = "inline-actions";
+
+      const useBtn = document.createElement("button");
+      useBtn.type = "button";
+      useBtn.className = "btn btn-secondary btn-xs";
+      useBtn.textContent = tpl.filename === active ? "Reload" : "Use";
+      useBtn.addEventListener("click", async () => {
+        await selectAndLoadTemplate(tpl.filename);
+        closeModal("presetsModal");
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-ghost btn-xs";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", async () => {
+        const resp = await fetch(`/api/templates/${encodeURIComponent(tpl.filename)}`, { method: "DELETE" });
+        const data = await resp.json();
+        const remaining = data.templates || [];
+        if (localStorage.getItem(ACTIVE_TEMPLATE_KEY) === tpl.filename) {
+          localStorage.removeItem(ACTIVE_TEMPLATE_KEY);
+        }
+        populateTopTemplateSelect(remaining, localStorage.getItem(ACTIVE_TEMPLATE_KEY));
+        renderTemplatesFolderList(remaining);
+        showToast(`Deleted "${tpl.filename}"`);
+      });
+
+      btns.append(useBtn, delBtn);
+      row.append(labelWrap, btns);
+      listEl.appendChild(row);
+    }
+  }
+
+  async function refreshTemplatesFolderUI() {
+    try {
+      const resp = await fetch("/api/templates");
+      const data = await resp.json();
+      const templates = data.templates || [];
+      populateTopTemplateSelect(templates, localStorage.getItem(ACTIVE_TEMPLATE_KEY));
+      renderTemplatesFolderList(templates);
+      return data;
+    } catch (_) {
+      return { templates: [], firstTemplate: null };
+    }
+  }
+
+  async function selectAndLoadTemplate(filename) {
+    if (filename === "__default__" || filename === "__user_default__") {
+      localStorage.setItem(ACTIVE_TEMPLATE_KEY, filename);
+      const fresh = defaultState();
+      fresh.movies = createSampleMovies();
+      applyTemplateData(fresh);
+      showToast("Loaded built-in default template");
+      return;
+    }
+    try {
+      const resp = await fetch(`/api/templates/${encodeURIComponent(filename)}`);
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Could not load template");
+      localStorage.setItem(ACTIVE_TEMPLATE_KEY, data.filename);
+      applyTemplateData(data.data);
+      document.getElementById("topTemplateSelect").value = data.filename;
+      showToast(`Loaded template "${data.filename}"`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function initTemplatesFromServer() {
+    try {
+      const resp = await fetch("/api/templates");
+      const data = await resp.json();
+      const templates = data.templates || [];
+      const storedActive = localStorage.getItem(ACTIVE_TEMPLATE_KEY);
+
+      if (!templates.length) {
+        populateTopTemplateSelect([], "__default__");
+        return;
+      }
+
+      const storedMatches = storedActive && templates.some((t) => t.filename === storedActive);
+      const userChoseDefault = storedActive === "__user_default__";
+
+      if (storedMatches) {
+        populateTopTemplateSelect(templates, storedActive);
+        // If no local edited state exists yet, load the stored template from server
+        if (!localStorage.getItem(STORAGE_KEY)) {
+          await selectAndLoadTemplate(storedActive);
+        }
+      } else if (userChoseDefault) {
+        populateTopTemplateSelect(templates, "__user_default__");
+      } else if (data.firstTemplate?.data) {
+        // Default: select and load the first template.json in template/ folder
+        const firstFile = data.firstTemplate.filename;
+        localStorage.setItem(ACTIVE_TEMPLATE_KEY, firstFile);
+        populateTopTemplateSelect(templates, firstFile);
+        applyTemplateData(data.firstTemplate.data);
+      }
+    } catch (_) {
+      // Keep built-in default on network error
+    }
+  }
+
+  async function uploadJsonFileToTemplateFolder(file) {
+    try {
+      const text = await file.text();
+      JSON.parse(text); // Validate JSON before uploading
+      const resp = await fetch("/api/templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: file.name, content: text }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Could not save template");
+
+      const saved = data.template;
+      const templates = data.templates || [];
+      localStorage.setItem(ACTIVE_TEMPLATE_KEY, saved.filename);
+      populateTopTemplateSelect(templates, saved.filename);
+      renderTemplatesFolderList(templates);
+      applyTemplateData(saved.data);
+      closeModal("presetsModal");
+      showToast(`Saved "${saved.filename}" to template/ and loaded it`);
+    } catch (err) {
+      showToast(err.message || "Could not upload template .json");
+    }
+  }
+
+  document.getElementById("topTemplateSelect").addEventListener("change", (e) => {
+    selectAndLoadTemplate(e.target.value);
+  });
+
+  document.getElementById("btnTopUploadTemplate").addEventListener("click", () => {
+    document.getElementById("topUploadTemplateInput").click();
+  });
+
+  document.getElementById("topUploadTemplateInput").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    await uploadJsonFileToTemplateFolder(file);
+  });
+
+  document.getElementById("btnSaveToTemplateDir").addEventListener("click", async () => {
+    const nameInput = document.getElementById("templateSaveNameInput");
+    const rawName = (nameInput.value || state.header?.theaterName || "template").trim();
+    try {
+      const resp = await fetch("/api/templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: rawName, data: state }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Could not save template");
+      nameInput.value = "";
+      const saved = data.template;
+      const templates = data.templates || [];
+      localStorage.setItem(ACTIVE_TEMPLATE_KEY, saved.filename);
+      populateTopTemplateSelect(templates, saved.filename);
+      renderTemplatesFolderList(templates);
+      showToast(`Saved to template/${saved.filename}`);
     } catch (err) {
       showToast(err.message);
     }
@@ -1464,30 +1697,7 @@
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      const rawPreset = parsed && typeof parsed === "object" && parsed.preset ? parsed.preset : parsed;
-      if (!rawPreset || typeof rawPreset !== "object" || (!rawPreset.header && !rawPreset.movies && !rawPreset.design)) {
-        throw new Error("Invalid CineSchedule preset JSON file.");
-      }
-      state = deepMerge(defaultState(), rawPreset);
-      if (Array.isArray(state.movies)) {
-        state.movies = state.movies.map((m) => ({
-          ...m,
-          uid: m.uid || cryptoRandomId(),
-          language: window.CineRenderer.formatLanguageFull(m.language || ""),
-          isDciFlat: Boolean(m.isDciFlat),
-        }));
-      }
-      populateFormFromState();
-      renderMoviesList();
-      scheduleRender();
-      closeModal("presetsModal");
-      showToast(`Imported preset from "${file.name}"`);
-    } catch (err) {
-      showToast(err.message || "Could not import JSON preset");
-    }
+    await uploadJsonFileToTemplateFolder(file);
   });
 
   // --- Initial Boot ---
@@ -1495,4 +1705,5 @@
   renderMoviesList();
   refreshConfigStatus();
   scheduleRender();
+  initTemplatesFromServer();
 })();

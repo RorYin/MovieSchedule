@@ -33,8 +33,15 @@
         <button id="btnLoadSample" class="btn btn-ghost btn-sm" type="button" title="Load sample movies & schedule">
           Load Sample
         </button>
+        <select id="topTemplateSelect" class="select select-sm top-template-select" title="Select template from template/ folder">
+          <option value="__default__">Default Template</option>
+        </select>
+        <input id="topUploadTemplateInput" type="file" accept="application/json,.json" class="hidden-file" />
+        <button id="btnTopUploadTemplate" class="btn btn-ghost btn-sm" type="button" title="Upload a .json template into template/ folder">
+          Upload .json
+        </button>
         <button id="btnPresets" class="btn btn-ghost btn-sm" type="button">
-          Presets
+          Templates
         </button>
         <div class="topbar-divider"></div>
         <button id="btnQuickExportPng" class="btn btn-secondary btn-sm" type="button">
@@ -629,30 +636,39 @@
   <!-- Presets Modal -->
   <div id="presetsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="presetsModalTitle">
     <div class="modal-backdrop" data-close-modal="presetsModal"></div>
-    <div class="modal-card">
+    <div class="modal-card modal-wide">
       <div class="modal-header">
-        <h3 id="presetsModalTitle">Theater &amp; Schedule Presets</h3>
+        <h3 id="presetsModalTitle">Templates &amp; Presets</h3>
         <button class="icon-btn" data-close-modal="presetsModal" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
         <div class="json-preset-box">
           <div>
-            <strong>Shareable JSON Preset</strong>
-            <p class="muted small">Export your entire setup (header, logos, overlays, theme &amp; movies) as a .json file or import one.</p>
+            <strong>Template Folder (<code>template/*.json</code>)</strong>
+            <p class="muted small">Uploaded <code>.json</code> files are saved directly in the <code>template/</code> folder. The first template loads automatically when present.</p>
           </div>
           <div class="inline-actions">
             <input id="importPresetJsonInput" type="file" accept="application/json,.json" class="hidden-file" />
-            <button id="btnImportPresetJson" class="btn btn-secondary btn-xs" type="button">Import .json</button>
+            <button id="btnImportPresetJson" class="btn btn-secondary btn-xs" type="button">Upload .json</button>
             <button id="btnExportPresetJson" class="btn btn-primary btn-xs" type="button">Export .json</button>
           </div>
         </div>
+
+        <div class="panel-section-title mt-16">
+          <span>Available Templates in <code>template/</code></span>
+        </div>
+        <div class="search-row">
+          <input id="templateSaveNameInput" class="input" type="text" placeholder="Save current as template filename (e.g., template.json)" />
+          <button id="btnSaveToTemplateDir" class="btn btn-primary btn-sm" type="button">Save to Folder</button>
+        </div>
+        <div id="templatesFolderList" class="presets-list mt-12"></div>
 
         <div class="panel-section-title mt-16">
           <span>Saved Local Presets</span>
         </div>
         <div class="search-row">
           <input id="presetNameInput" class="input" type="text" placeholder="Preset name (e.g., Grand Cinema Weekend)" />
-          <button id="btnSavePreset" class="btn btn-primary btn-sm" type="button">Save Current</button>
+          <button id="btnSavePreset" class="btn btn-secondary btn-sm" type="button">Save Preset</button>
         </div>
         <div id="presetsList" class="presets-list mt-12"></div>
       </div>

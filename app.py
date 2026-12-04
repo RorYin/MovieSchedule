@@ -26,6 +26,8 @@ STATIC_DIR = BASE_DIR / "static"
 ENV_PATH = BASE_DIR / ".env"
 DATA_DIR = BASE_DIR / "data"
 PRESETS_PATH = DATA_DIR / "presets.json"
+TEMPLATE_DIR = BASE_DIR / "template"
+TEMPLATE_FILENAME_RE = re.compile(r"^[a-zA-Z0-9._-]+\.json$")
 
 TMDB_API_BASE = "https://api.themoviedb.org/3"
 TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p"
@@ -289,6 +291,104 @@ def write_presets_store(presets: list[dict[str, Any]]) -> None:
     PRESETS_PATH.write_text(json.dumps(presets, indent=2), encoding="utf-8")
 
 
+def _extract_template_payload(parsed: Any) -> dict[str, Any]:
+    """Extract schedule state object from a wrapped or raw template JSON object."""
+    if not isinstance(parsed, dict):
+        raise ValueError("Template JSON must be an object.")
+    payload = parsed.get("preset") if isinstance(parsed.get("preset"), dict) else parsed
+    if not any(k in payload for k in ("header", "footer", "design", "movies")):
+        raise ValueError("Template JSON does not look like a CineSchedule template.")
+    return payload
+
+
+def _sanitize_template_filename(raw_name: str) -> str:
+    stem = Path(raw_name.strip()).stem if raw_name.strip() else "template"
+    clean_stem = re.sub(r"[^a-zA-Z0-9._-]+", "-", stem).strip(".-") or "template"
+    filename = f"{clean_stem}.json"
+    if not TEMPLATE_FILENAME_RE.match(filename):
+        raise ValueError("Invalid template filename.")
+    return filename
+
+
+def _template_display_name(filename: str, payload: dict[str, Any]) -> str:
+    theater = str((payload.get("header") or {}).get("theaterName") or "").strip()
+    base = Path(filename).stem
+    return f"{base} ({theater})" if theater else base
+
+
+def list_templates() -> list[dict[str, Any]]:
+    """List valid .json templates in the template/ folder, putting template.json first."""
+    TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
+    entries: list[dict[str, Any]] = []
+    for p in TEMPLATE_DIR.iterdir():
+        if not p.is_file() or p.suffix.lower() != ".json":
+            continue
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            payload = _extract_template_payload(raw)
+            entries.append(
+                {
+                    "filename": p.name,
+                    "name": _template_display_name(p.name, payload),
+                    "sizeBytes": p.stat().st_size,
+                }
+            )
+        except (OSError, json.JSONDecodeError, ValueError):
+            continue
+
+    entries.sort(key=lambda item: (0 if item["filename"].lower() == "template.json" else 1, item["filename"].lower()))
+    return entries
+
+
+def load_template_file(filename: str) -> dict[str, Any]:
+    """Load and parse a specific template .json file from template/."""
+    if not TEMPLATE_FILENAME_RE.match(filename):
+        raise ValueError("Invalid template filename.")
+    target = (TEMPLATE_DIR / filename).resolve()
+    if target.parent != TEMPLATE_DIR.resolve() or not target.is_file():
+        raise FileNotFoundError(f"Template '{filename}' not found.")
+    raw = json.loads(target.read_text(encoding="utf-8"))
+    payload = _extract_template_payload(raw)
+    return {
+        "filename": target.name,
+        "name": _template_display_name(target.name, payload),
+        "data": payload,
+    }
+
+
+def save_template_file(raw_filename: str, raw_json: Any) -> dict[str, Any]:
+    """Validate and store an uploaded/saved .json template directly inside template/."""
+    TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
+    filename = _sanitize_template_filename(raw_filename)
+    parsed = json.loads(raw_json) if isinstance(raw_json, str) else raw_json
+    payload = _extract_template_payload(parsed)
+    target = (TEMPLATE_DIR / filename).resolve()
+    if target.parent != TEMPLATE_DIR.resolve():
+        raise ValueError("Invalid template path.")
+
+    wrapped = {
+        "app": "CineScheduleStudio",
+        "version": 1,
+        "preset": payload,
+    }
+    target.write_text(json.dumps(wrapped, indent=2), encoding="utf-8")
+    return {
+        "filename": filename,
+        "name": _template_display_name(filename, payload),
+        "data": payload,
+    }
+
+
+def delete_template_file(filename: str) -> None:
+    """Delete a .json template from template/."""
+    if not TEMPLATE_FILENAME_RE.match(filename):
+        raise ValueError("Invalid template filename.")
+    target = (TEMPLATE_DIR / filename).resolve()
+    if target.parent != TEMPLATE_DIR.resolve() or not target.is_file():
+        raise FileNotFoundError(f"Template '{filename}' not found.")
+    target.unlink()
+
+
 def _json_response(payload: Any, status: int = HTTPStatus.OK) -> tuple[int, list[tuple[str, str]], bytes]:
     body = json.dumps(payload).encode("utf-8")
     headers = [
@@ -493,6 +593,26 @@ def dispatch_request(
         if path == "/api/presets":
             return _json_response({"presets": read_presets_store()})
 
+        if path == "/api/templates":
+            templates = list_templates()
+            first_template = None
+            if templates:
+                try:
+                    first_template = load_template_file(templates[0]["filename"])
+                except (FileNotFoundError, ValueError, json.JSONDecodeError):
+                    first_template = None
+            return _json_response({"templates": templates, "firstTemplate": first_template})
+
+        tpl_match = re.match(r"^/api/templates/([^/]+)$", path)
+        if tpl_match:
+            filename = urllib.parse.unquote(tpl_match.group(1))
+            try:
+                return _json_response(load_template_file(filename))
+            except FileNotFoundError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+            except (ValueError, json.JSONDecodeError) as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+
         return _json_response({"error": "Not found"}, HTTPStatus.NOT_FOUND)
 
     if upper_method == "POST":
@@ -534,6 +654,18 @@ def dispatch_request(
             except ValueError as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
+        if path == "/api/templates":
+            try:
+                body = _parse_json_body(raw_body)
+                filename = str(body.get("filename") or body.get("name") or "template.json")
+                raw_content = body.get("content") if "content" in body else body.get("data")
+                if raw_content is None:
+                    return _json_response({"error": "Template content or data is required."}, HTTPStatus.BAD_REQUEST)
+                saved = save_template_file(filename, raw_content)
+                return _json_response({"ok": True, "template": saved, "templates": list_templates()})
+            except (ValueError, json.JSONDecodeError) as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+
         return _json_response({"error": "Not found"}, HTTPStatus.NOT_FOUND)
 
     if upper_method == "DELETE":
@@ -543,6 +675,18 @@ def dispatch_request(
             presets = [p for p in read_presets_store() if p.get("id") != preset_id]
             write_presets_store(presets)
             return _json_response({"ok": True, "presets": presets})
+
+        tpl_match = re.match(r"^/api/templates/([^/]+)$", path)
+        if tpl_match:
+            filename = urllib.parse.unquote(tpl_match.group(1))
+            try:
+                delete_template_file(filename)
+                return _json_response({"ok": True, "templates": list_templates()})
+            except FileNotFoundError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+            except ValueError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+
         return _json_response({"error": "Not found"}, HTTPStatus.NOT_FOUND)
 
     return _json_response({"error": "Method not allowed"}, HTTPStatus.METHOD_NOT_ALLOWED)
