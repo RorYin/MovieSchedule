@@ -686,7 +686,8 @@ window.CineRenderer = (() => {
     if (requestedLayout && requestedLayout !== "auto") return requestedLayout;
     if (count <= 1) return "spotlight";
     if (count === 2) return "two_rows_below";
-    if (count <= 4) return "rows";
+    if (count === 3) return "rows";
+    if (count === 4) return "four_grid_2x2";
     if (count <= 6) return "grid2";
     return "grid3";
   }
@@ -919,7 +920,7 @@ window.CineRenderer = (() => {
       // Reserve proportional footer inside card for Title + Meta + Big 2-row Timings
       const infoReserve =
         cols === 2
-          ? Math.max(155, Math.min(240, Math.round(cardH * 0.30)))
+          ? Math.max(170, Math.min(245, Math.round(cardH * 0.33)))
           : Math.max(125, Math.min(175, Math.round(cardH * 0.34)));
 
       const maxPosterH = Math.max(110, cardH - pad * 2 - infoReserve);
@@ -1368,8 +1369,12 @@ window.CineRenderer = (() => {
       ctx.restore();
     } else {
       const layout = resolveLayout(state.design?.layoutMode, activeMovies.length);
-      if (layout === "two_rows_below") {
+      if (layout === "two_cols_only") {
+        renderGridLayout(ctx, activeMovies.slice(0, 2), area, 2, state, palette, posterImgs.slice(0, 2));
+      } else if (layout === "two_rows_below") {
         renderTwoRowsBelowLayout(ctx, activeMovies, area, state, palette, posterImgs);
+      } else if (layout === "four_grid_2x2") {
+        renderGridLayout(ctx, activeMovies.slice(0, 4), area, 2, state, palette, posterImgs.slice(0, 4));
       } else if (layout === "rows") {
         renderRowsLayout(ctx, activeMovies, area, state, palette, posterImgs);
       } else if (layout === "grid2") {
