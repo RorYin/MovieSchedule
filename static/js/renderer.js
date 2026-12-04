@@ -423,14 +423,20 @@ window.CineRenderer = (() => {
     ctx.restore();
   }
 
-  function measurePillRows(ctx, timings, maxWidth, fontSize, pillHeight, gapX, gapY) {
+  function measurePillRows(ctx, timings, maxWidth, fontSize, pillHeight, gapX, gapY, maxPerRow = Infinity) {
     ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", "Inter", sans-serif`;
     const padX = Math.max(11, Math.round(pillHeight * 0.42));
-    const items = timings.map((t) => {
+    let items = timings.map((t) => {
       const label = String(t).trim();
       const textW = ctx.measureText(label).width;
       return { label, w: Math.min(maxWidth, textW + padX * 2) };
     });
+
+    if (maxPerRow === 2 && items.length > 1) {
+      const maxPairPillW = (maxWidth - gapX) / 2;
+      const widest = Math.min(maxPairPillW, Math.max(...items.map((it) => it.w)));
+      items = items.map((it) => ({ ...it, w: widest }));
+    }
 
     const rows = [];
     let currentRow = [];
@@ -438,7 +444,7 @@ window.CineRenderer = (() => {
 
     for (const item of items) {
       const needed = currentRow.length ? gapX + item.w : item.w;
-      if (rowW + needed <= maxWidth) {
+      if (currentRow.length < maxPerRow && rowW + needed <= maxWidth) {
         currentRow.push(item);
         rowW += needed;
       } else {
@@ -454,7 +460,7 @@ window.CineRenderer = (() => {
     return { rows, totalH, fontSize, pillHeight, gapX, gapY };
   }
 
-  function computeSmartTimingLayout(ctx, timings, maxWidth, availHeight, design) {
+  function computeSmartTimingLayout(ctx, timings, maxWidth, availHeight, design, maxPerRow = Infinity) {
     const mode = design?.timingSizeMode || "auto";
     const scaleMult = Math.max(0.75, Math.min(1.5, (Number(design?.timingScale) || 105) / 100));
 
@@ -473,6 +479,7 @@ window.CineRenderer = (() => {
 
     const targetMaxFont = Math.round(maxFont * scaleMult);
     const targetMinFont = Math.round(minFont * scaleMult);
+    const maxAllowedRows = maxPerRow === 2 ? Math.max(3, Math.ceil(timings.length / 2)) : 3;
 
     ctx.save();
     let best = null;
@@ -480,8 +487,8 @@ window.CineRenderer = (() => {
       const pillH = Math.round(f * 2.15);
       const gapX = Math.max(6, Math.round(f * 0.45));
       const gapY = Math.max(6, Math.round(f * 0.42));
-      const layout = measurePillRows(ctx, timings, maxWidth, f, pillH, gapX, gapY);
-      if (layout.totalH <= availHeight && layout.rows.length <= 3) {
+      const layout = measurePillRows(ctx, timings, maxWidth, f, pillH, gapX, gapY, maxPerRow);
+      if (layout.totalH <= availHeight && layout.rows.length <= maxAllowedRows) {
         best = layout;
         break;
       }
@@ -489,14 +496,14 @@ window.CineRenderer = (() => {
     if (!best) {
       const f = Math.max(11, targetMinFont - 1);
       const pillH = Math.max(24, Math.round(f * 2.0));
-      best = measurePillRows(ctx, timings, maxWidth, f, pillH, 6, 5);
+      best = measurePillRows(ctx, timings, maxWidth, f, pillH, 6, 5, maxPerRow);
     }
     ctx.restore();
     return best;
   }
 
   function drawTimingPills(ctx, timings, x, y, maxWidth, availHeight, options, design, palette) {
-    const { centerAlign = false, pillStyle = "filled" } = options;
+    const { centerAlign = false, pillStyle = "filled", maxPerRow = Infinity } = options;
 
     if (!timings || !timings.length) {
       ctx.save();
@@ -509,7 +516,7 @@ window.CineRenderer = (() => {
       return 32;
     }
 
-    const layout = computeSmartTimingLayout(ctx, timings, maxWidth, availHeight, design);
+    const layout = computeSmartTimingLayout(ctx, timings, maxWidth, availHeight, design, maxPerRow);
     const { rows, pillHeight, fontSize, gapX, gapY } = layout;
 
     ctx.save();
@@ -1229,7 +1236,7 @@ window.CineRenderer = (() => {
         cursorY,
         textW,
         availTimingH,
-        { centerAlign: true, pillStyle: state.design.pillStyle },
+        { centerAlign: true, pillStyle: state.design.pillStyle, maxPerRow: 2 },
         state.design,
         palette
       );
