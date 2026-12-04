@@ -1834,15 +1834,105 @@
     }
   }
 
+  async function shrinkDataUrlIfLarge(dataUrl, maxDim = 1500) {
+    if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/") || dataUrl.length < 450000) {
+      return dataUrl;
+    }
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h || (w <= maxDim && h <= maxDim && dataUrl.length < 1500000)) {
+          resolve(dataUrl);
+          return;
+        }
+        const scale = Math.min(1, maxDim / Math.max(w, h));
+        const tw = Math.max(1, Math.round(w * scale));
+        const th = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = tw;
+        canvas.height = th;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, tw, th);
+        const keepPng = dataUrl.startsWith("data:image/png");
+        try {
+          resolve(keepPng ? canvas.toDataURL("image/png") : canvas.toDataURL("image/jpeg", 0.86));
+        } catch (_) {
+          resolve(dataUrl);
+        }
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  }
+
+  async function compactStateImagesForUpload(presetObj) {
+    let serialized = "";
+    try {
+      serialized = JSON.stringify(presetObj);
+    } catch (_) {
+      return presetObj;
+    }
+    if (serialized.length <= 4 * 1024 * 1024) {
+      return presetObj;
+    }
+    const copy = JSON.parse(serialized);
+    if (copy.header) {
+      if (copy.header.logoDataUrl) copy.header.logoDataUrl = await shrinkDataUrlIfLarge(copy.header.logoDataUrl, 900);
+      if (copy.header.pngDataUrl) copy.header.pngDataUrl = await shrinkDataUrlIfLarge(copy.header.pngDataUrl, 1400);
+    }
+    if (copy.footer?.pngDataUrl) {
+      copy.footer.pngDataUrl = await shrinkDataUrlIfLarge(copy.footer.pngDataUrl, 1400);
+    }
+    if (copy.fullOverlay?.pngDataUrl) {
+      copy.fullOverlay.pngDataUrl = await shrinkDataUrlIfLarge(copy.fullOverlay.pngDataUrl, 1400);
+    }
+    if (copy.design?.bgImageDataUrl) {
+      copy.design.bgImageDataUrl = await shrinkDataUrlIfLarge(copy.design.bgImageDataUrl, 1500);
+    }
+    if (Array.isArray(copy.movies)) {
+      for (const m of copy.movies) {
+        if (m?.customPosterDataUrl) {
+          m.customPosterDataUrl = await shrinkDataUrlIfLarge(m.customPosterDataUrl, 1200);
+        }
+      }
+    }
+    return copy;
+  }
+
   async function uploadJsonFileToTemplateFolder(file) {
+    let parsed;
     try {
       const text = await file.text();
-      JSON.parse(text); // Validate JSON before uploading
+      parsed = JSON.parse(text);
+    } catch (_) {
+      showToast("Invalid JSON file");
+      return;
+    }
+
+    const templateData = parsed && typeof parsed.preset === "object" ? parsed.preset : parsed;
+    const isValidTemplate =
+      templateData &&
+      typeof templateData === "object" &&
+      ["header", "footer", "design", "movies"].some((k) => k in templateData);
+    if (!isValidTemplate) {
+      showToast("File does not look like a CineSchedule JSON template");
+      return;
+    }
+
+    try {
+      const uploadPayload = await compactStateImagesForUpload(templateData);
       const resp = await fetch("/api/templates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filename: file.name, content: text }),
+        body: JSON.stringify({ filename: file.name, data: uploadPayload }),
       });
+      if (resp.status === 401) {
+        showLockGate();
+        showToast("Session locked — enter password to save template");
+        return;
+      }
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || "Could not save template");
 
@@ -1855,7 +1945,11 @@
       closeModal("presetsModal");
       showToast(`Saved "${saved.filename}" to template/ and loaded it`);
     } catch (err) {
-      showToast(err.message || "Could not upload template .json");
+      // Fallback: apply valid template locally even if server upload failed (e.g., proxy size limit or offline)
+      applyTemplateData(templateData);
+      closeModal("presetsModal");
+      const reason = err?.message && err.message !== "Failed to fetch" ? ` (${err.message})` : "";
+      showToast(`Loaded "${file.name}" into studio${reason}`);
     }
   }
 
@@ -1878,10 +1972,11 @@
     const nameInput = document.getElementById("templateSaveNameInput");
     const rawName = (nameInput.value || state.header?.theaterName || "template").trim();
     try {
+      const uploadPayload = await compactStateImagesForUpload(state);
       const resp = await fetch("/api/templates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filename: rawName, data: state }),
+        body: JSON.stringify({ filename: rawName, data: uploadPayload }),
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || "Could not save template");

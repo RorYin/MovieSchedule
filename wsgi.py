@@ -33,7 +33,7 @@ def application(
         content_length = 0
 
     raw_body = b""
-    if content_length > 0 and content_length <= 20 * 1024 * 1024:
+    if content_length > 0 and content_length <= app.MAX_REQUEST_BODY_BYTES:
         wsgi_input = environ.get("wsgi.input")
         if wsgi_input is not None:
             raw_body = wsgi_input.read(content_length)

@@ -288,6 +288,29 @@ class MovieScheduleServerTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertIn("Max-Age=0", headers.get("Set-Cookie") or "")
 
+    def test_import_exported_wrapped_preset_json(self) -> None:
+        exported_wrapped = {
+            "app": "CineScheduleStudio",
+            "version": 1,
+            "exportedAt": "2026-12-05T00:00:00.000Z",
+            "preset": {
+                "header": {"theaterName": "Raghavendra Exported"},
+                "design": {"theme": "crimson_marquee", "layoutMode": "poster_fade_rows"},
+                "movies": [{"title": "Vrushakarma", "timings": ["10:00 AM"]}],
+            },
+        }
+        status, _, body = self._request(
+            "/api/templates",
+            method="POST",
+            body={"filename": "raghavendra-exported-preset.json", "data": exported_wrapped},
+        )
+        self.assertEqual(status, 200)
+        res = json.loads(body)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["template"]["filename"], "raghavendra-exported-preset.json")
+        self.assertEqual(res["template"]["data"]["header"]["theaterName"], "Raghavendra Exported")
+        self._request("/api/templates/raghavendra-exported-preset.json", method="DELETE")
+
 
 if __name__ == "__main__":
     unittest.main()

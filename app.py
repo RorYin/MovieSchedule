@@ -38,6 +38,7 @@ TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p"
 ALLOWED_IMAGE_SIZES = {"w185", "w342", "w500", "w780", "w1280", "original"}
 POSTER_PATH_RE = re.compile(r"^/[a-zA-Z0-9._-]+$")
 MAX_IMAGE_CACHE_ITEMS = 120
+MAX_REQUEST_BODY_BYTES = 64 * 1024 * 1024
 
 LANGUAGE_NAMES = {
     "en": "English",
@@ -500,7 +501,7 @@ def _serve_static_file(rel_path: str) -> tuple[int, list[tuple[str, str]], bytes
 
 
 def _parse_json_body(raw_body: bytes) -> dict[str, Any]:
-    if not raw_body or len(raw_body) > 20 * 1024 * 1024:
+    if not raw_body or len(raw_body) > MAX_REQUEST_BODY_BYTES:
         raise ValueError("Invalid request body size.")
     data = json.loads(raw_body.decode("utf-8"))
     if not isinstance(data, dict):
@@ -844,8 +845,23 @@ class MovieScheduleHandler(BaseHTTPRequestHandler):
 
     def _handle(self, method: str) -> None:
         parsed = urllib.parse.urlparse(self.path)
-        length = int(self.headers.get("Content-Length") or "0")
-        raw_body = self.rfile.read(length) if length > 0 and length <= 20 * 1024 * 1024 else b""
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            length = 0
+        if length > MAX_REQUEST_BODY_BYTES:
+            status, resp_headers, body = _json_response(
+                {"error": "Uploaded file is too large (max 64 MB)."},
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                extra_headers=[("Connection", "close")],
+            )
+            self.send_response(status)
+            for hk, hv in resp_headers:
+                self.send_header(hk, hv)
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        raw_body = self.rfile.read(length) if length > 0 else b""
         headers = {k: v for k, v in self.headers.items()}
         status, resp_headers, body = dispatch_request(method, parsed.path, parsed.query, headers, raw_body)
         self.send_response(status)
