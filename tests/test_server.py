@@ -21,12 +21,14 @@ class MovieScheduleServerTests(unittest.TestCase):
         cls._orig_presets_path = app.PRESETS_PATH
         cls._orig_data_dir = app.DATA_DIR
         cls._orig_template_dir = app.TEMPLATE_DIR
+        cls._orig_app_password = os.environ.get("APP_PASSWORD")
         cls._tmpdir = tempfile.TemporaryDirectory()
         app.DATA_DIR = Path(cls._tmpdir.name) / "data"
         app.PRESETS_PATH = app.DATA_DIR / "presets.json"
         app.TEMPLATE_DIR = Path(cls._tmpdir.name) / "template"
 
         cls.server = app.create_server(host="127.0.0.1", port=0)
+        os.environ["APP_PASSWORD"] = ""
         cls.port = cls.server.server_address[1]
         cls.base_url = f"http://127.0.0.1:{cls.port}"
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -39,6 +41,10 @@ class MovieScheduleServerTests(unittest.TestCase):
         app.DATA_DIR = cls._orig_data_dir
         app.PRESETS_PATH = cls._orig_presets_path
         app.TEMPLATE_DIR = cls._orig_template_dir
+        if cls._orig_app_password is None:
+            os.environ.pop("APP_PASSWORD", None)
+        else:
+            os.environ["APP_PASSWORD"] = cls._orig_app_password
         cls._tmpdir.cleanup()
 
     def _request(self, path: str, method: str = "GET", body: dict | None = None, headers: dict | None = None):
@@ -242,6 +248,45 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual([t["filename"] for t in json.loads(body)["templates"]], ["alpha.json"])
         self._request("/api/templates/alpha.json", method="DELETE")
+
+    def test_password_auth_blocks_and_unlocks_with_session_cookie(self) -> None:
+        with patch.dict(os.environ, {"APP_PASSWORD": "Test@123"}, clear=False):
+            # Status indicates password is required and session is unauthenticated
+            status, _, body = self._request("/api/auth/status")
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), {"passwordRequired": True, "authenticated": False})
+
+            # Protected endpoints return 401 before login
+            for protected in ("/api/config", "/api/templates", "/api/presets"):
+                status, _, body = self._request(protected)
+                self.assertEqual(status, 401)
+                self.assertEqual(json.loads(body)["code"], "AUTH_REQUIRED")
+
+            # Wrong password fails with 401
+            status, _, body = self._request("/api/auth/login", method="POST", body={"password": "wrong"})
+            self.assertEqual(status, 401)
+            self.assertFalse(json.loads(body)["ok"])
+
+            # Correct password succeeds and issues HttpOnly session cookie
+            status, headers, body = self._request("/api/auth/login", method="POST", body={"password": "Test@123"})
+            self.assertEqual(status, 200)
+            self.assertTrue(json.loads(body)["authenticated"])
+            set_cookie = headers.get("Set-Cookie") or ""
+            self.assertIn("ms_session=", set_cookie)
+            cookie_pair = set_cookie.split(";", 1)[0]
+
+            # Protected endpoints succeed with valid cookie
+            status, _, body = self._request("/api/auth/status", headers={"Cookie": cookie_pair})
+            self.assertEqual(status, 200)
+            self.assertTrue(json.loads(body)["authenticated"])
+
+            status, _, _ = self._request("/api/templates", headers={"Cookie": cookie_pair})
+            self.assertEqual(status, 200)
+
+            # Logout clears cookie
+            status, headers, _ = self._request("/api/auth/logout", method="POST", headers={"Cookie": cookie_pair})
+            self.assertEqual(status, 200)
+            self.assertIn("Max-Age=0", headers.get("Set-Cookie") or "")
 
 
 if __name__ == "__main__":

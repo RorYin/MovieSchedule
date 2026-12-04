@@ -2077,10 +2077,118 @@
     els.canvas.addEventListener("pointercancel", endCanvasDrag);
   })();
 
+  // --- Password Access Gate ---
+  const appShellEl = document.getElementById("appShell");
+  const authOverlayEl = document.getElementById("authGateOverlay");
+  const authCardEl = document.getElementById("authGateCard");
+  const authFormEl = document.getElementById("authLoginForm");
+  const authPassInput = document.getElementById("authPasswordInput");
+  const authTogglePassBtn = document.getElementById("btnToggleAuthPass");
+  const authErrorEl = document.getElementById("authErrorMsg");
+  const authUnlockBtn = document.getElementById("btnAuthUnlock");
+  const btnLockApp = document.getElementById("btnLockApp");
+  let serverDataLoadedAfterAuth = false;
+
+  function showLockGate() {
+    appShellEl.classList.add("is-locked");
+    authOverlayEl.classList.remove("hidden");
+    authErrorEl.classList.add("hidden");
+    authErrorEl.textContent = "";
+    setTimeout(() => authPassInput.focus(), 40);
+  }
+
+  function unlockStudio(passwordRequired) {
+    appShellEl.classList.remove("is-locked");
+    authOverlayEl.classList.add("hidden");
+    authPassInput.value = "";
+    authErrorEl.classList.add("hidden");
+    authErrorEl.textContent = "";
+    if (btnLockApp) {
+      btnLockApp.classList.toggle("hidden", !passwordRequired);
+    }
+    if (!serverDataLoadedAfterAuth) {
+      serverDataLoadedAfterAuth = true;
+      refreshConfigStatus();
+      initTemplatesFromServer();
+    }
+  }
+
+  async function checkAuthAndBoot() {
+    try {
+      const resp = await fetch("/api/auth/status");
+      if (!resp.ok) {
+        unlockStudio(false);
+        return;
+      }
+      const data = await resp.json();
+      if (!data.passwordRequired || data.authenticated) {
+        unlockStudio(Boolean(data.passwordRequired));
+      } else {
+        showLockGate();
+      }
+    } catch (_) {
+      showLockGate();
+    }
+  }
+
+  if (authTogglePassBtn) {
+    authTogglePassBtn.addEventListener("click", () => {
+      const show = authPassInput.type === "password";
+      authPassInput.type = show ? "text" : "password";
+      authTogglePassBtn.textContent = show ? "Hide" : "Show";
+      authTogglePassBtn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    });
+  }
+
+  if (authFormEl) {
+    authFormEl.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const password = authPassInput.value;
+      if (!password) return;
+      authUnlockBtn.disabled = true;
+      authUnlockBtn.textContent = "Verifying...";
+      authErrorEl.classList.add("hidden");
+      try {
+        const resp = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          authErrorEl.textContent = data.error || "Incorrect password.";
+          authErrorEl.classList.remove("hidden");
+          authCardEl.classList.remove("shake");
+          void authCardEl.offsetWidth;
+          authCardEl.classList.add("shake");
+          authPassInput.select();
+          return;
+        }
+        unlockStudio(Boolean(data.passwordRequired));
+      } catch (_) {
+        authErrorEl.textContent = "Connection failed. Please try again.";
+        authErrorEl.classList.remove("hidden");
+      } finally {
+        authUnlockBtn.disabled = false;
+        authUnlockBtn.textContent = "Unlock Studio →";
+      }
+    });
+  }
+
+  if (btnLockApp) {
+    btnLockApp.addEventListener("click", async () => {
+      closeAllDropdowns();
+      try {
+        await fetch("/api/auth/logout", { method: "POST" });
+      } catch (_) {}
+      serverDataLoadedAfterAuth = false;
+      showLockGate();
+    });
+  }
+
   // --- Initial Boot ---
   populateFormFromState();
   renderMoviesList();
-  refreshConfigStatus();
   scheduleRender();
-  initTemplatesFromServer();
+  checkAuthAndBoot();
 })();

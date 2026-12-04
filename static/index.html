@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="/static/css/styles.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <div id="appShell" class="app-shell is-locked">
     <!-- Top Header Bar -->
     <header class="topbar">
       <div class="topbar-brand">
@@ -52,6 +52,9 @@
             <div class="dropdown-sep"></div>
             <button id="btnLoadSample" class="dropdown-item" type="button">
               <span>🎬</span><span>Load Sample Movies</span>
+            </button>
+            <button id="btnLockApp" class="dropdown-item hidden" type="button">
+              <span>🔒</span><span>Lock Studio</span>
             </button>
           </div>
         </div>
@@ -716,6 +719,32 @@
         </div>
         <div id="presetsList" class="presets-list mt-12"></div>
       </div>
+    </div>
+  </div>
+
+  <!-- Password Lock Screen -->
+  <div id="authGateOverlay" class="auth-gate-overlay" role="dialog" aria-modal="true" aria-labelledby="authGateTitle">
+    <div id="authGateCard" class="auth-card">
+      <div class="auth-icon" aria-hidden="true">🔒</div>
+      <h2 id="authGateTitle">CineSchedule Studio</h2>
+      <p class="auth-subtitle">Enter your access password to continue</p>
+      <form id="authLoginForm" class="auth-form">
+        <div class="auth-pass-wrap">
+          <input
+            id="authPasswordInput"
+            class="input auth-pass-input"
+            type="password"
+            placeholder="Enter password"
+            autocomplete="current-password"
+            required
+          />
+          <button id="btnToggleAuthPass" class="auth-eye-btn" type="button" aria-label="Show password">Show</button>
+        </div>
+        <p id="authErrorMsg" class="auth-error hidden" role="alert"></p>
+        <button id="btnAuthUnlock" class="btn btn-primary btn-lg auth-submit-btn" type="submit">
+          Unlock Studio →
+        </button>
+      </form>
     </div>
   </div>
 

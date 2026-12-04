@@ -1504,3 +1504,132 @@ input[type="range"] {
     padding: 10px;
   }
 }
+
+/* Password Gate & High-Blur Backdrop */
+.app-shell {
+  transition: filter 0.28s ease, transform 0.28s ease;
+}
+
+.app-shell.is-locked {
+  filter: blur(26px) brightness(0.42);
+  transform: scale(1.02);
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  height: 100vh;
+}
+
+.auth-gate-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(5, 7, 12, 0.72);
+  backdrop-filter: blur(32px) saturate(140%);
+  -webkit-backdrop-filter: blur(32px) saturate(140%);
+}
+
+.auth-gate-overlay.hidden {
+  display: none;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 32px 28px 28px;
+  border-radius: 18px;
+  background: rgba(17, 22, 34, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.65);
+  text-align: center;
+}
+
+.auth-card.shake {
+  animation: authShake 0.36s ease;
+}
+
+@keyframes authShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  45% { transform: translateX(8px); }
+  70% { transform: translateX(-5px); }
+}
+
+.auth-icon {
+  width: 54px;
+  height: 54px;
+  margin: 0 auto 14px;
+  border-radius: 14px;
+  background: rgba(232, 184, 90, 0.14);
+  border: 1px solid rgba(232, 184, 90, 0.38);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+}
+
+.auth-card h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.auth-subtitle {
+  margin: 6px 0 22px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.auth-pass-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.auth-pass-input {
+  width: 100%;
+  padding-right: 62px;
+  height: 44px;
+  font-size: 15px;
+}
+
+.auth-eye-btn {
+  position: absolute;
+  right: 8px;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 5px 8px;
+  border-radius: 6px;
+}
+
+.auth-eye-btn:hover {
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.auth-error {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f87171;
+  text-align: left;
+}
+
+.auth-submit-btn {
+  width: 100%;
+  margin-top: 2px;
+}

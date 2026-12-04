@@ -7,16 +7,20 @@ PNG/JPG exports never encounter cross-origin taint issues.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import mimetypes
 import os
 import re
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
 from http import HTTPStatus
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -153,6 +157,67 @@ def get_effective_tmdb_key(request_key: str | None) -> str:
     if cleaned:
         return cleaned
     return (os.environ.get("TMDB_API_KEY") or os.environ.get("TMDB_READ_ACCESS_TOKEN") or "").strip()
+
+
+SESSION_COOKIE_NAME = "ms_session"
+SESSION_TTL_SECONDS = 7 * 24 * 60 * 60
+
+
+def get_effective_app_password() -> str:
+    """Return configured webapp access password from environment (empty disables lock)."""
+    return (os.environ.get("APP_PASSWORD") or "").strip()
+
+
+def _auth_signing_key(password: str) -> bytes:
+    salt = (os.environ.get("AUTH_SECRET") or str(BASE_DIR)).encode("utf-8")
+    return hashlib.sha256(b"movieschedule:" + salt + b":" + password.encode("utf-8")).digest()
+
+
+def _issue_session_token(password: str) -> str:
+    exp = int(time.time()) + SESSION_TTL_SECONDS
+    payload = f"{exp:x}"
+    sig = hmac.new(_auth_signing_key(password), payload.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}"
+
+
+def _verify_session_token(token: str, password: str) -> bool:
+    if not token or "." not in token:
+        return False
+    payload, sig = token.split(".", 1)
+    try:
+        exp = int(payload, 16)
+    except ValueError:
+        return False
+    if exp < int(time.time()):
+        return False
+    expected_sig = hmac.new(_auth_signing_key(password), payload.encode("ascii"), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(sig, expected_sig)
+
+
+def is_request_authenticated(headers: dict[str, str]) -> bool:
+    """Check whether request has a valid session cookie when APP_PASSWORD is set."""
+    password = get_effective_app_password()
+    if not password:
+        return True
+    raw_cookie = _get_header(headers, "Cookie") or ""
+    if not raw_cookie:
+        return False
+    cookie = SimpleCookie()
+    try:
+        cookie.load(raw_cookie)
+    except Exception:
+        return False
+    morsel = cookie.get(SESSION_COOKIE_NAME)
+    if morsel is None:
+        return False
+    return _verify_session_token(morsel.value, password)
+
+
+def _session_cookie_header(value: str, max_age: int) -> tuple[str, str]:
+    return (
+        "Set-Cookie",
+        f"{SESSION_COOKIE_NAME}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax",
+    )
 
 
 def tmdb_request(
@@ -389,13 +454,19 @@ def delete_template_file(filename: str) -> None:
     target.unlink()
 
 
-def _json_response(payload: Any, status: int = HTTPStatus.OK) -> tuple[int, list[tuple[str, str]], bytes]:
+def _json_response(
+    payload: Any,
+    status: int = HTTPStatus.OK,
+    extra_headers: list[tuple[str, str]] | None = None,
+) -> tuple[int, list[tuple[str, str]], bytes]:
     body = json.dumps(payload).encode("utf-8")
     headers = [
         ("Content-Type", "application/json; charset=utf-8"),
         ("Content-Length", str(len(body))),
         ("Cache-Control", "no-store"),
     ]
+    if extra_headers:
+        headers.extend(extra_headers)
     return int(status), headers, body
 
 
@@ -465,6 +536,46 @@ def dispatch_request(
 
         if path == "/api/health":
             return _json_response({"status": "ok"})
+
+        if path == "/api/auth/status":
+            pw = get_effective_app_password()
+            return _json_response(
+                {
+                    "passwordRequired": bool(pw),
+                    "authenticated": is_request_authenticated(req_headers),
+                }
+            )
+
+    if upper_method == "POST":
+        if path == "/api/auth/login":
+            expected = get_effective_app_password()
+            if not expected:
+                return _json_response({"ok": True, "authenticated": True, "passwordRequired": False})
+            try:
+                body = _parse_json_body(raw_body)
+            except (ValueError, json.JSONDecodeError) as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            submitted = str(body.get("password") or "")
+            if not hmac.compare_digest(submitted.encode("utf-8"), expected.encode("utf-8")):
+                return _json_response({"ok": False, "error": "Incorrect password."}, HTTPStatus.UNAUTHORIZED)
+            token = _issue_session_token(expected)
+            return _json_response(
+                {"ok": True, "authenticated": True, "passwordRequired": True},
+                HTTPStatus.OK,
+                extra_headers=[_session_cookie_header(token, SESSION_TTL_SECONDS)],
+            )
+
+        if path == "/api/auth/logout":
+            return _json_response(
+                {"ok": True, "authenticated": False},
+                HTTPStatus.OK,
+                extra_headers=[_session_cookie_header("", 0)],
+            )
+
+    if path.startswith("/api/") and not is_request_authenticated(req_headers):
+        return _json_response({"error": "Authentication required", "code": "AUTH_REQUIRED"}, HTTPStatus.UNAUTHORIZED)
+
+    if upper_method == "GET":
 
         if path == "/api/config":
             server_key = os.environ.get("TMDB_API_KEY") or os.environ.get("TMDB_READ_ACCESS_TOKEN") or ""
