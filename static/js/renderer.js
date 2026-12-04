@@ -1087,6 +1087,218 @@ window.CineRenderer = (() => {
     renderGridLayout(ctx, rest, restArea, restCols, state, palette, posterImgs.slice(1));
   }
 
+  const GRADIENT_PRESETS = {
+    midnight_royal: { start: "#14213d", end: "#090c18", glow: "#3b82f6" },
+    crimson_noir: { start: "#2d0b16", end: "#0a070b", glow: "#e11d48" },
+    emerald_luxe: { start: "#0b261e", end: "#070c0b", glow: "#10b981" },
+    amber_gold: { start: "#2b1b0a", end: "#0b0a09", glow: "#f59e0b" },
+    sunset_violet: { start: "#271036", end: "#0a0814", glow: "#a855f7" },
+  };
+
+  const posterColorCache = new WeakMap();
+
+  function rgbToHsl(r, g, b) {
+    r /= 255;
+    g /= 255;
+    b /= 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    let h = 0;
+    let s = 0;
+    const l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h /= 6;
+    }
+    return { h: h * 360, s: s * 100, l: l * 100 };
+  }
+
+  function hslCss(h, s, l, alpha = 1) {
+    const hue = ((h % 360) + 360) % 360;
+    const sat = Math.max(0, Math.min(100, s));
+    const lig = Math.max(0, Math.min(100, l));
+    return alpha >= 1
+      ? `hsl(${hue.toFixed(0)}, ${sat.toFixed(0)}%, ${lig.toFixed(0)}%)`
+      : `hsla(${hue.toFixed(0)}, ${sat.toFixed(0)}%, ${lig.toFixed(0)}%, ${alpha})`;
+  }
+
+  function extractPosterGradientColors(img) {
+    if (!img) return null;
+    if (posterColorCache.has(img)) {
+      return posterColorCache.get(img);
+    }
+    try {
+      const sw = 24;
+      const sh = 36;
+      const sampleCanvas = document.createElement("canvas");
+      sampleCanvas.width = sw;
+      sampleCanvas.height = sh;
+      const sctx = sampleCanvas.getContext("2d", { willReadFrequently: true });
+      sctx.drawImage(img, 0, 0, sw, sh);
+      const data = sctx.getImageData(0, 0, sw, sh).data;
+
+      // Quantize into 18 hue bins (20 deg each) + neutral fallback
+      const bins = Array.from({ length: 18 }, () => ({ weight: 0, hSum: 0, sSum: 0, lSum: 0 }));
+      let avgR = 0;
+      let avgG = 0;
+      let avgB = 0;
+      let count = 0;
+
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] < 128) continue;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        avgR += r;
+        avgG += g;
+        avgB += b;
+        count += 1;
+
+        const { h, s, l } = rgbToHsl(r, g, b);
+        if (l < 8 || l > 92) continue;
+        // Prefer rich midtone colors from the poster
+        const midWeight = 1 - Math.abs(l - 48) / 52;
+        const w = (0.15 + (s / 100) * 1.4) * Math.max(0.15, midWeight);
+        const binIdx = Math.floor(((h % 360) / 360) * 18) % 18;
+        bins[binIdx].weight += w;
+        bins[binIdx].hSum += h * w;
+        bins[binIdx].sSum += s * w;
+        bins[binIdx].lSum += l * w;
+      }
+
+      const sorted = bins
+        .map((b, idx) => ({ ...b, idx }))
+        .filter((b) => b.weight > 0)
+        .sort((a, b) => b.weight - a.weight);
+
+      let primary;
+      let secondary;
+      if (sorted.length) {
+        const p = sorted[0];
+        primary = {
+          h: p.hSum / p.weight,
+          s: Math.max(22, Math.min(78, p.sSum / p.weight)),
+          l: p.lSum / p.weight,
+        };
+        const distinct = sorted.find((b) => {
+          const bh = b.hSum / b.weight;
+          const diff = Math.abs(bh - primary.h);
+          return Math.min(diff, 360 - diff) >= 35;
+        });
+        if (distinct) {
+          secondary = {
+            h: distinct.hSum / distinct.weight,
+            s: Math.max(18, Math.min(72, distinct.sSum / distinct.weight)),
+            l: distinct.lSum / distinct.weight,
+          };
+        } else {
+          secondary = { h: primary.h + 24, s: primary.s * 0.8, l: primary.l };
+        }
+      } else if (count > 0) {
+        const avg = rgbToHsl(avgR / count, avgG / count, avgB / count);
+        primary = { h: avg.h, s: Math.max(15, avg.s), l: avg.l };
+        secondary = { h: avg.h + 20, s: Math.max(12, avg.s * 0.7), l: avg.l };
+      } else {
+        return null;
+      }
+
+      const result = { primary, secondary };
+      posterColorCache.set(img, result);
+      return result;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function drawBackground(ctx, state, palette, bgImg, firstPosterImg) {
+    ctx.fillStyle = palette.bg;
+    ctx.fillRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
+
+    if (bgImg) {
+      ctx.save();
+      ctx.globalAlpha = 0.35;
+      drawImageCover(ctx, bgImg, 0, 0, BASE_WIDTH, BASE_HEIGHT, 0);
+      ctx.restore();
+      const grad = ctx.createLinearGradient(0, 0, 0, BASE_HEIGHT);
+      grad.addColorStop(0, rgba(palette.bg, 0.72));
+      grad.addColorStop(0.5, rgba(palette.bg, 0.62));
+      grad.addColorStop(1, rgba(palette.bg, 0.85));
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
+      return;
+    }
+
+    const gradMode = state.design?.bgGradientMode || "auto";
+
+    if (gradMode === "auto" && firstPosterImg) {
+      const extracted = extractPosterGradientColors(firstPosterImg);
+      if (extracted) {
+        const { primary, secondary } = extracted;
+        const grad = ctx.createLinearGradient(0, 0, BASE_WIDTH * 0.65, BASE_HEIGHT);
+        if (palette.isLight) {
+          grad.addColorStop(0, hslCss(primary.h, Math.min(40, primary.s * 0.55), 90));
+          grad.addColorStop(0.55, hslCss(secondary.h, Math.min(30, secondary.s * 0.4), 94));
+          grad.addColorStop(1, palette.bg);
+        } else {
+          grad.addColorStop(0, hslCss(primary.h, Math.min(68, primary.s), 21));
+          grad.addColorStop(0.48, hslCss(secondary.h, Math.min(54, secondary.s * 0.82), 12));
+          grad.addColorStop(1, hslCss(primary.h, Math.min(42, primary.s * 0.6), 6));
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
+
+        if (state.design?.showCinemaGrain !== false) {
+          const radial = ctx.createRadialGradient(BASE_WIDTH * 0.5, 190, 40, BASE_WIDTH * 0.5, 380, 880);
+          radial.addColorStop(
+            0,
+            hslCss(primary.h, Math.min(82, primary.s + 10), palette.isLight ? 62 : 45, palette.isLight ? 0.14 : 0.22)
+          );
+          radial.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = radial;
+          ctx.fillRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
+        }
+        return;
+      }
+    }
+
+    if (gradMode === "custom") {
+      const start = state.design?.bgGradStart || "#1a243b";
+      const end = state.design?.bgGradEnd || "#090b12";
+      const grad = ctx.createLinearGradient(0, 0, BASE_WIDTH * 0.4, BASE_HEIGHT);
+      grad.addColorStop(0, start);
+      grad.addColorStop(1, end);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
+    } else if (GRADIENT_PRESETS[gradMode]) {
+      const preset = GRADIENT_PRESETS[gradMode];
+      const grad = ctx.createLinearGradient(0, 0, BASE_WIDTH * 0.5, BASE_HEIGHT);
+      grad.addColorStop(0, preset.start);
+      grad.addColorStop(1, preset.end);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
+      if (state.design?.showCinemaGrain !== false) {
+        const radial = ctx.createRadialGradient(BASE_WIDTH * 0.5, 180, 40, BASE_WIDTH * 0.5, 360, 880);
+        radial.addColorStop(0, rgba(preset.glow, 0.18));
+        radial.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = radial;
+        ctx.fillRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
+      }
+      return;
+    }
+
+    if (state.design?.showCinemaGrain !== false) {
+      const radial = ctx.createRadialGradient(BASE_WIDTH * 0.5, 160, 40, BASE_WIDTH * 0.5, 360, 900);
+      radial.addColorStop(0, rgba(palette.accent, palette.isLight ? 0.10 : 0.14));
+      radial.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = radial;
+      ctx.fillRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
+    }
+  }
+
   async function renderScheduleCanvas(canvas, state, options = {}) {
     const scale = options.scale || 1;
     const targetW = BASE_WIDTH * scale;
@@ -1121,27 +1333,7 @@ window.CineRenderer = (() => {
     ctx.save();
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
-    ctx.fillStyle = palette.bg;
-    ctx.fillRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
-
-    if (bgImg) {
-      ctx.save();
-      ctx.globalAlpha = 0.35;
-      drawImageCover(ctx, bgImg, 0, 0, BASE_WIDTH, BASE_HEIGHT, 0);
-      ctx.restore();
-      const grad = ctx.createLinearGradient(0, 0, 0, BASE_HEIGHT);
-      grad.addColorStop(0, rgba(palette.bg, 0.72));
-      grad.addColorStop(0.5, rgba(palette.bg, 0.62));
-      grad.addColorStop(1, rgba(palette.bg, 0.85));
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
-    } else if (state.design?.showCinemaGrain !== false) {
-      const radial = ctx.createRadialGradient(BASE_WIDTH * 0.5, 160, 40, BASE_WIDTH * 0.5, 360, 900);
-      radial.addColorStop(0, rgba(palette.accent, palette.isLight ? 0.10 : 0.14));
-      radial.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = radial;
-      ctx.fillRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
-    }
+    drawBackground(ctx, state, palette, bgImg, posterImgs[0] || null);
 
     const images = { headerLogo, headerPng, footerPng };
     const headerBottom = drawHeader(ctx, state, palette, images);

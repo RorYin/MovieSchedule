@@ -309,6 +309,31 @@
                 </label>
               </div>
 
+              <label class="field">
+                <span>Background Gradient</span>
+                <select id="bgGradientMode" class="select">
+                  <option value="auto">Auto (Match 1st Movie Poster)</option>
+                  <option value="theme">Theme Solid / Subtle Glow</option>
+                  <option value="midnight_royal">Midnight Royal (Navy → Indigo)</option>
+                  <option value="crimson_noir">Crimson Noir (Wine → Obsidian)</option>
+                  <option value="emerald_luxe">Emerald Luxe (Forest → Charcoal)</option>
+                  <option value="amber_gold">Amber Marquee (Bronze → Obsidian)</option>
+                  <option value="sunset_violet">Velvet Sunset (Plum → Midnight)</option>
+                  <option value="custom">Custom Gradient Colors</option>
+                </select>
+              </label>
+
+              <div id="customGradientGrid" class="field-row-2 hidden">
+                <label class="color-field">
+                  <span>Gradient Top</span>
+                  <input id="bgGradStart" type="color" value="#1a243b" />
+                </label>
+                <label class="color-field">
+                  <span>Gradient Bottom</span>
+                  <input id="bgGradEnd" type="color" value="#090b12" />
+                </label>
+              </div>
+
               <div class="field-row-2">
                 <label class="field">
                   <span>Layout Mode</span>

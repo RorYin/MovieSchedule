@@ -75,6 +75,9 @@
       },
       design: {
         theme: "midnight",
+        bgGradientMode: "auto",
+        bgGradStart: "#1a243b",
+        bgGradEnd: "#090b12",
         customColors: {
           bg: "#0b0e17",
           card: "#141928",
@@ -962,6 +965,7 @@
     document.getElementById("footerPngControls").classList.toggle("hidden", fMode !== "png" && fMode !== "text_and_png");
 
     document.getElementById("customColorsGrid").classList.toggle("hidden", state.design.theme !== "custom");
+    document.getElementById("customGradientGrid").classList.toggle("hidden", state.design.bgGradientMode !== "custom");
     document.getElementById("jpgQualityField").classList.toggle("hidden", state.exportOptions.format !== "jpeg");
 
     document.getElementById("btnClearHeaderLogo").classList.toggle("hidden", !state.header.logoDataUrl);
@@ -1006,6 +1010,9 @@
     document.getElementById("overlayPaddingVal").textContent = state.fullOverlay.safePadding;
 
     document.getElementById("themeSelect").value = state.design.theme;
+    document.getElementById("bgGradientMode").value = state.design.bgGradientMode || "auto";
+    document.getElementById("bgGradStart").value = state.design.bgGradStart || "#1a243b";
+    document.getElementById("bgGradEnd").value = state.design.bgGradEnd || "#090b12";
     document.getElementById("colorBg").value = state.design.customColors.bg;
     document.getElementById("colorCard").value = state.design.customColors.card;
     document.getElementById("colorAccent").value = state.design.customColors.accent;
@@ -1082,6 +1089,9 @@
   });
 
   bindInput("themeSelect", "change", (el) => { state.design.theme = el.value; });
+  bindInput("bgGradientMode", "change", (el) => { state.design.bgGradientMode = el.value; });
+  bindInput("bgGradStart", "input", (el) => { state.design.bgGradStart = el.value; });
+  bindInput("bgGradEnd", "input", (el) => { state.design.bgGradEnd = el.value; });
   bindInput("colorBg", "input", (el) => { state.design.customColors.bg = el.value; });
   bindInput("colorCard", "input", (el) => { state.design.customColors.card = el.value; });
   bindInput("colorAccent", "input", (el) => { state.design.customColors.accent = el.value; });
