@@ -576,48 +576,19 @@ window.CineRenderer = (() => {
     ctx.restore();
   }
 
-  function drawBookMyShowLogo(ctx, x, y, palette) {
+  function drawBookMyShowLogo(ctx, x, y, palette, bmsLogoImg) {
+    if (bmsLogoImg) {
+      const targetH = 30;
+      const targetW = Math.round(targetH * (bmsLogoImg.width / Math.max(1, bmsLogoImg.height)));
+      ctx.drawImage(bmsLogoImg, x, y, targetW, targetH);
+      return;
+    }
     ctx.save();
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
-    const font = '800 18px "Plus Jakarta Sans", "Inter", sans-serif';
-    ctx.font = font;
-
-    const wBook = ctx.measureText("book").width;
-    const wMy = ctx.measureText("my").width;
-    const wShow = ctx.measureText("show").width;
-
-    const myPadX = 6;
-    const myBoxW = wMy + myPadX * 2;
-    const boxH = 24;
-    const midY = y + boxH / 2;
-
-    // Subtle crimson ticket icon on far left
-    const iconW = 22;
-    const iconH = 18;
-    const iconY = y + (boxH - iconH) / 2;
-    roundedRectPath(ctx, x, iconY, iconW, iconH, 4);
-    ctx.fillStyle = "#f84464";
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(x + 4, iconY + 5, 6, 8);
-    ctx.fillRect(x + 12, iconY + 5, 6, 3);
-    ctx.fillRect(x + 12, iconY + 10, 6, 3);
-
-    let cursorX = x + iconW + 8;
+    ctx.font = '800 18px "Plus Jakarta Sans", "Inter", sans-serif';
     ctx.fillStyle = palette.text;
-    ctx.fillText("book", cursorX, midY);
-    cursorX += wBook + 4;
-
-    roundedRectPath(ctx, cursorX, y, myBoxW, boxH, 5);
-    ctx.fillStyle = "#f84464";
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText("my", cursorX + myPadX, midY);
-    cursorX += myBoxW + 4;
-
-    ctx.fillStyle = palette.text;
-    ctx.fillText("show", cursorX, midY);
+    ctx.fillText("bookmyshow", x, y + 14);
     ctx.restore();
   }
 
@@ -828,9 +799,9 @@ window.CineRenderer = (() => {
 
       const contentY = lineY + 14;
 
-      // Bottom Left: BookMyShow logo + "Book your tickets now"
+      // Bottom Left: Official BookMyShow logo + "Book your tickets now"
       if (footer.showBookMyShow !== false) {
-        drawBookMyShowLogo(ctx, padX, contentY, palette);
+        drawBookMyShowLogo(ctx, padX, contentY - 2, palette, images.bmsLogo);
         const bmsText = (footer.bookMyShowText || "Book your tickets now").trim();
         if (bmsText) {
           ctx.save();
@@ -839,7 +810,7 @@ window.CineRenderer = (() => {
           ctx.font = '600 15px "Plus Jakarta Sans", "Inter", sans-serif';
           ctx.textAlign = "left";
           ctx.textBaseline = "top";
-          ctx.fillText(bmsText, padX, contentY + 29, 440);
+          ctx.fillText(bmsText, padX, contentY + 32, 440);
           ctx.restore();
         }
       }
@@ -1553,12 +1524,17 @@ window.CineRenderer = (() => {
     const activeMovies = (state.movies || []).filter((m) => m.visible !== false);
     const palette = resolvePalette(state.design || {});
 
-    const [headerLogo, headerPng, footerPng, fullOverlayPng, bgImg, ...posterImgs] = await Promise.all([
+    const bmsLogoPath = palette.isLight
+      ? "/static/assets/bookmyshow-logo.png"
+      : "/static/assets/bookmyshow-logo-white.png";
+
+    const [headerLogo, headerPng, footerPng, fullOverlayPng, bgImg, bmsLogo, ...posterImgs] = await Promise.all([
       loadImage(state.header?.logoDataUrl),
       loadImage(state.header?.pngDataUrl),
       loadImage(state.footer?.pngDataUrl),
       loadImage(state.fullOverlay?.pngDataUrl),
       loadImage(state.design?.bgImageDataUrl),
+      state.footer?.showBookMyShow !== false ? loadImage(bmsLogoPath) : Promise.resolve(null),
       ...activeMovies.map((m) => loadImage(m.customPosterDataUrl || m.posterUrl)),
     ]);
 
@@ -1568,7 +1544,7 @@ window.CineRenderer = (() => {
 
     drawBackground(ctx, state, palette, bgImg, posterImgs[0] || null);
 
-    const images = { headerLogo, headerPng, footerPng };
+    const images = { headerLogo, headerPng, footerPng, bmsLogo };
     const headerBottom = drawHeader(ctx, state, palette, images);
     const footerTop = drawFooter(ctx, state, palette, images);
 
