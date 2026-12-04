@@ -289,96 +289,98 @@ def write_presets_store(presets: list[dict[str, Any]]) -> None:
     PRESETS_PATH.write_text(json.dumps(presets, indent=2), encoding="utf-8")
 
 
-class MovieScheduleHandler(BaseHTTPRequestHandler):
-    """HTTP request handler for MovieSchedule Web App."""
+def _json_response(payload: Any, status: int = HTTPStatus.OK) -> tuple[int, list[tuple[str, str]], bytes]:
+    body = json.dumps(payload).encode("utf-8")
+    headers = [
+        ("Content-Type", "application/json; charset=utf-8"),
+        ("Content-Length", str(len(body))),
+        ("Cache-Control", "no-store"),
+    ]
+    return int(status), headers, body
 
-    server_version = "MovieScheduleStudio/1.0"
 
-    def log_message(self, format: str, *args: Any) -> None:
-        # Keep console output tidy while preserving request visibility.
-        super().log_message(format, *args)
+def _bytes_response(
+    data: bytes,
+    content_type: str,
+    status: int = HTTPStatus.OK,
+    cache_control: str = "no-cache",
+) -> tuple[int, list[tuple[str, str]], bytes]:
+    headers = [
+        ("Content-Type", content_type),
+        ("Content-Length", str(len(data))),
+        ("Cache-Control", cache_control),
+    ]
+    return int(status), headers, data
 
-    def _send_json(self, payload: Any, status: int = HTTPStatus.OK) -> None:
-        body = json.dumps(payload).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
 
-    def _send_bytes(
-        self,
-        data: bytes,
-        content_type: str,
-        status: int = HTTPStatus.OK,
-        cache_control: str = "no-cache",
-    ) -> None:
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", cache_control)
-        self.end_headers()
-        self.wfile.write(data)
+def _serve_static_file(rel_path: str) -> tuple[int, list[tuple[str, str]], bytes]:
+    clean_rel = rel_path.lstrip("/") or "index.html"
+    target = (STATIC_DIR / clean_rel).resolve()
+    if not str(target).startswith(str(STATIC_DIR.resolve())) or not target.is_file():
+        return _json_response({"error": "File not found"}, HTTPStatus.NOT_FOUND)
 
-    def _read_json_body(self) -> dict[str, Any]:
-        length = int(self.headers.get("Content-Length") or "0")
-        if length <= 0 or length > 20 * 1024 * 1024:
-            raise ValueError("Invalid request body size.")
-        raw = self.rfile.read(length).decode("utf-8")
-        data = json.loads(raw)
-        if not isinstance(data, dict):
-            raise ValueError("Expected JSON object.")
-        return data
+    content_type, _ = mimetypes.guess_type(str(target))
+    if not content_type:
+        content_type = "application/octet-stream"
+    if content_type.startswith("text/") or content_type == "application/javascript":
+        content_type = f"{content_type}; charset=utf-8"
 
-    def _serve_static(self, rel_path: str) -> None:
-        clean_rel = rel_path.lstrip("/") or "index.html"
-        target = (STATIC_DIR / clean_rel).resolve()
-        if not str(target).startswith(str(STATIC_DIR.resolve())) or not target.is_file():
-            self._send_json({"error": "File not found"}, HTTPStatus.NOT_FOUND)
-            return
+    return _bytes_response(target.read_bytes(), content_type, cache_control="no-cache")
 
-        content_type, _ = mimetypes.guess_type(str(target))
-        if not content_type:
-            content_type = "application/octet-stream"
-        if content_type.startswith("text/") or content_type == "application/javascript":
-            content_type = f"{content_type}; charset=utf-8"
 
-        self._send_bytes(target.read_bytes(), content_type, cache_control="no-cache")
+def _parse_json_body(raw_body: bytes) -> dict[str, Any]:
+    if not raw_body or len(raw_body) > 20 * 1024 * 1024:
+        raise ValueError("Invalid request body size.")
+    data = json.loads(raw_body.decode("utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("Expected JSON object.")
+    return data
 
-    def do_GET(self) -> None:
-        parsed = urllib.parse.urlparse(self.path)
-        path = parsed.path
-        query = urllib.parse.parse_qs(parsed.query)
 
+def _get_header(headers: dict[str, str], name: str) -> str | None:
+    target = name.lower()
+    for k, v in headers.items():
+        if k.lower() == target:
+            return v
+    return None
+
+
+def dispatch_request(
+    method: str,
+    path: str,
+    query_string: str = "",
+    headers: dict[str, str] | None = None,
+    raw_body: bytes = b"",
+) -> tuple[int, list[tuple[str, str]], bytes]:
+    """Route an HTTP request and return (status_code, headers, body_bytes)."""
+    req_headers = headers or {}
+    query = urllib.parse.parse_qs(query_string)
+    upper_method = method.upper()
+
+    if upper_method == "GET":
         if path == "/":
-            self._serve_static("index.html")
-            return
+            return _serve_static_file("index.html")
         if path.startswith("/static/"):
-            self._serve_static(path[len("/static/") :])
-            return
+            return _serve_static_file(path[len("/static/") :])
 
         if path == "/api/health":
-            self._send_json({"status": "ok"})
-            return
+            return _json_response({"status": "ok"})
 
         if path == "/api/config":
             server_key = os.environ.get("TMDB_API_KEY") or os.environ.get("TMDB_READ_ACCESS_TOKEN") or ""
-            self._send_json(
+            return _json_response(
                 {
                     "hasServerKey": bool(server_key.strip()),
                     "keySource": "env" if server_key.strip() else "none",
                 }
             )
-            return
 
         if path == "/api/tmdb/search":
             q = (query.get("query") or [""])[0].strip()
             page = (query.get("page") or ["1"])[0]
             if not q:
-                self._send_json({"results": [], "totalResults": 0})
-                return
-            api_key = get_effective_tmdb_key(self.headers.get("X-TMDB-Key"))
+                return _json_response({"results": [], "totalResults": 0})
+            api_key = get_effective_tmdb_key(_get_header(req_headers, "X-TMDB-Key"))
             try:
                 data = tmdb_request(
                     "/search/movie",
@@ -386,7 +388,7 @@ class MovieScheduleHandler(BaseHTTPRequestHandler):
                     {"query": q, "page": page, "include_adult": "false", "language": "en-US"},
                 )
                 results = [normalize_movie_summary(item) for item in data.get("results", [])]
-                self._send_json(
+                return _json_response(
                     {
                         "results": results,
                         "page": data.get("page", 1),
@@ -395,14 +397,13 @@ class MovieScheduleHandler(BaseHTTPRequestHandler):
                     }
                 )
             except PermissionError as exc:
-                self._send_json({"error": str(exc), "code": "NO_API_KEY"}, HTTPStatus.UNAUTHORIZED)
+                return _json_response({"error": str(exc), "code": "NO_API_KEY"}, HTTPStatus.UNAUTHORIZED)
             except (RuntimeError, ConnectionError) as exc:
-                self._send_json({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
-            return
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
 
         if path == "/api/tmdb/now-playing":
             page = (query.get("page") or ["1"])[0]
-            api_key = get_effective_tmdb_key(self.headers.get("X-TMDB-Key"))
+            api_key = get_effective_tmdb_key(_get_header(req_headers, "X-TMDB-Key"))
             try:
                 data = tmdb_request(
                     "/movie/now_playing",
@@ -410,17 +411,16 @@ class MovieScheduleHandler(BaseHTTPRequestHandler):
                     {"page": page, "language": "en-US"},
                 )
                 results = [normalize_movie_summary(item) for item in data.get("results", [])]
-                self._send_json({"results": results})
+                return _json_response({"results": results})
             except PermissionError as exc:
-                self._send_json({"error": str(exc), "code": "NO_API_KEY"}, HTTPStatus.UNAUTHORIZED)
+                return _json_response({"error": str(exc), "code": "NO_API_KEY"}, HTTPStatus.UNAUTHORIZED)
             except (RuntimeError, ConnectionError) as exc:
-                self._send_json({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
-            return
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
 
         movie_match = re.match(r"^/api/tmdb/movie/(\d+)$", path)
         if movie_match:
             movie_id = movie_match.group(1)
-            api_key = get_effective_tmdb_key(self.headers.get("X-TMDB-Key"))
+            api_key = get_effective_tmdb_key(_get_header(req_headers, "X-TMDB-Key"))
             try:
                 details = tmdb_request(
                     f"/movie/{movie_id}",
@@ -462,7 +462,7 @@ class MovieScheduleHandler(BaseHTTPRequestHandler):
                 runtime = details.get("runtime") or 0
                 runtime_str = f"{runtime // 60}h {runtime % 60}m" if runtime > 0 else ""
                 genres = [g.get("name") for g in details.get("genres", []) if g.get("name")][:2]
-                self._send_json(
+                return _json_response(
                     {
                         "id": details.get("id"),
                         "title": details.get("title") or "Untitled",
@@ -475,62 +475,52 @@ class MovieScheduleHandler(BaseHTTPRequestHandler):
                     }
                 )
             except PermissionError as exc:
-                self._send_json({"error": str(exc), "code": "NO_API_KEY"}, HTTPStatus.UNAUTHORIZED)
+                return _json_response({"error": str(exc), "code": "NO_API_KEY"}, HTTPStatus.UNAUTHORIZED)
             except (RuntimeError, ConnectionError) as exc:
-                self._send_json({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
-            return
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
 
         if path == "/api/tmdb/image":
             img_path = (query.get("path") or [""])[0]
             size = (query.get("size") or ["w780"])[0]
             try:
                 data, content_type = fetch_tmdb_image(img_path, size=size)
-                self._send_bytes(data, content_type, cache_control="public, max-age=86400")
+                return _bytes_response(data, content_type, cache_control="public, max-age=86400")
             except ValueError as exc:
-                self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
             except (RuntimeError, ConnectionError) as exc:
-                self._send_json({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
-            return
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
 
         if path == "/api/presets":
-            self._send_json({"presets": read_presets_store()})
-            return
+            return _json_response({"presets": read_presets_store()})
 
-        self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+        return _json_response({"error": "Not found"}, HTTPStatus.NOT_FOUND)
 
-    def do_POST(self) -> None:
-        parsed = urllib.parse.urlparse(self.path)
-        path = parsed.path
-
+    if upper_method == "POST":
         if path == "/api/config":
             try:
-                body = self._read_json_body()
+                body = _parse_json_body(raw_body)
                 api_key = str(body.get("apiKey") or "").strip()
                 persist = bool(body.get("persistToEnv", True))
                 if not api_key:
-                    self._send_json({"error": "API key cannot be empty."}, HTTPStatus.BAD_REQUEST)
-                    return
-                # Verify the key quickly against TMDB configuration endpoint
+                    return _json_response({"error": "API key cannot be empty."}, HTTPStatus.BAD_REQUEST)
                 tmdb_request("/configuration", api_key)
                 if persist:
                     save_tmdb_key_to_env(api_key)
                 else:
                     os.environ["TMDB_API_KEY"] = api_key
-                self._send_json({"ok": True, "savedToEnv": persist})
+                return _json_response({"ok": True, "savedToEnv": persist})
             except ValueError as exc:
-                self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
             except (RuntimeError, ConnectionError) as exc:
-                self._send_json({"error": f"Key validation failed: {exc}"}, HTTPStatus.BAD_REQUEST)
-            return
+                return _json_response({"error": f"Key validation failed: {exc}"}, HTTPStatus.BAD_REQUEST)
 
         if path == "/api/presets":
             try:
-                body = self._read_json_body()
+                body = _parse_json_body(raw_body)
                 name = str(body.get("name") or "").strip()
                 payload = body.get("data")
                 if not name or not isinstance(payload, dict):
-                    self._send_json({"error": "Preset name and data object are required."}, HTTPStatus.BAD_REQUEST)
-                    return
+                    return _json_response({"error": "Preset name and data object are required."}, HTTPStatus.BAD_REQUEST)
                 presets = read_presets_store()
                 preset_id = str(body.get("id") or re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "preset")
                 existing_idx = next((i for i, p in enumerate(presets) if p.get("id") == preset_id), None)
@@ -540,23 +530,49 @@ class MovieScheduleHandler(BaseHTTPRequestHandler):
                 else:
                     presets.insert(0, entry)
                 write_presets_store(presets[:25])
-                self._send_json({"ok": True, "preset": entry, "presets": presets[:25]})
+                return _json_response({"ok": True, "preset": entry, "presets": presets[:25]})
             except ValueError as exc:
-                self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
-            return
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
-        self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+        return _json_response({"error": "Not found"}, HTTPStatus.NOT_FOUND)
 
-    def do_DELETE(self) -> None:
-        parsed = urllib.parse.urlparse(self.path)
-        preset_match = re.match(r"^/api/presets/([a-zA-Z0-9_-]+)$", parsed.path)
+    if upper_method == "DELETE":
+        preset_match = re.match(r"^/api/presets/([a-zA-Z0-9_-]+)$", path)
         if preset_match:
             preset_id = preset_match.group(1)
             presets = [p for p in read_presets_store() if p.get("id") != preset_id]
             write_presets_store(presets)
-            self._send_json({"ok": True, "presets": presets})
-            return
-        self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+            return _json_response({"ok": True, "presets": presets})
+        return _json_response({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+
+    return _json_response({"error": "Method not allowed"}, HTTPStatus.METHOD_NOT_ALLOWED)
+
+
+class MovieScheduleHandler(BaseHTTPRequestHandler):
+    """HTTP request handler for MovieSchedule Web App."""
+
+    server_version = "MovieScheduleStudio/1.0"
+
+    def _handle(self, method: str) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        length = int(self.headers.get("Content-Length") or "0")
+        raw_body = self.rfile.read(length) if length > 0 and length <= 20 * 1024 * 1024 else b""
+        headers = {k: v for k, v in self.headers.items()}
+        status, resp_headers, body = dispatch_request(method, parsed.path, parsed.query, headers, raw_body)
+        self.send_response(status)
+        for hk, hv in resp_headers:
+            self.send_header(hk, hv)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        self._handle("GET")
+
+    def do_POST(self) -> None:
+        self._handle("POST")
+
+    def do_DELETE(self) -> None:
+        self._handle("DELETE")
 
 
 def create_server(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:

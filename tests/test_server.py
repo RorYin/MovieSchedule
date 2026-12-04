@@ -135,6 +135,33 @@ class MovieScheduleServerTests(unittest.TestCase):
         remaining = json.loads(body)["presets"]
         self.assertFalse(any(p["id"] == preset_id for p in remaining))
 
+    def test_wsgi_application(self) -> None:
+        from wsgiref.util import setup_testing_defaults
+        import wsgi
+
+        captured: dict = {}
+
+        def start_response(status: str, headers: list[tuple[str, str]]) -> None:
+            captured["status"] = status
+            captured["headers"] = dict(headers)
+
+        environ: dict = {}
+        setup_testing_defaults(environ)
+        environ["REQUEST_METHOD"] = "GET"
+        environ["PATH_INFO"] = "/api/health"
+
+        body = b"".join(wsgi.application(environ, start_response))
+        self.assertEqual(captured["status"], "200 OK")
+        self.assertEqual(json.loads(body)["status"], "ok")
+
+        environ2: dict = {}
+        setup_testing_defaults(environ2)
+        environ2["REQUEST_METHOD"] = "GET"
+        environ2["PATH_INFO"] = "/"
+        html = b"".join(wsgi.application(environ2, start_response))
+        self.assertEqual(captured["status"], "200 OK")
+        self.assertIn(b"CineSchedule Studio", html)
+
 
 if __name__ == "__main__":
     unittest.main()
