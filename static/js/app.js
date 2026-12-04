@@ -285,8 +285,11 @@
       hasServerKey = false;
     }
     const configured = hasServerKey || Boolean(getStoredTmdbKey());
-    els.tmdbStatusDot.className = `status-dot ${configured ? "online" : "offline"}`;
-    els.tmdbStatusText.textContent = configured ? "TMDB Ready" : "Set TMDB Key";
+    const dotClass = `status-dot ${configured ? "online" : "offline"}`;
+    els.tmdbStatusDot.className = dotClass;
+    const menuDot = document.getElementById("tmdbMenuDot");
+    if (menuDot) menuDot.className = dotClass;
+    els.tmdbStatusText.textContent = configured ? "TMDB Key (Ready)" : "Set TMDB API Key";
   }
 
   function readFileAsDataUrl(file) {
@@ -1666,7 +1669,7 @@
   });
 
   // --- JSON Preset Export & Import ---
-  document.getElementById("btnExportPresetJson").addEventListener("click", () => {
+  function exportCurrentStateAsJson() {
     const theaterSlug = (state.header?.theaterName || "theater-preset")
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
@@ -1687,7 +1690,60 @@
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
     showToast(`Exported ${theaterSlug}-preset.json`);
+  }
+
+  document.getElementById("btnExportPresetJson").addEventListener("click", exportCurrentStateAsJson);
+  document.getElementById("btnTopExportJson").addEventListener("click", exportCurrentStateAsJson);
+
+  // --- Topbar Dropdowns & Mobile View Switcher ---
+  function closeAllDropdowns() {
+    document.getElementById("topMenuPanel").classList.add("hidden");
+    document.getElementById("topExportPanel").classList.add("hidden");
+    document.getElementById("btnTopMenu").setAttribute("aria-expanded", "false");
+    document.getElementById("btnTopExport").setAttribute("aria-expanded", "false");
+  }
+
+  function wireDropdown(btnId, panelId, otherPanelId, otherBtnId) {
+    const btn = document.getElementById(btnId);
+    const panel = document.getElementById(panelId);
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = panel.classList.contains("hidden");
+      document.getElementById(otherPanelId).classList.add("hidden");
+      document.getElementById(otherBtnId).setAttribute("aria-expanded", "false");
+      panel.classList.toggle("hidden", !willOpen);
+      btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    });
+    panel.addEventListener("click", () => {
+      closeAllDropdowns();
+    });
+  }
+
+  wireDropdown("btnTopMenu", "topMenuPanel", "topExportPanel", "btnTopExport");
+  wireDropdown("btnTopExport", "topExportPanel", "topMenuPanel", "btnTopMenu");
+  document.addEventListener("click", closeAllDropdowns);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeAllDropdowns();
   });
+
+  const workspaceMain = document.getElementById("workspaceMain");
+  const btnMobileEdit = document.getElementById("btnMobileEdit");
+  const btnMobilePreview = document.getElementById("btnMobilePreview");
+
+  function setMobileView(mode) {
+    const isPreview = mode === "preview";
+    workspaceMain.classList.toggle("mobile-preview", isPreview);
+    btnMobileEdit.classList.toggle("active", !isPreview);
+    btnMobilePreview.classList.toggle("active", isPreview);
+    btnMobileEdit.setAttribute("aria-selected", !isPreview ? "true" : "false");
+    btnMobilePreview.setAttribute("aria-selected", isPreview ? "true" : "false");
+    if (isPreview) {
+      scheduleRender();
+    }
+  }
+
+  btnMobileEdit.addEventListener("click", () => setMobileView("edit"));
+  btnMobilePreview.addEventListener("click", () => setMobileView("preview"));
 
   document.getElementById("btnImportPresetJson").addEventListener("click", () => {
     document.getElementById("importPresetJsonInput").click();

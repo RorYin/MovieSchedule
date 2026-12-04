@@ -26,35 +26,61 @@
       </div>
 
       <div class="topbar-actions">
-        <button id="btnTmdbConfig" class="btn btn-ghost btn-sm" type="button">
-          <span id="tmdbStatusDot" class="status-dot offline"></span>
-          <span id="tmdbStatusText">TMDB Key</span>
-        </button>
-        <button id="btnLoadSample" class="btn btn-ghost btn-sm" type="button" title="Load sample movies & schedule">
-          Load Sample
-        </button>
         <select id="topTemplateSelect" class="select select-sm top-template-select" title="Select template from template/ folder">
           <option value="__default__">Default Template</option>
         </select>
+
+        <div class="dropdown" id="topMenuDropdown">
+          <button id="btnTopMenu" class="btn btn-ghost btn-sm" type="button" aria-expanded="false">
+            <span id="tmdbStatusDot" class="status-dot offline"></span>
+            <span>Options ▾</span>
+          </button>
+          <div id="topMenuPanel" class="dropdown-menu hidden">
+            <button id="btnTmdbConfig" class="dropdown-item" type="button">
+              <span id="tmdbMenuDot" class="status-dot offline"></span>
+              <span id="tmdbStatusText">TMDB API Key</span>
+            </button>
+            <button id="btnPresets" class="dropdown-item" type="button">
+              <span>📁</span><span>Templates &amp; Presets</span>
+            </button>
+            <button id="btnTopUploadTemplate" class="dropdown-item" type="button">
+              <span>⬆️</span><span>Upload .json to template/</span>
+            </button>
+            <button id="btnTopExportJson" class="dropdown-item" type="button">
+              <span>⬇️</span><span>Download .json Template</span>
+            </button>
+            <div class="dropdown-sep"></div>
+            <button id="btnLoadSample" class="dropdown-item" type="button">
+              <span>🎬</span><span>Load Sample Movies</span>
+            </button>
+          </div>
+        </div>
         <input id="topUploadTemplateInput" type="file" accept="application/json,.json" class="hidden-file" />
-        <button id="btnTopUploadTemplate" class="btn btn-ghost btn-sm" type="button" title="Upload a .json template into template/ folder">
-          Upload .json
-        </button>
-        <button id="btnPresets" class="btn btn-ghost btn-sm" type="button">
-          Templates
-        </button>
-        <div class="topbar-divider"></div>
-        <button id="btnQuickExportPng" class="btn btn-secondary btn-sm" type="button">
-          Export PNG
-        </button>
-        <button id="btnQuickExportJpg" class="btn btn-primary btn-sm" type="button">
-          Export JPG
-        </button>
+
+        <div class="dropdown" id="topExportDropdown">
+          <button id="btnTopExport" class="btn btn-primary btn-sm" type="button" aria-expanded="false">
+            <span>Export 4:5 ▾</span>
+          </button>
+          <div id="topExportPanel" class="dropdown-menu hidden">
+            <button id="btnQuickExportPng" class="dropdown-item" type="button">
+              <span>🖼️</span><span>Download PNG (.png)</span>
+            </button>
+            <button id="btnQuickExportJpg" class="dropdown-item" type="button">
+              <span>📷</span><span>Download JPG (.jpg)</span>
+            </button>
+          </div>
+        </div>
       </div>
     </header>
 
+    <!-- Mobile View Switcher -->
+    <div class="mobile-view-bar" role="tablist">
+      <button id="btnMobileEdit" class="mobile-view-btn active" type="button" aria-selected="true">✏️ Edit Schedule</button>
+      <button id="btnMobilePreview" class="mobile-view-btn" type="button" aria-selected="false">👁️ Preview 4:5</button>
+    </div>
+
     <!-- Main Workspace -->
-    <main class="workspace">
+    <main id="workspaceMain" class="workspace">
       <!-- Left Editor Panel -->
       <aside class="editor-pane">
         <nav class="tab-bar" role="tablist">
