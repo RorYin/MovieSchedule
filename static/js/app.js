@@ -51,6 +51,7 @@
         fromDate: getTodayIso(),
         toDate: "",
         dateText: "",
+        fontSize: 42,
         letterSpacing: 1,
         gapX: 16,
         gapY: 6,
@@ -97,6 +98,7 @@
         fontFamily: "Cinzel",
         timingSizeMode: "auto",
         timingScale: 105,
+        movieTitleScale: 100,
         pillStyle: "filled",
         posterRadius: 14,
         highlightPoster: true,
@@ -1002,6 +1004,8 @@
     document.getElementById("scheduleFromDate").value = state.header.fromDate || "";
     document.getElementById("scheduleToDate").value = state.header.toDate || "";
     document.getElementById("scheduleDateText").value = state.header.dateText || "";
+    document.getElementById("headerFontSize").value = state.header.fontSize ?? 42;
+    document.getElementById("headerFontSizeVal").textContent = state.header.fontSize ?? 42;
     document.getElementById("headerLetterSpacing").value = state.header.letterSpacing ?? 1;
     document.getElementById("headerLetterSpacingVal").textContent = state.header.letterSpacing ?? 1;
     document.getElementById("headerGapX").value = state.header.gapX ?? 16;
@@ -1046,6 +1050,8 @@
     document.getElementById("timingSizeMode").value = state.design.timingSizeMode || "auto";
     document.getElementById("timingScale").value = state.design.timingScale ?? 105;
     document.getElementById("timingScaleVal").textContent = state.design.timingScale ?? 105;
+    document.getElementById("movieTitleScale").value = state.design.movieTitleScale ?? 100;
+    document.getElementById("movieTitleScaleVal").textContent = state.design.movieTitleScale ?? 100;
     document.getElementById("pillStyle").value = state.design.pillStyle;
     document.getElementById("posterRadius").value = state.design.posterRadius;
     document.getElementById("posterRadiusVal").textContent = state.design.posterRadius;
@@ -1085,6 +1091,10 @@
     document.getElementById("scheduleDateText").value = "";
   });
   bindInput("scheduleDateText", "input", (el) => { state.header.dateText = el.value; });
+  bindInput("headerFontSize", "input", (el) => {
+    state.header.fontSize = Number(el.value);
+    document.getElementById("headerFontSizeVal").textContent = el.value;
+  });
   bindInput("headerLetterSpacing", "input", (el) => {
     state.header.letterSpacing = Number(el.value);
     document.getElementById("headerLetterSpacingVal").textContent = el.value;
@@ -1173,6 +1183,10 @@
   bindInput("timingScale", "input", (el) => {
     state.design.timingScale = Number(el.value);
     document.getElementById("timingScaleVal").textContent = el.value;
+  });
+  bindInput("movieTitleScale", "input", (el) => {
+    state.design.movieTitleScale = Number(el.value);
+    document.getElementById("movieTitleScaleVal").textContent = el.value;
   });
   bindInput("pillStyle", "change", (el) => { state.design.pillStyle = el.value; });
   bindInput("posterRadius", "input", (el) => {

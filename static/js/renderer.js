@@ -649,6 +649,20 @@ window.CineRenderer = (() => {
     ctx.restore();
   }
 
+  function getEffectiveHeaderFontSize(header, design) {
+    const isCondensed = design?.fontFamily === "Bebas Neue" || design?.fontFamily === "Oswald" || design?.fontFamily === "Anton";
+    const base = Number(header?.fontSize) || 42;
+    return isCondensed ? Math.round(base * 1.18) : base;
+  }
+
+  function getMovieTitleFontSize(baseSize, state) {
+    const scaleMult = Math.max(0.6, Math.min(1.25, (Number(state.design?.movieTitleScale) || 100) / 100));
+    const headerSize = getEffectiveHeaderFontSize(state.header, state.design);
+    const desired = Math.round(baseSize * scaleMult);
+    // Keep movie card titles noticeably smaller than the theater header title
+    return Math.max(14, Math.min(desired, Math.max(15, headerSize - 6)));
+  }
+
   function drawHeader(ctx, state, palette, images) {
     const { header, design } = state;
     const mode = header.mode || "text";
@@ -672,7 +686,7 @@ window.CineRenderer = (() => {
 
       if (align === "center" || align === "center_stacked") {
         let curY = align === "center_stacked" ? 26 : 32;
-        const fontSize = isCondensed ? 50 : 39;
+        const fontSize = getEffectiveHeaderFontSize(header, design);
 
         if (align === "center_stacked") {
           if (logoImg) {
@@ -800,7 +814,7 @@ window.CineRenderer = (() => {
         const titleMaxW = BASE_WIDTH - padX - textX - (dateBadgeW ? dateBadgeW + Math.max(16, gapX) : 0);
         ctx.save();
         ctx.fillStyle = palette.text;
-        const fontSize = isCondensed ? 50 : 38;
+        const fontSize = getEffectiveHeaderFontSize(header, design);
         ctx.font = getDisplayFont(design.fontFamily, fontSize, 700);
         ctx.textBaseline = "top";
         drawSpacedText(ctx, theaterName, textX, topY, letterSpacing, Math.max(200, titleMaxW), "left");
@@ -1031,7 +1045,7 @@ window.CineRenderer = (() => {
       let cursorY = posterY + posterH + 14;
 
       ctx.save();
-      const titleSize = cardH >= 480 ? 30 : 25;
+      const titleSize = getMovieTitleFontSize(cardH >= 480 ? 27 : 23, state);
       ctx.fillStyle = palette.text;
       ctx.font = getDisplayFont(state.design.fontFamily, titleSize, 700);
       ctx.textAlign = "center";
@@ -1113,7 +1127,7 @@ window.CineRenderer = (() => {
       const contentX = posterX + posterW + Math.max(22, Math.round(cardH * 0.09));
       const contentW = cardX + cardW - innerPad - contentX;
 
-      const titleFontSize = cardH >= 260 ? 34 : cardH >= 200 ? 28 : 24;
+      const titleFontSize = getMovieTitleFontSize(cardH >= 260 ? 29 : cardH >= 200 ? 25 : 22, state);
       ctx.save();
       ctx.fillStyle = palette.text;
       ctx.font = getDisplayFont(state.design.fontFamily, titleFontSize, 700);
@@ -1231,7 +1245,7 @@ window.CineRenderer = (() => {
       let cursorY = posterY + posterH + (cols === 2 ? 12 : 9);
 
       ctx.save();
-      const titleSize = cols === 2 ? (cardH >= 600 ? 28 : 23) : 17.5;
+      const titleSize = getMovieTitleFontSize(cols === 2 ? (cardH >= 600 ? 26 : 22) : 17, state);
       ctx.fillStyle = palette.text;
       ctx.font = getDisplayFont(state.design.fontFamily, titleSize, 700);
       ctx.textAlign = "center";
@@ -1319,11 +1333,12 @@ window.CineRenderer = (() => {
       cursorY += 32;
 
       ctx.fillStyle = palette.text;
-      ctx.font = getDisplayFont(state.design.fontFamily, 46, 700);
+      const heroTitleSize = getMovieTitleFontSize(34, state);
+      ctx.font = getDisplayFont(state.design.fontFamily, heroTitleSize, 700);
       const lines = wrapLines(ctx, hero.title, textW, 3);
       for (const line of lines) {
         ctx.fillText(line, textX, cursorY);
-        cursorY += 54;
+        cursorY += Math.round(heroTitleSize * 1.18);
       }
 
       const meta = showMeta ? buildMetaString(hero) : "";
