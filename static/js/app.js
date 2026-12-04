@@ -33,23 +33,24 @@
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   }
 
-  function formatTodayLabel() {
+  function getTodayIso() {
     const now = new Date();
-    const formatted = now.toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "2-digit",
-    });
-    return `${formatted.toUpperCase()} • NOW SHOWING`;
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
   }
 
   function defaultState() {
     return {
       header: {
         mode: "text",
+        align: "center",
         theaterName: "GRAND CINEMA",
         subtitle: "DOWNTOWN • SCREEN 1, 2 & IMAX",
-        dateText: formatTodayLabel(),
+        fromDate: getTodayIso(),
+        toDate: "",
+        dateText: "",
         logoDataUrl: "",
         logoName: "",
         pngDataUrl: "",
@@ -59,9 +60,12 @@
       },
       footer: {
         mode: "text",
-        left: "124 Cinema Ave • Dolby Atmos & Laser",
-        right: "Book at grandcinema.com",
-        note: "Doors open 15 minutes prior to showtime",
+        showBookMyShow: true,
+        bookMyShowText: "Book your tickets now",
+        showInstagram: true,
+        instagramLabel: "Follow us on Instagram",
+        instagramId: "@grandcinema",
+        note: "",
         pngDataUrl: "",
         pngName: "",
         pngHeight: 110,
@@ -987,18 +991,24 @@
 
   function populateFormFromState() {
     document.getElementById("headerMode").value = state.header.mode;
+    document.getElementById("headerAlign").value = state.header.align || "center";
     document.getElementById("theaterName").value = state.header.theaterName;
     document.getElementById("theaterSubtitle").value = state.header.subtitle;
-    document.getElementById("scheduleDateText").value = state.header.dateText;
+    document.getElementById("scheduleFromDate").value = state.header.fromDate || "";
+    document.getElementById("scheduleToDate").value = state.header.toDate || "";
+    document.getElementById("scheduleDateText").value = state.header.dateText || "";
     document.getElementById("headerPngHeight").value = state.header.pngHeight;
     document.getElementById("headerPngHeightVal").textContent = state.header.pngHeight;
     document.getElementById("headerPngOpacity").value = state.header.pngOpacity;
     document.getElementById("headerPngOpacityVal").textContent = state.header.pngOpacity;
 
     document.getElementById("footerMode").value = state.footer.mode;
-    document.getElementById("footerLeft").value = state.footer.left;
-    document.getElementById("footerRight").value = state.footer.right;
-    document.getElementById("footerNote").value = state.footer.note;
+    document.getElementById("showBookMyShow").checked = state.footer.showBookMyShow !== false;
+    document.getElementById("bookMyShowText").value = state.footer.bookMyShowText ?? "Book your tickets now";
+    document.getElementById("showInstagram").checked = state.footer.showInstagram !== false;
+    document.getElementById("instagramLabel").value = state.footer.instagramLabel ?? "Follow us on Instagram";
+    document.getElementById("instagramId").value = state.footer.instagramId ?? "@grandcinema";
+    document.getElementById("footerNote").value = state.footer.note || "";
     document.getElementById("footerPngHeight").value = state.footer.pngHeight;
     document.getElementById("footerPngHeightVal").textContent = state.footer.pngHeight;
     document.getElementById("footerPngOpacity").value = state.footer.pngOpacity;
@@ -1047,8 +1057,19 @@
   }
 
   bindInput("headerMode", "change", (el) => { state.header.mode = el.value; });
+  bindInput("headerAlign", "change", (el) => { state.header.align = el.value; });
   bindInput("theaterName", "input", (el) => { state.header.theaterName = el.value; });
   bindInput("theaterSubtitle", "input", (el) => { state.header.subtitle = el.value; });
+  bindInput("scheduleFromDate", "change", (el) => {
+    state.header.fromDate = el.value;
+    state.header.dateText = "";
+    document.getElementById("scheduleDateText").value = "";
+  });
+  bindInput("scheduleToDate", "change", (el) => {
+    state.header.toDate = el.value;
+    state.header.dateText = "";
+    document.getElementById("scheduleDateText").value = "";
+  });
   bindInput("scheduleDateText", "input", (el) => { state.header.dateText = el.value; });
   bindInput("headerPngHeight", "input", (el) => {
     state.header.pngHeight = Number(el.value);
@@ -1060,15 +1081,28 @@
   });
 
   document.getElementById("btnTodayDate").addEventListener("click", () => {
-    const val = formatTodayLabel();
-    state.header.dateText = val;
-    document.getElementById("scheduleDateText").value = val;
+    const today = getTodayIso();
+    state.header.fromDate = today;
+    state.header.dateText = "";
+    document.getElementById("scheduleFromDate").value = today;
+    document.getElementById("scheduleDateText").value = "";
+    scheduleRender();
+  });
+
+  document.getElementById("btnClearEndDate").addEventListener("click", () => {
+    state.header.toDate = "";
+    state.header.dateText = "";
+    document.getElementById("scheduleToDate").value = "";
+    document.getElementById("scheduleDateText").value = "";
     scheduleRender();
   });
 
   bindInput("footerMode", "change", (el) => { state.footer.mode = el.value; });
-  bindInput("footerLeft", "input", (el) => { state.footer.left = el.value; });
-  bindInput("footerRight", "input", (el) => { state.footer.right = el.value; });
+  bindInput("showBookMyShow", "change", (el) => { state.footer.showBookMyShow = el.checked; });
+  bindInput("bookMyShowText", "input", (el) => { state.footer.bookMyShowText = el.value; });
+  bindInput("showInstagram", "change", (el) => { state.footer.showInstagram = el.checked; });
+  bindInput("instagramLabel", "input", (el) => { state.footer.instagramLabel = el.value; });
+  bindInput("instagramId", "input", (el) => { state.footer.instagramId = el.value; });
   bindInput("footerNote", "input", (el) => { state.footer.note = el.value; });
   bindInput("footerPngHeight", "input", (el) => {
     state.footer.pngHeight = Number(el.value);

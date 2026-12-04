@@ -146,20 +146,40 @@
             </div>
 
             <div id="headerTextControls" class="form-grid">
-              <label class="field">
-                <span>Theater Name</span>
-                <input id="theaterName" class="input" type="text" placeholder="GRAND CINEMA" />
-              </label>
+              <div class="field-row-2">
+                <label class="field">
+                  <span>Theater Name</span>
+                  <input id="theaterName" class="input" type="text" placeholder="GRAND CINEMA" />
+                </label>
+                <label class="field">
+                  <span>Alignment</span>
+                  <select id="headerAlign" class="select">
+                    <option value="center">Centered</option>
+                    <option value="left">Left Aligned</option>
+                  </select>
+                </label>
+              </div>
               <label class="field">
                 <span>Subtitle / Location / Screens</span>
                 <input id="theaterSubtitle" class="input" type="text" placeholder="DOWNTOWN • SCREEN 1, 2 &amp; IMAX" />
               </label>
+              <div class="field-row-2">
+                <label class="field">
+                  <span>From Date</span>
+                  <input id="scheduleFromDate" class="input" type="date" />
+                </label>
+                <label class="field">
+                  <span>End Date (Optional)</span>
+                  <input id="scheduleToDate" class="input" type="date" />
+                </label>
+              </div>
               <div class="field-row">
                 <label class="field flex-1">
-                  <span>Show Date / Label</span>
-                  <input id="scheduleDateText" class="input" type="text" placeholder="FRI, DEC 04 • NOW SHOWING" />
+                  <span>Custom Date Override (Optional)</span>
+                  <input id="scheduleDateText" class="input" type="text" placeholder="Auto-formatted from dates above" />
                 </label>
                 <button id="btnTodayDate" class="btn btn-ghost btn-xs align-end" type="button">Today</button>
+                <button id="btnClearEndDate" class="btn btn-ghost btn-xs align-end" type="button">Clear End</button>
               </div>
               <div class="field">
                 <span>Optional Theater Logo (PNG/JPG)</span>
@@ -207,14 +227,30 @@
             </div>
 
             <div id="footerTextControls" class="form-grid">
-              <label class="field">
-                <span>Footer Left (Address / Screens)</span>
-                <input id="footerLeft" class="input" type="text" placeholder="124 Cinema Ave • Dolby Atmos" />
+              <label class="checkbox-label">
+                <input id="showBookMyShow" type="checkbox" checked />
+                <span>Bottom Left: BookMyShow logo &amp; ticket callout</span>
               </label>
               <label class="field">
-                <span>Footer Right (Booking / Contact)</span>
-                <input id="footerRight" class="input" type="text" placeholder="Book at grandcinema.com • @grandcinema" />
+                <span>Ticket Callout Text (Bottom Left)</span>
+                <input id="bookMyShowText" class="input" type="text" placeholder="Book your tickets now" />
               </label>
+
+              <label class="checkbox-label mt-10">
+                <input id="showInstagram" type="checkbox" checked />
+                <span>Bottom Right: Instagram logo &amp; handle</span>
+              </label>
+              <div class="field-row-2">
+                <label class="field">
+                  <span>Instagram Label</span>
+                  <input id="instagramLabel" class="input" type="text" placeholder="Follow us on Instagram" />
+                </label>
+                <label class="field">
+                  <span>Instagram ID</span>
+                  <input id="instagramId" class="input" type="text" placeholder="@yourtheater" />
+                </label>
+              </div>
+
               <label class="field">
                 <span>Optional Center Note</span>
                 <input id="footerNote" class="input" type="text" placeholder="Doors open 15 mins prior to showtime" />

@@ -512,6 +512,115 @@ window.CineRenderer = (() => {
     return layout.totalH;
   }
 
+  function formatScheduleDateRange(header) {
+    const manual = (header.dateText || "").trim();
+    if (manual) return manual;
+
+    function parseLocal(iso) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((iso || "").trim());
+      if (!m) return null;
+      return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    }
+
+    const fromD = parseLocal(header.fromDate);
+    const toD = parseLocal(header.toDate);
+    const fmtShort = (d) =>
+      d
+        .toLocaleDateString("en-US", { weekday: "short", month: "short", day: "2-digit" })
+        .toUpperCase();
+
+    if (fromD && toD && toD.getTime() !== fromD.getTime()) {
+      const sameYear = fromD.getFullYear() === toD.getFullYear();
+      if (sameYear) {
+        return `${fmtShort(fromD)}  –  ${fmtShort(toD)}, ${toD.getFullYear()}`;
+      }
+      return `${fmtShort(fromD)}, ${fromD.getFullYear()}  –  ${fmtShort(toD)}, ${toD.getFullYear()}`;
+    }
+    if (fromD) {
+      return `${fmtShort(fromD)}, ${fromD.getFullYear()}`;
+    }
+    return "";
+  }
+
+  function drawInstagramIcon(ctx, x, y, size) {
+    ctx.save();
+    const grad = ctx.createLinearGradient(x, y + size, x + size, y);
+    grad.addColorStop(0, "#feda75");
+    grad.addColorStop(0.28, "#fa7e1e");
+    grad.addColorStop(0.55, "#d62976");
+    grad.addColorStop(0.82, "#962fbf");
+    grad.addColorStop(1, "#4f5bd5");
+
+    roundedRectPath(ctx, x, y, size, size, size * 0.28);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Inner white camera outline
+    const pad = size * 0.18;
+    const inner = size - pad * 2;
+    roundedRectPath(ctx, x + pad, y + pad, inner, inner, inner * 0.28);
+    ctx.lineWidth = Math.max(1.5, size * 0.085);
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke();
+
+    // Lens circle
+    ctx.beginPath();
+    ctx.arc(x + size / 2, y + size / 2, size * 0.165, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Flash dot
+    ctx.beginPath();
+    ctx.arc(x + size * 0.72, y + size * 0.28, size * 0.055, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawBookMyShowLogo(ctx, x, y, palette) {
+    ctx.save();
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    const font = '800 18px "Plus Jakarta Sans", "Inter", sans-serif';
+    ctx.font = font;
+
+    const wBook = ctx.measureText("book").width;
+    const wMy = ctx.measureText("my").width;
+    const wShow = ctx.measureText("show").width;
+
+    const myPadX = 6;
+    const myBoxW = wMy + myPadX * 2;
+    const boxH = 24;
+    const midY = y + boxH / 2;
+
+    // Subtle crimson ticket icon on far left
+    const iconW = 22;
+    const iconH = 18;
+    const iconY = y + (boxH - iconH) / 2;
+    roundedRectPath(ctx, x, iconY, iconW, iconH, 4);
+    ctx.fillStyle = "#f84464";
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(x + 4, iconY + 5, 6, 8);
+    ctx.fillRect(x + 12, iconY + 5, 6, 3);
+    ctx.fillRect(x + 12, iconY + 10, 6, 3);
+
+    let cursorX = x + iconW + 8;
+    ctx.fillStyle = palette.text;
+    ctx.fillText("book", cursorX, midY);
+    cursorX += wBook + 4;
+
+    roundedRectPath(ctx, cursorX, y, myBoxW, boxH, 5);
+    ctx.fillStyle = "#f84464";
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText("my", cursorX + myPadX, midY);
+    cursorX += myBoxW + 4;
+
+    ctx.fillStyle = palette.text;
+    ctx.fillText("show", cursorX, midY);
+    ctx.restore();
+  }
+
   function drawHeader(ctx, state, palette, images) {
     const { header, design } = state;
     const mode = header.mode || "text";
@@ -523,74 +632,160 @@ window.CineRenderer = (() => {
     let headerBottom = 34;
 
     if (mode === "text" || mode === "text_and_png") {
-      const topY = 40;
+      const align = header.align || "center";
       const logoImg = images.headerLogo;
-      let textX = padX;
-      if (logoImg) {
-        const logoSize = 70;
-        drawImageContain(ctx, logoImg, padX, topY, logoSize, logoSize);
-        textX += logoSize + 18;
-      }
+      const theaterName = (header.theaterName || "THEATER SHOWTIMES").trim();
+      const subtitle = (header.subtitle || "").trim();
+      const dateText = formatScheduleDateRange(header);
 
-      const dateText = (header.dateText || "").trim();
-      let dateBadgeW = 0;
-      if (dateText) {
+      if (align === "center") {
+        let curY = 34;
+        const fontSize = design.fontFamily === "Bebas Neue" ? 50 : 39;
+
         ctx.save();
-        ctx.font = '700 15px "Plus Jakarta Sans", sans-serif';
-        const tw = ctx.measureText(dateText).width;
-        dateBadgeW = Math.min(320, tw + 30);
-        const bx = BASE_WIDTH - padX - dateBadgeW;
-        const by = topY + 8;
-        roundedRectPath(ctx, bx, by, dateBadgeW, 34, 8);
-        ctx.fillStyle = palette.pillSoftBg;
-        ctx.fill();
-        ctx.strokeStyle = palette.pillSoftBorder;
-        ctx.lineWidth = 1.2;
+        ctx.font = getDisplayFont(design.fontFamily, fontSize, 700);
+        const titleW = Math.min(780, ctx.measureText(theaterName).width);
+        const logoH = logoImg ? 58 : 0;
+        const logoW = logoImg ? Math.min(96, Math.round(logoH * (logoImg.width / Math.max(1, logoImg.height)))) : 0;
+        const logoGap = logoImg && theaterName ? 16 : 0;
+        const groupW = logoW + logoGap + titleW;
+        const groupStartX = (BASE_WIDTH - groupW) / 2;
+
+        if (logoImg) {
+          drawImageContain(ctx, logoImg, groupStartX, curY - 4, logoW, logoH);
+        }
+        if (theaterName) {
+          ctx.fillStyle = palette.text;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          const titleMidY = curY + (logoImg ? logoH / 2 - 4 : fontSize * 0.52);
+          ctx.fillText(theaterName, groupStartX + logoW + logoGap, titleMidY, 780);
+        }
+        ctx.restore();
+
+        curY += Math.max(logoH ? logoH - 2 : 0, fontSize + 6);
+
+        if (subtitle) {
+          ctx.save();
+          ctx.fillStyle = palette.muted;
+          ctx.font = '600 15.5px "Plus Jakarta Sans", "Inter", sans-serif';
+          ctx.textAlign = "center";
+          ctx.textBaseline = "top";
+          ctx.fillText(subtitle, BASE_WIDTH / 2, curY, BASE_WIDTH - padX * 2);
+          ctx.restore();
+          curY += 26;
+        } else {
+          curY += 4;
+        }
+
+        if (dateText) {
+          ctx.save();
+          ctx.font = '700 14.5px "Plus Jakarta Sans", sans-serif';
+          const tw = ctx.measureText(dateText).width;
+          const badgeW = Math.min(BASE_WIDTH - padX * 2, tw + 34);
+          const bx = (BASE_WIDTH - badgeW) / 2;
+          const by = curY + 2;
+          roundedRectPath(ctx, bx, by, badgeW, 32, 8);
+          ctx.fillStyle = palette.pillSoftBg;
+          ctx.fill();
+          ctx.strokeStyle = palette.pillSoftBorder;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          ctx.fillStyle = palette.accent;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(dateText, BASE_WIDTH / 2, by + 16.5, badgeW - 20);
+          ctx.restore();
+          curY += 42;
+        } else {
+          curY += 6;
+        }
+
+        const lineY = curY + 4;
+        ctx.save();
+        ctx.strokeStyle = palette.divider;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(padX, lineY);
+        ctx.lineTo(BASE_WIDTH - padX, lineY);
         ctx.stroke();
 
-        ctx.fillStyle = palette.accent;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(dateText, bx + dateBadgeW / 2, by + 17.5, dateBadgeW - 18);
+        ctx.strokeStyle = palette.accent;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(BASE_WIDTH / 2 - 70, lineY);
+        ctx.lineTo(BASE_WIDTH / 2 + 70, lineY);
+        ctx.stroke();
         ctx.restore();
+
+        headerBottom = lineY + 16;
+      } else {
+        const topY = 40;
+        let textX = padX;
+        if (logoImg) {
+          const logoSize = 70;
+          drawImageContain(ctx, logoImg, padX, topY, logoSize, logoSize);
+          textX += logoSize + 18;
+        }
+
+        let dateBadgeW = 0;
+        if (dateText) {
+          ctx.save();
+          ctx.font = '700 14.5px "Plus Jakarta Sans", sans-serif';
+          const tw = ctx.measureText(dateText).width;
+          dateBadgeW = Math.min(360, tw + 30);
+          const bx = BASE_WIDTH - padX - dateBadgeW;
+          const by = topY + 8;
+          roundedRectPath(ctx, bx, by, dateBadgeW, 34, 8);
+          ctx.fillStyle = palette.pillSoftBg;
+          ctx.fill();
+          ctx.strokeStyle = palette.pillSoftBorder;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          ctx.fillStyle = palette.accent;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(dateText, bx + dateBadgeW / 2, by + 17.5, dateBadgeW - 18);
+          ctx.restore();
+        }
+
+        const titleMaxW = BASE_WIDTH - padX - textX - (dateBadgeW ? dateBadgeW + 20 : 0);
+        ctx.save();
+        ctx.fillStyle = palette.text;
+        const fontSize = design.fontFamily === "Bebas Neue" ? 50 : 38;
+        ctx.font = getDisplayFont(design.fontFamily, fontSize, 700);
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        ctx.fillText(theaterName, textX, topY, Math.max(200, titleMaxW));
+
+        if (subtitle) {
+          ctx.fillStyle = palette.muted;
+          ctx.font = '600 16px "Plus Jakarta Sans", "Inter", sans-serif';
+          ctx.fillText(subtitle, textX, topY + (design.fontFamily === "Bebas Neue" ? 54 : 46), BASE_WIDTH - padX - textX);
+        }
+        ctx.restore();
+
+        const lineY = topY + 84;
+        ctx.save();
+        ctx.strokeStyle = palette.divider;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(padX, lineY);
+        ctx.lineTo(BASE_WIDTH - padX, lineY);
+        ctx.stroke();
+
+        ctx.strokeStyle = palette.accent;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(padX, lineY);
+        ctx.lineTo(padX + 110, lineY);
+        ctx.stroke();
+        ctx.restore();
+
+        headerBottom = lineY + 18;
       }
-
-      const titleMaxW = BASE_WIDTH - padX - textX - (dateBadgeW ? dateBadgeW + 20 : 0);
-      const theaterName = (header.theaterName || "THEATER SHOWTIMES").trim();
-      ctx.save();
-      ctx.fillStyle = palette.text;
-      const fontSize = design.fontFamily === "Bebas Neue" ? 50 : 38;
-      ctx.font = getDisplayFont(design.fontFamily, fontSize, 700);
-      ctx.textAlign = "left";
-      ctx.textBaseline = "top";
-      ctx.fillText(theaterName, textX, topY, Math.max(200, titleMaxW));
-
-      const subtitle = (header.subtitle || "").trim();
-      if (subtitle) {
-        ctx.fillStyle = palette.muted;
-        ctx.font = '600 16px "Plus Jakarta Sans", "Inter", sans-serif';
-        ctx.fillText(subtitle, textX, topY + (design.fontFamily === "Bebas Neue" ? 54 : 46), BASE_WIDTH - padX - textX);
-      }
-      ctx.restore();
-
-      const lineY = topY + 84;
-      ctx.save();
-      ctx.strokeStyle = palette.divider;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(padX, lineY);
-      ctx.lineTo(BASE_WIDTH - padX, lineY);
-      ctx.stroke();
-
-      ctx.strokeStyle = palette.accent;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(padX, lineY);
-      ctx.lineTo(padX + 110, lineY);
-      ctx.stroke();
-      ctx.restore();
-
-      headerBottom = lineY + 18;
     }
 
     if ((mode === "png" || mode === "text_and_png") && images.headerPng) {
@@ -619,7 +814,7 @@ window.CineRenderer = (() => {
 
     if (mode === "text" || mode === "text_and_png") {
       const hasNote = Boolean((footer.note || "").trim());
-      const footerH = hasNote ? 86 : 64;
+      const footerH = hasNote ? 104 : 84;
       const lineY = BASE_HEIGHT - footerH;
 
       ctx.save();
@@ -629,33 +824,70 @@ window.CineRenderer = (() => {
       ctx.moveTo(padX, lineY);
       ctx.lineTo(BASE_WIDTH - padX, lineY);
       ctx.stroke();
-
-      ctx.fillStyle = palette.muted;
-      ctx.font = '600 15px "Inter", sans-serif';
-      ctx.textBaseline = "top";
-
-      const leftText = (footer.left || "").trim();
-      const rightText = (footer.right || "").trim();
-      const noteText = (footer.note || "").trim();
-
-      if (leftText) {
-        ctx.textAlign = "left";
-        ctx.fillText(leftText, padX, lineY + 15, 480);
-      }
-      if (rightText) {
-        ctx.textAlign = "right";
-        ctx.fillStyle = palette.accent;
-        ctx.fillText(rightText, BASE_WIDTH - padX, lineY + 15, 480);
-      }
-      if (noteText) {
-        ctx.textAlign = "center";
-        ctx.fillStyle = palette.muted;
-        ctx.font = '500 13px "Inter", sans-serif';
-        ctx.fillText(noteText, BASE_WIDTH / 2, lineY + 44, BASE_WIDTH - padX * 2);
-      }
       ctx.restore();
 
-      footerTop = lineY - 16;
+      const contentY = lineY + 14;
+
+      // Bottom Left: BookMyShow logo + "Book your tickets now"
+      if (footer.showBookMyShow !== false) {
+        drawBookMyShowLogo(ctx, padX, contentY, palette);
+        const bmsText = (footer.bookMyShowText || "Book your tickets now").trim();
+        if (bmsText) {
+          ctx.save();
+          ctx.fillStyle = palette.text;
+          ctx.globalAlpha = 0.88;
+          ctx.font = '600 15px "Plus Jakarta Sans", "Inter", sans-serif';
+          ctx.textAlign = "left";
+          ctx.textBaseline = "top";
+          ctx.fillText(bmsText, padX, contentY + 29, 440);
+          ctx.restore();
+        }
+      }
+
+      // Bottom Right: "Follow us on Instagram" + Instagram Logo + @handle
+      if (footer.showInstagram !== false) {
+        const igLabel = (footer.instagramLabel || "Follow us on Instagram").trim();
+        const igId = (footer.instagramId || "@yourtheater").trim();
+        const rightX = BASE_WIDTH - padX;
+
+        ctx.save();
+        if (igLabel) {
+          ctx.fillStyle = palette.muted;
+          ctx.font = '600 13px "Plus Jakarta Sans", "Inter", sans-serif';
+          ctx.textAlign = "right";
+          ctx.textBaseline = "top";
+          ctx.fillText(igLabel, rightX, contentY + 1, 420);
+        }
+
+        if (igId) {
+          ctx.font = '700 17px "Plus Jakarta Sans", "Inter", sans-serif';
+          const idW = Math.min(360, ctx.measureText(igId).width);
+          const iconSize = 22;
+          const iconGap = 8;
+          const iconX = rightX - idW - iconGap - iconSize;
+          const iconY = contentY + 23;
+          drawInstagramIcon(ctx, iconX, iconY, iconSize);
+
+          ctx.fillStyle = palette.accent;
+          ctx.textAlign = "right";
+          ctx.textBaseline = "middle";
+          ctx.fillText(igId, rightX, iconY + iconSize / 2 + 0.5, 360);
+        }
+        ctx.restore();
+      }
+
+      const noteText = (footer.note || "").trim();
+      if (noteText) {
+        ctx.save();
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        ctx.fillStyle = palette.muted;
+        ctx.font = '500 12.5px "Inter", sans-serif';
+        ctx.fillText(noteText, BASE_WIDTH / 2, lineY + 72, BASE_WIDTH - padX * 2);
+        ctx.restore();
+      }
+
+      footerTop = lineY - 14;
     }
 
     if ((mode === "png" || mode === "text_and_png") && images.footerPng) {
