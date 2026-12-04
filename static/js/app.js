@@ -499,10 +499,12 @@
     const formatEl = document.getElementById("defaultFormat");
     const langEl = document.getElementById("defaultLanguage");
     const flatEl = document.getElementById("defaultDciFlat");
+    const premiereEl = document.getElementById("defaultPremiereShow");
     return {
       format: formatEl ? formatEl.value : "2D",
       languageChoice: langEl ? langEl.value : "auto",
       isDciFlat: flatEl ? flatEl.checked : false,
+      isPremiereShow: premiereEl ? premiereEl.checked : false,
     };
   }
 
@@ -523,6 +525,7 @@
       title: details?.title || summary.title,
       format: defaults.format || "2D",
       isDciFlat: defaults.isDciFlat,
+      isPremiereShow: defaults.isPremiereShow,
       certification: details?.certification || "",
       language,
       runtime: details?.runtime || "",
@@ -572,6 +575,7 @@
       title: "New Movie Title",
       format: defaults.format || "2D",
       isDciFlat: defaults.isDciFlat,
+      isPremiereShow: defaults.isPremiereShow,
       certification: "",
       language: defaults.languageChoice === "auto" ? "Tamil" : defaults.languageChoice,
       runtime: "",
@@ -800,9 +804,10 @@
       metaRow.append(formatSelect, certInput, langInput, langDatalist);
       fields.appendChild(metaRow);
 
-      // DCI-FLAT Ratio toggle row
+      // DCI-FLAT Ratio & PREMIERE SHOW toggle row
       const flagsRow = document.createElement("div");
       flagsRow.className = "movie-flags-row";
+
       const flatLabel = document.createElement("label");
       flatLabel.className = "flat-toggle";
       const flatCheckbox = document.createElement("input");
@@ -813,9 +818,23 @@
         scheduleRender();
       });
       const flatText = document.createElement("span");
-      flatText.textContent = "DCI-FLAT Ratio (FLAT RATIO tag)";
+      flatText.textContent = "FLAT RATIO";
       flatLabel.append(flatCheckbox, flatText);
-      flagsRow.appendChild(flatLabel);
+
+      const premiereLabel = document.createElement("label");
+      premiereLabel.className = "flat-toggle";
+      const premiereCheckbox = document.createElement("input");
+      premiereCheckbox.type = "checkbox";
+      premiereCheckbox.checked = Boolean(movie.isPremiereShow);
+      premiereCheckbox.addEventListener("change", (e) => {
+        movie.isPremiereShow = e.target.checked;
+        scheduleRender();
+      });
+      const premiereText = document.createElement("span");
+      premiereText.textContent = "PREMIERE SHOW";
+      premiereLabel.append(premiereCheckbox, premiereText);
+
+      flagsRow.append(flatLabel, premiereLabel);
       fields.appendChild(flagsRow);
 
       // Poster actions row
@@ -1446,6 +1465,7 @@
         uid: m.uid || cryptoRandomId(),
         language: window.CineRenderer.formatLanguageFull(m.language || ""),
         isDciFlat: Boolean(m.isDciFlat),
+        isPremiereShow: Boolean(m.isPremiereShow),
       }));
     }
     populateFormFromState();

@@ -300,6 +300,47 @@ window.CineRenderer = (() => {
     ctx.restore();
   }
 
+  function drawPremiereShowBadge(ctx, x, y, w, h) {
+    const label = "PREMIERE SHOW";
+    const fontSize = Math.max(10, Math.min(15.5, Math.round(w * 0.052)));
+    ctx.save();
+    ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", "Inter", sans-serif`;
+    const textW = ctx.measureText(label).width;
+    const padX = Math.max(8, Math.round(fontSize * 0.72));
+    const badgeW = textW + padX * 2;
+    const badgeH = Math.round(fontSize * 1.75);
+    const margin = Math.max(7, Math.round(w * 0.038));
+
+    const bx = x + margin;
+    const by = y + margin;
+
+    ctx.shadowColor = "rgba(255, 45, 85, 0.55)";
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 2;
+
+    const badgeGrad = ctx.createLinearGradient(bx, by, bx + badgeW, by + badgeH);
+    badgeGrad.addColorStop(0, "#ff2e63");
+    badgeGrad.addColorStop(1, "#c80036");
+
+    roundedRectPath(ctx, bx, by, badgeW, badgeH, Math.min(8, badgeH * 0.35));
+    ctx.fillStyle = badgeGrad;
+    ctx.fill();
+
+    ctx.shadowColor = "rgba(0, 0, 0, 0.5)";
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 2;
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.stroke();
+
+    ctx.shadowColor = "transparent";
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, bx + badgeW / 2, by + badgeH / 2 + 0.5);
+    ctx.restore();
+  }
+
   function drawMoviePoster(ctx, img, movie, x, y, w, h, radius, state, palette) {
     const highlight = state.design?.highlightPoster !== false;
 
@@ -328,6 +369,10 @@ window.CineRenderer = (() => {
       ctx.strokeStyle = rgba(palette.accent, palette.isLight ? 0.55 : 0.45);
       ctx.stroke();
       ctx.restore();
+    }
+
+    if (movie.isPremiereShow) {
+      drawPremiereShowBadge(ctx, x, y, w, h);
     }
 
     if (movie.isDciFlat) {
@@ -1275,6 +1320,102 @@ window.CineRenderer = (() => {
     }
   }
 
+  function renderSingleHeroFillLayout(ctx, movie, pImg, area, state, palette) {
+    const radius = Math.max(14, Number(state.design.posterRadius) ?? 18);
+    const showMeta = state.design.showMetaBadges !== false;
+
+    const cardH = area.h - 12;
+    const cardW = Math.min(area.w, Math.round(cardH * 0.76));
+    const cardX = area.x + (area.w - cardW) / 2;
+    const cardY = area.y + (area.h - cardH) / 2;
+
+    // Subtle full-width ambient poster glow behind the large hero poster
+    if (pImg && cardW < area.w - 20) {
+      ctx.save();
+      roundedRectPath(ctx, area.x, cardY + 24, area.w, cardH - 48, radius + 6);
+      ctx.clip();
+      ctx.globalAlpha = palette.isLight ? 0.14 : 0.22;
+      drawImageCover(ctx, pImg, area.x, cardY + 24, area.w, cardH - 48, 0);
+      ctx.globalAlpha = 1;
+      const sideFade = ctx.createRadialGradient(BASE_WIDTH / 2, cardY + cardH / 2, cardW * 0.35, BASE_WIDTH / 2, cardY + cardH / 2, area.w * 0.62);
+      sideFade.addColorStop(0, "rgba(0,0,0,0)");
+      sideFade.addColorStop(1, rgba(palette.bg, 0.96));
+      ctx.fillStyle = sideFade;
+      ctx.fillRect(area.x, cardY + 24, area.w, cardH - 48);
+      ctx.restore();
+    }
+
+    drawMoviePoster(ctx, pImg, movie, cardX, cardY, cardW, cardH, radius, state, palette);
+
+    // Rich bottom gradient overlay inside the hero poster for crisp title & showtime contrast
+    ctx.save();
+    roundedRectPath(ctx, cardX, cardY, cardW, cardH, radius);
+    ctx.clip();
+    const scrimStart = cardY + cardH * 0.44;
+    const scrim = ctx.createLinearGradient(0, scrimStart, 0, cardY + cardH);
+    scrim.addColorStop(0, "rgba(8, 10, 16, 0)");
+    scrim.addColorStop(0.45, "rgba(8, 10, 16, 0.76)");
+    scrim.addColorStop(1, "rgba(8, 10, 16, 0.96)");
+    ctx.fillStyle = scrim;
+    ctx.fillRect(cardX, scrimStart, cardW, cardH - cardH * 0.44);
+    ctx.restore();
+
+    // Redraw top-corner badges cleanly above any rim if needed (already crisp at top of poster)
+    const padX = 32;
+    const textW = cardW - padX * 2;
+    const textX = cardX + padX;
+    const bottomPad = 28;
+
+    const titleSize = getMovieTitleFontSize(34, state);
+    ctx.save();
+    ctx.font = getDisplayFont(state.design.fontFamily, titleSize, 700);
+    const titleLines = wrapLines(ctx, movie.title, textW, 2);
+    const meta = showMeta ? buildMetaString(movie) : "";
+
+    // Measure timing pills to anchor the whole title+meta+timings block cleanly at the bottom
+    const maxTimingH = Math.min(180, Math.round(cardH * 0.22));
+    const timingLayout = computeSmartTimingLayout(ctx, movie.timings || [], textW, maxTimingH, state.design);
+    const timingBlockH = movie.timings && movie.timings.length ? timingLayout.totalH : 32;
+
+    const titleBlockH = titleLines.length * Math.round(titleSize * 1.15);
+    const metaBlockH = meta ? 30 : 8;
+    const totalOverlayH = titleBlockH + metaBlockH + 14 + timingBlockH;
+
+    let cursorY = cardY + cardH - bottomPad - totalOverlayH;
+
+    ctx.shadowColor = "rgba(0, 0, 0, 0.75)";
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    for (const line of titleLines) {
+      ctx.fillText(line, cardX + cardW / 2, cursorY, textW);
+      cursorY += Math.round(titleSize * 1.15);
+    }
+
+    if (meta) {
+      ctx.fillStyle = "rgba(226, 232, 240, 0.9)";
+      ctx.font = '600 16.5px "Plus Jakarta Sans", "Inter", sans-serif';
+      ctx.fillText(meta, cardX + cardW / 2, cursorY + 4, textW);
+      cursorY += 30;
+    } else {
+      cursorY += 8;
+    }
+    ctx.restore();
+
+    drawTimingPills(
+      ctx,
+      movie.timings,
+      textX,
+      cursorY + 8,
+      textW,
+      timingBlockH + 8,
+      { centerAlign: true, pillStyle: state.design.pillStyle },
+      state.design,
+      palette
+    );
+  }
+
   function renderSpotlightLayout(ctx, movies, area, state, palette, posterImgs) {
     const hero = movies[0];
     const rest = movies.slice(1);
@@ -1674,7 +1815,9 @@ window.CineRenderer = (() => {
       ctx.restore();
     } else {
       const layout = resolveLayout(state.design?.layoutMode, activeMovies.length);
-      if (layout === "two_cols_only") {
+      if (layout === "single_hero_fill") {
+        renderSingleHeroFillLayout(ctx, activeMovies[0], posterImgs[0], area, state, palette);
+      } else if (layout === "two_cols_only") {
         renderGridLayout(ctx, activeMovies.slice(0, 2), area, 2, state, palette, posterImgs.slice(0, 2));
       } else if (layout === "two_rows_below") {
         renderTwoRowsBelowLayout(ctx, activeMovies, area, state, palette, posterImgs);

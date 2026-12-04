@@ -141,10 +141,16 @@
                   <option value="English">English</option>
                 </select>
               </label>
-              <label class="checkbox-label small align-end">
-                <input id="defaultDciFlat" type="checkbox" />
-                <span>DCI-FLAT</span>
-              </label>
+              <div class="add-defaults-flags">
+                <label class="checkbox-label small">
+                  <input id="defaultDciFlat" type="checkbox" />
+                  <span>DCI-FLAT</span>
+                </label>
+                <label class="checkbox-label small">
+                  <input id="defaultPremiereShow" type="checkbox" />
+                  <span>PREMIERE SHOW</span>
+                </label>
+              </div>
             </div>
 
             <div id="tmdbNotice" class="notice hidden"></div>
@@ -447,6 +453,7 @@
                   <span>Layout Mode</span>
                   <select id="layoutMode" class="select">
                     <option value="auto">Auto (Smart Fit)</option>
+                    <option value="single_hero_fill">1 Movie • Large Poster Fill (Title &amp; Timings)</option>
                     <option value="two_cols_only">2 Movies • 2 Columns Only</option>
                     <option value="two_rows_below">2 Movies • 2 Rows (Poster + Timings Below)</option>
                     <option value="four_grid_2x2">4 Movies • 2 Columns × 2 Rows (2×2 Grid)</option>
