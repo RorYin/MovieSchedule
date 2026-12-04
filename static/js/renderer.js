@@ -1387,6 +1387,13 @@ window.CineRenderer = (() => {
     emerald_luxe: { start: "#0b261e", end: "#070c0b", glow: "#10b981" },
     amber_gold: { start: "#2b1b0a", end: "#0b0a09", glow: "#f59e0b" },
     sunset_violet: { start: "#271036", end: "#0a0814", glow: "#a855f7" },
+    deep_ocean: { start: "#092a35", end: "#050d14", glow: "#06b6d4" },
+    cyber_magenta: { start: "#330a2e", end: "#0b0d1a", glow: "#ec4899" },
+    copper_dusk: { start: "#38180e", end: "#0f0907", glow: "#fb923c" },
+    arctic_slate: { start: "#1b2838", end: "#0d1117", glow: "#60a5fa" },
+    crimson_gold: { start: "#3b0a17", end: "#1c1209", glow: "#facc15" },
+    ivory_warm: { start: "#faf6ed", end: "#e8dfd0", glow: "#d97706" },
+    rose_pearl: { start: "#f9eff2", end: "#ebe2e7", glow: "#e11d48" },
   };
 
   const posterColorCache = new WeakMap();
