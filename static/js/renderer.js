@@ -1146,16 +1146,9 @@ window.CineRenderer = (() => {
         ctx.fillStyle = palette.muted;
         ctx.font = `600 ${cardH >= 210 ? 16 : 14}px "Plus Jakarta Sans", "Inter", sans-serif`;
         ctx.fillText(meta, contentX, textCursorY + 4, contentW);
-        textCursorY += cardH >= 210 ? 30 : 24;
+        textCursorY += cardH >= 210 ? 38 : 28;
       } else {
-        textCursorY += 10;
-      }
-
-      if (cardH >= 215) {
-        ctx.fillStyle = palette.accent;
-        ctx.font = '700 12px "Plus Jakarta Sans", sans-serif';
-        ctx.fillText("SHOWTIMINGS", contentX, textCursorY + 4);
-        textCursorY += 24;
+        textCursorY += 14;
       }
       ctx.restore();
 
@@ -1357,12 +1350,7 @@ window.CineRenderer = (() => {
       ctx.moveTo(textX, cursorY);
       ctx.lineTo(textX + textW, cursorY);
       ctx.stroke();
-      cursorY += 24;
-
-      ctx.fillStyle = palette.accent;
-      ctx.font = '700 14px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText("SHOWTIMINGS", textX, cursorY);
-      cursorY += 30;
+      cursorY += 26;
       ctx.restore();
 
       const availTimingH = Math.max(80, cardY + cardH - pad - cursorY);
