@@ -314,13 +314,13 @@ window.CineRenderer = (() => {
     const bx = x + margin;
     const by = y + margin;
 
-    ctx.shadowColor = "rgba(255, 45, 85, 0.55)";
+    ctx.shadowColor = "rgba(239, 24, 24, 0.55)";
     ctx.shadowBlur = 14;
     ctx.shadowOffsetY = 2;
 
-    const badgeGrad = ctx.createLinearGradient(bx, by, bx + badgeW, by + badgeH);
-    badgeGrad.addColorStop(0, "#ff2e63");
-    badgeGrad.addColorStop(1, "#c80036");
+    const badgeGrad = ctx.createLinearGradient(bx, by, bx, by + badgeH);
+    badgeGrad.addColorStop(0, "#ef1818");
+    badgeGrad.addColorStop(1, "#b80000");
 
     roundedRectPath(ctx, bx, by, badgeW, badgeH, Math.min(8, badgeH * 0.35));
     ctx.fillStyle = badgeGrad;
