@@ -834,8 +834,10 @@ window.CineRenderer = (() => {
     let footerTop = BASE_HEIGHT - 28;
 
     if (mode === "text" || mode === "text_and_png") {
+      const igFontSize = Math.max(12, Math.min(30, Number(footer.instagramFontSize) || 17));
+      const extraIgH = Math.max(0, igFontSize - 17);
       const hasNote = Boolean((footer.note || "").trim());
-      const footerH = hasNote ? 104 : 84;
+      const footerH = (hasNote ? 104 : 84) + extraIgH;
       const lineY = BASE_HEIGHT - footerH;
 
       ctx.save();
@@ -881,30 +883,33 @@ window.CineRenderer = (() => {
         }
 
         if (igId) {
-          ctx.font = '700 17px "Plus Jakarta Sans", "Inter", sans-serif';
-          const idW = Math.min(360, ctx.measureText(igId).width);
-          const iconSize = 22;
+          const igFontSize = Math.max(12, Math.min(30, Number(footer.instagramFontSize) || 17));
+          const igColor = (footer.instagramColor || "").trim() || palette.accent;
+          ctx.font = `700 ${igFontSize}px "Plus Jakarta Sans", "Inter", sans-serif`;
+          const idW = Math.min(420, ctx.measureText(igId).width);
+          const iconSize = Math.max(18, Math.round(igFontSize * 1.25));
           const iconGap = 8;
           const iconX = rightX - idW - iconGap - iconSize;
-          const iconY = contentY + 23;
+          const iconY = contentY + 22;
           drawInstagramIcon(ctx, iconX, iconY, iconSize);
 
-          ctx.fillStyle = palette.accent;
+          ctx.fillStyle = igColor;
           ctx.textAlign = "right";
           ctx.textBaseline = "middle";
-          ctx.fillText(igId, rightX, iconY + iconSize / 2 + 0.5, 360);
+          ctx.fillText(igId, rightX, iconY + iconSize / 2 + 0.5, 420);
         }
         ctx.restore();
       }
 
       const noteText = (footer.note || "").trim();
       if (noteText) {
+        const extraIgH = Math.max(0, Math.max(12, Math.min(30, Number(footer.instagramFontSize) || 17)) - 17);
         ctx.save();
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
         ctx.fillStyle = palette.muted;
         ctx.font = '500 12.5px "Inter", sans-serif';
-        ctx.fillText(noteText, BASE_WIDTH / 2, lineY + 72, BASE_WIDTH - padX * 2);
+        ctx.fillText(noteText, BASE_WIDTH / 2, lineY + 72 + extraIgH, BASE_WIDTH - padX * 2);
         ctx.restore();
       }
 

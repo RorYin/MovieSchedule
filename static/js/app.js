@@ -68,6 +68,8 @@
         showInstagram: true,
         instagramLabel: "Follow us on Instagram",
         instagramId: "@grandcinema",
+        instagramFontSize: 17,
+        instagramColor: "",
         note: "",
         pngDataUrl: "",
         pngName: "",
@@ -1017,6 +1019,9 @@
     document.getElementById("showInstagram").checked = state.footer.showInstagram !== false;
     document.getElementById("instagramLabel").value = state.footer.instagramLabel ?? "Follow us on Instagram";
     document.getElementById("instagramId").value = state.footer.instagramId ?? "@grandcinema";
+    document.getElementById("instagramFontSize").value = state.footer.instagramFontSize ?? 17;
+    document.getElementById("instagramFontSizeVal").textContent = state.footer.instagramFontSize ?? 17;
+    document.getElementById("instagramColor").value = state.footer.instagramColor || "#e8b85a";
     document.getElementById("footerNote").value = state.footer.note || "";
     document.getElementById("footerPngHeight").value = state.footer.pngHeight;
     document.getElementById("footerPngHeightVal").textContent = state.footer.pngHeight;
@@ -1124,6 +1129,17 @@
   bindInput("showInstagram", "change", (el) => { state.footer.showInstagram = el.checked; });
   bindInput("instagramLabel", "input", (el) => { state.footer.instagramLabel = el.value; });
   bindInput("instagramId", "input", (el) => { state.footer.instagramId = el.value; });
+  bindInput("instagramFontSize", "input", (el) => {
+    state.footer.instagramFontSize = Number(el.value);
+    document.getElementById("instagramFontSizeVal").textContent = el.value;
+  });
+  bindInput("instagramColor", "input", (el) => { state.footer.instagramColor = el.value; });
+  document.getElementById("btnResetIgColor").addEventListener("click", () => {
+    state.footer.instagramColor = "";
+    document.getElementById("instagramColor").value = state.design.customColors?.accent || "#e8b85a";
+    scheduleRender();
+    showToast("Instagram handle color reset to theme accent");
+  });
   bindInput("footerNote", "input", (el) => { state.footer.note = el.value; });
   bindInput("footerPngHeight", "input", (el) => {
     state.footer.pngHeight = Number(el.value);
