@@ -273,20 +273,27 @@ window.CineRenderer = (() => {
     const bx = x + w - badgeW - margin;
     const by = y + margin;
 
-    ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetY = 3;
+    ctx.shadowColor = "rgba(255, 224, 0, 0.55)";
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 2;
+
+    const badgeGrad = ctx.createLinearGradient(bx, by, bx, by + badgeH);
+    badgeGrad.addColorStop(0, "#fff033");
+    badgeGrad.addColorStop(1, "#ffca00");
 
     roundedRectPath(ctx, bx, by, badgeW, badgeH, Math.min(8, badgeH * 0.35));
-    ctx.fillStyle = palette.accent;
+    ctx.fillStyle = badgeGrad;
     ctx.fill();
 
-    ctx.shadowColor = "transparent";
-    ctx.lineWidth = 1.3;
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+    ctx.shadowColor = "rgba(0, 0, 0, 0.5)";
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 2;
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.88)";
     ctx.stroke();
 
-    ctx.fillStyle = palette.accentInk;
+    ctx.shadowColor = "transparent";
+    ctx.fillStyle = "#111111";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(label, bx + badgeW / 2, by + badgeH / 2 + 0.5);
