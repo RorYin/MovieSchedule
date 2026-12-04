@@ -1017,6 +1017,77 @@
       }
 
       fields.appendChild(posterActions);
+
+      const currentLayout = state.design?.layoutMode;
+      if (currentLayout === "poster_fade_rows" || currentLayout === "poster_fade_grid") {
+        const defaultFocusY = currentLayout === "poster_fade_grid" ? 18 : 22;
+        const focusBox = document.createElement("div");
+        focusBox.className = "fade-focus-box";
+
+        const focusHdr = document.createElement("div");
+        focusHdr.className = "fade-focus-header";
+        const focusTitle = document.createElement("span");
+        focusTitle.textContent = "Image Position (Fade Frame)";
+        const resetFocusBtn = document.createElement("button");
+        resetFocusBtn.type = "button";
+        resetFocusBtn.className = "btn-link";
+        resetFocusBtn.textContent = "Center";
+        resetFocusBtn.addEventListener("click", () => {
+          delete movie.posterFocusX;
+          delete movie.posterFocusY;
+          delete movie.posterZoom;
+          renderMoviesList();
+          scheduleRender();
+        });
+        focusHdr.append(focusTitle, resetFocusBtn);
+
+        const focusGrid = document.createElement("div");
+        focusGrid.className = "fade-focus-sliders";
+
+        const makeMiniSlider = (labelTxt, min, max, step, val, formatVal, onInput) => {
+          const wrap = document.createElement("label");
+          wrap.className = "fade-mini-slider";
+          const topLbl = document.createElement("span");
+          const valSpan = document.createElement("strong");
+          valSpan.textContent = formatVal(val);
+          topLbl.textContent = `${labelTxt} `;
+          topLbl.appendChild(valSpan);
+          const inp = document.createElement("input");
+          inp.type = "range";
+          inp.min = String(min);
+          inp.max = String(max);
+          inp.step = String(step);
+          inp.value = String(val);
+          inp.addEventListener("input", (e) => {
+            const nextV = Number(e.target.value);
+            valSpan.textContent = formatVal(nextV);
+            onInput(nextV);
+            scheduleRender();
+          });
+          wrap.append(topLbl, inp);
+          return wrap;
+        };
+
+        const curX = Number.isFinite(Number(movie.posterFocusX)) ? Number(movie.posterFocusX) : 50;
+        const curY = Number.isFinite(Number(movie.posterFocusY)) ? Number(movie.posterFocusY) : defaultFocusY;
+        const curZ = Number.isFinite(Number(movie.posterZoom)) ? Number(movie.posterZoom) : 100;
+
+        focusGrid.append(
+          makeMiniSlider("Move X", 0, 100, 1, curX, (v) => `${Math.round(v)}%`, (v) => {
+            movie.posterFocusX = v;
+          }),
+          makeMiniSlider("Move Y", 0, 100, 1, curY, (v) => `${Math.round(v)}%`, (v) => {
+            movie.posterFocusY = v;
+          }),
+          makeMiniSlider("Zoom", 100, 220, 2, curZ, (v) => `${(v / 100).toFixed(2)}x`, (v) => {
+            movie.posterZoom = v;
+          })
+        );
+
+        focusBox.append(focusHdr, focusGrid);
+        fields.appendChild(focusBox);
+      }
+
       top.appendChild(fields);
       card.appendChild(top);
 
@@ -1331,7 +1402,10 @@
   bindInput("colorCard", "input", (el) => { state.design.customColors.card = el.value; });
   bindInput("colorAccent", "input", (el) => { state.design.customColors.accent = el.value; });
   bindInput("colorText", "input", (el) => { state.design.customColors.text = el.value; });
-  bindInput("layoutMode", "change", (el) => { state.design.layoutMode = el.value; });
+  bindInput("layoutMode", "change", (el) => {
+    state.design.layoutMode = el.value;
+    renderMoviesList();
+  });
   bindInput("fontFamily", "change", (el) => { state.design.fontFamily = el.value; });
   bindInput("timingSizeMode", "change", (el) => { state.design.timingSizeMode = el.value; });
   bindInput("timingScale", "input", (el) => {
@@ -1598,6 +1672,9 @@
         isDciFlat: Boolean(m.isDciFlat),
         isPremiereShow: Boolean(m.isPremiereShow),
         posterRatioMode: m.posterRatioMode || "poster",
+        posterFocusX: m.posterFocusX,
+        posterFocusY: m.posterFocusY,
+        posterZoom: m.posterZoom,
       }));
     }
     populateFormFromState();
@@ -1907,6 +1984,98 @@
     if (!file) return;
     await uploadJsonFileToTemplateFolder(file);
   });
+
+  // --- Direct Mouse Drag inside Fade Poster Frames on Canvas Preview ---
+  (() => {
+    let activeDrag = null;
+
+    function toLogicalPoint(clientX, clientY) {
+      const rect = els.canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      return {
+        x: ((clientX - rect.left) / rect.width) * window.CineRenderer.BASE_WIDTH,
+        y: ((clientY - rect.top) / rect.height) * window.CineRenderer.BASE_HEIGHT,
+        scaleX: window.CineRenderer.BASE_WIDTH / rect.width,
+        scaleY: window.CineRenderer.BASE_HEIGHT / rect.height,
+      };
+    }
+
+    function findFadeZoneAt(pt) {
+      const layout = state.design?.layoutMode;
+      if (layout !== "poster_fade_rows" && layout !== "poster_fade_grid") return null;
+      const zones = window.CineRenderer.getFadePosterZones ? window.CineRenderer.getFadePosterZones() : [];
+      for (const z of zones) {
+        if (pt.x >= z.x && pt.x <= z.x + z.w && pt.y >= z.y && pt.y <= z.y + z.h) {
+          return z;
+        }
+      }
+      return null;
+    }
+
+    els.canvas.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      const pt = toLogicalPoint(e.clientX, e.clientY);
+      if (!pt) return;
+      const zone = findFadeZoneAt(pt);
+      if (!zone) return;
+      const movie = state.movies.find((m) => m.uid === zone.uid);
+      if (!movie) return;
+
+      const curX = Number.isFinite(Number(movie.posterFocusX)) ? Number(movie.posterFocusX) : 50;
+      const curY = Number.isFinite(Number(movie.posterFocusY)) ? Number(movie.posterFocusY) : zone.defaultY;
+      activeDrag = {
+        movie,
+        zone,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startFocusX: curX,
+        startFocusY: curY,
+      };
+      els.canvas.style.cursor = "grabbing";
+      if (els.canvas.setPointerCapture) {
+        try { els.canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+      e.preventDefault();
+    });
+
+    els.canvas.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "mouse") return;
+      if (!activeDrag) {
+        const pt = toLogicalPoint(e.clientX, e.clientY);
+        els.canvas.style.cursor = pt && findFadeZoneAt(pt) ? "grab" : "";
+        return;
+      }
+      const rect = els.canvas.getBoundingClientRect();
+      const scaleX = rect.width ? window.CineRenderer.BASE_WIDTH / rect.width : 1;
+      const scaleY = rect.height ? window.CineRenderer.BASE_HEIGHT / rect.height : 1;
+      const dx = (e.clientX - activeDrag.startClientX) * scaleX;
+      const dy = (e.clientY - activeDrag.startClientY) * scaleY;
+      const spanX = Math.max(48, activeDrag.zone.overflowW || 0);
+      const spanY = Math.max(48, activeDrag.zone.overflowH || 0);
+
+      activeDrag.movie.posterFocusX = Math.round(
+        Math.max(0, Math.min(100, activeDrag.startFocusX - (dx / spanX) * 100))
+      );
+      activeDrag.movie.posterFocusY = Math.round(
+        Math.max(0, Math.min(100, activeDrag.startFocusY - (dy / spanY) * 100))
+      );
+      scheduleRender();
+    });
+
+    function endCanvasDrag(e) {
+      if (!activeDrag) return;
+      activeDrag = null;
+      els.canvas.style.cursor = "";
+      if (els.canvas.releasePointerCapture) {
+        try { els.canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+      }
+      renderMoviesList();
+      scheduleRender();
+    }
+
+    els.canvas.addEventListener("pointerup", endCanvasDrag);
+    els.canvas.addEventListener("pointercancel", endCanvasDrag);
+  })();
 
   // --- Initial Boot ---
   populateFormFromState();

@@ -1851,22 +1851,44 @@ window.CineRenderer = (() => {
     }
   }
 
-  function drawCoverAligned(ctx, img, x, y, w, h, alignX = 0.5, alignY = 0.25) {
-    if (!img || !img.width || !img.height) return;
+  let lastFadePosterZones = [];
+
+  function drawCoverAligned(ctx, img, x, y, w, h, alignX = 0.5, alignY = 0.25, zoom = 1) {
+    if (!img || !img.width || !img.height) return { overflowW: 0, overflowH: 0 };
     const imgRatio = img.width / img.height;
     const boxRatio = w / h;
-    let drawW = w;
-    let drawH = h;
+    let baseW = w;
+    let baseH = h;
     if (imgRatio > boxRatio) {
-      drawH = h;
-      drawW = h * imgRatio;
+      baseH = h;
+      baseW = h * imgRatio;
     } else {
-      drawW = w;
-      drawH = w / imgRatio;
+      baseW = w;
+      baseH = w / imgRatio;
     }
-    const drawX = x + (w - drawW) * alignX;
-    const drawY = y + (h - drawH) * alignY;
+    const safeZoom = Math.max(1, Math.min(2.5, Number(zoom) || 1));
+    const drawW = baseW * safeZoom;
+    const drawH = baseH * safeZoom;
+    const safeAlignX = Math.max(0, Math.min(1, Number.isFinite(alignX) ? alignX : 0.5));
+    const safeAlignY = Math.max(0, Math.min(1, Number.isFinite(alignY) ? alignY : 0.25));
+    const drawX = x + (w - drawW) * safeAlignX;
+    const drawY = y + (h - drawH) * safeAlignY;
     ctx.drawImage(img, drawX, drawY, drawW, drawH);
+    return {
+      overflowW: Math.max(0, drawW - w),
+      overflowH: Math.max(0, drawH - h),
+    };
+  }
+
+  function resolveFadeFocus(movie, defaultY) {
+    const rawX = Number(movie?.posterFocusX);
+    const rawY = Number(movie?.posterFocusY);
+    const rawZ = Number(movie?.posterZoom);
+    return {
+      alignX: Number.isFinite(rawX) ? Math.max(0, Math.min(100, rawX)) / 100 : 0.5,
+      alignY: Number.isFinite(rawY) ? Math.max(0, Math.min(100, rawY)) / 100 : defaultY,
+      zoom: Number.isFinite(rawZ) ? Math.max(100, Math.min(250, rawZ)) / 100 : 1,
+    };
   }
 
   function buildFadeCardPalette(palette) {
@@ -1922,12 +1944,33 @@ window.CineRenderer = (() => {
       ctx.fillRect(cardX, curY, cardW, cardH);
 
       if (pImg) {
+        const focus = resolveFadeFocus(movie, 0.22);
         ctx.save();
         ctx.beginPath();
         ctx.rect(cardX, curY, posterZoneW, cardH);
         ctx.clip();
-        drawCoverAligned(ctx, pImg, cardX, curY, posterZoneW, cardH, 0.5, 0.22);
+        const metrics = drawCoverAligned(
+          ctx,
+          pImg,
+          cardX,
+          curY,
+          posterZoneW,
+          cardH,
+          focus.alignX,
+          focus.alignY,
+          focus.zoom
+        );
         ctx.restore();
+        lastFadePosterZones.push({
+          uid: movie.uid,
+          x: cardX,
+          y: curY,
+          w: posterZoneW,
+          h: cardH,
+          defaultY: 22,
+          overflowW: metrics.overflowW,
+          overflowH: metrics.overflowH,
+        });
       } else {
         drawPosterPlaceholder(ctx, cardX, curY, posterZoneW, cardH, 0, fadePalette, movie.title);
       }
@@ -2067,12 +2110,33 @@ window.CineRenderer = (() => {
       ctx.fillRect(cardX, cardY, cardW, cardH);
 
       if (pImg) {
+        const focus = resolveFadeFocus(movie, 0.18);
         ctx.save();
         ctx.beginPath();
         ctx.rect(cardX, cardY, cardW, posterZoneH);
         ctx.clip();
-        drawCoverAligned(ctx, pImg, cardX, cardY, cardW, posterZoneH, 0.5, 0.18);
+        const metrics = drawCoverAligned(
+          ctx,
+          pImg,
+          cardX,
+          cardY,
+          cardW,
+          posterZoneH,
+          focus.alignX,
+          focus.alignY,
+          focus.zoom
+        );
         ctx.restore();
+        lastFadePosterZones.push({
+          uid: movie.uid,
+          x: cardX,
+          y: cardY,
+          w: cardW,
+          h: posterZoneH,
+          defaultY: 18,
+          overflowW: metrics.overflowW,
+          overflowH: metrics.overflowH,
+        });
       } else {
         drawPosterPlaceholder(ctx, cardX, cardY, cardW, posterZoneH, 0, fadePalette, movie.title);
       }
@@ -2154,6 +2218,7 @@ window.CineRenderer = (() => {
   }
 
   async function renderScheduleCanvas(canvas, state, options = {}) {
+    lastFadePosterZones = [];
     const scale = options.scale || 1;
     const targetW = BASE_WIDTH * scale;
     const targetH = BASE_HEIGHT * scale;
@@ -2266,5 +2331,6 @@ window.CineRenderer = (() => {
     BASE_HEIGHT,
     formatLanguageFull,
     renderScheduleCanvas,
+    getFadePosterZones: () => lastFadePosterZones.slice(),
   };
 })();

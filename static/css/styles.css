@@ -861,6 +861,49 @@ input[type="range"] {
   font-weight: 600;
 }
 
+.fade-focus-box {
+  margin-top: 4px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.fade-focus-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.fade-focus-sliders {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fade-mini-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.fade-mini-slider strong {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.fade-mini-slider input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 /* Show Timings inside Movie Card */
 .timings-section {
   margin-top: 10px;
