@@ -93,6 +93,20 @@ window.CineRenderer = (() => {
       divider: "rgba(242, 213, 155, 0.16)",
       isLight: false,
     },
+    crimson_marquee: {
+      bg: "#36070a",
+      bgSecondary: "#610f15",
+      card: "#0a0b0e",
+      cardBorder: "rgba(255, 255, 255, 0.14)",
+      accent: "#f5c451",
+      accentInk: "#170506",
+      text: "#ffffff",
+      muted: "#e2cfd1",
+      pillSoftBg: "rgba(255, 255, 255, 0.08)",
+      pillSoftBorder: "rgba(255, 255, 255, 0.24)",
+      divider: "rgba(255, 255, 255, 0.14)",
+      isLight: false,
+    },
   };
 
   const imagePromiseCache = new Map();
@@ -554,6 +568,98 @@ window.CineRenderer = (() => {
     return best;
   }
 
+  function drawPipeTextTimings(ctx, timings, x, y, maxWidth, availHeight, options, design, palette) {
+    const { centerAlign = false, maxPerRow = Infinity } = options;
+    const mode = design?.timingSizeMode || "auto";
+    const scaleMult = Math.max(0.75, Math.min(1.5, (Number(design?.timingScale) || 105) / 100));
+
+    let maxFont = 25;
+    let minFont = 13;
+    if (mode === "medium") {
+      maxFont = 19;
+      minFont = 12;
+    } else if (mode === "large") {
+      maxFont = 25;
+      minFont = 15;
+    } else if (mode === "xlarge") {
+      maxFont = 29;
+      minFont = 16;
+    }
+
+    const startFont = Math.round(maxFont * scaleMult);
+    const stopFont = Math.round(minFont * scaleMult);
+    const sepText = "  |  ";
+
+    function measurePipeRows(fontSize) {
+      ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", "Inter", sans-serif`;
+      const sepW = ctx.measureText(sepText).width;
+      const lineH = Math.round(fontSize * 1.48);
+      const rows = [];
+      let curItems = [];
+      let curW = 0;
+
+      for (const raw of timings) {
+        const label = String(raw || "").trim();
+        if (!label) continue;
+        const labelW = ctx.measureText(label).width;
+        const needed = curItems.length ? sepW + labelW : labelW;
+        if (curItems.length < maxPerRow && curW + needed <= maxWidth) {
+          curItems.push({ label, w: labelW });
+          curW += needed;
+        } else {
+          if (curItems.length) rows.push({ items: curItems, width: curW });
+          curItems = [{ label, w: labelW }];
+          curW = labelW;
+        }
+      }
+      if (curItems.length) rows.push({ items: curItems, width: curW });
+      const totalH = rows.length * lineH;
+      return { rows, totalH, fontSize, lineH, sepW };
+    }
+
+    ctx.save();
+    let best = null;
+    for (let f = startFont; f >= stopFont; f -= 1) {
+      const m = measurePipeRows(f);
+      if (m.totalH <= availHeight + 4) {
+        best = m;
+        break;
+      }
+    }
+    if (!best) {
+      best = measurePipeRows(Math.max(11, stopFont - 1));
+    }
+
+    const { rows, fontSize, lineH, sepW } = best;
+    ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", "Inter", sans-serif`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+
+    let curY = y;
+    for (const row of rows) {
+      if (curY + Math.round(lineH * 0.7) > y + availHeight + 6) break;
+      let curX = centerAlign ? x + Math.max(0, (maxWidth - row.width) / 2) : x;
+      const centerY = curY + lineH / 2;
+      for (let i = 0; i < row.items.length; i += 1) {
+        const item = row.items[i];
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = palette.text;
+        ctx.fillText(item.label, curX, centerY);
+        curX += item.w;
+        if (i < row.items.length - 1) {
+          ctx.globalAlpha = 0.55;
+          ctx.fillStyle = palette.muted;
+          ctx.fillText(sepText, curX, centerY);
+          curX += sepW;
+        }
+      }
+      curY += lineH;
+    }
+
+    ctx.restore();
+    return best.totalH;
+  }
+
   function drawTimingPills(ctx, timings, x, y, maxWidth, availHeight, options, design, palette) {
     const { centerAlign = false, pillStyle = "filled", maxPerRow = Infinity } = options;
 
@@ -566,6 +672,10 @@ window.CineRenderer = (() => {
       ctx.fillText("Showtimes TBA", centerAlign ? x + maxWidth / 2 : x, y + 6);
       ctx.restore();
       return 32;
+    }
+
+    if (pillStyle === "pipe_text") {
+      return drawPipeTextTimings(ctx, timings, x, y, maxWidth, availHeight, options, design, palette);
     }
 
     const layout = computeSmartTimingLayout(ctx, timings, maxWidth, availHeight, design, maxPerRow);
@@ -1741,6 +1851,308 @@ window.CineRenderer = (() => {
     }
   }
 
+  function drawCoverAligned(ctx, img, x, y, w, h, alignX = 0.5, alignY = 0.25) {
+    if (!img || !img.width || !img.height) return;
+    const imgRatio = img.width / img.height;
+    const boxRatio = w / h;
+    let drawW = w;
+    let drawH = h;
+    if (imgRatio > boxRatio) {
+      drawH = h;
+      drawW = h * imgRatio;
+    } else {
+      drawW = w;
+      drawH = w / imgRatio;
+    }
+    const drawX = x + (w - drawW) * alignX;
+    const drawY = y + (h - drawH) * alignY;
+    ctx.drawImage(img, drawX, drawY, drawW, drawH);
+  }
+
+  function buildFadeCardPalette(palette) {
+    return {
+      ...palette,
+      text: "#ffffff",
+      muted: "#d2d5de",
+      isLight: false,
+      pillSoftBg: "rgba(255, 255, 255, 0.10)",
+      pillSoftBorder: "rgba(255, 255, 255, 0.28)",
+    };
+  }
+
+  function renderPosterFadeRowsLayout(ctx, movies, area, state, palette, posterImgs) {
+    const count = movies.length;
+    const gapY = count >= 4 ? 14 : 18;
+    const cardH = Math.min(295, (area.h - gapY * (count - 1)) / count);
+    const totalH = count * cardH + (count - 1) * gapY;
+    let curY = area.y + Math.max(0, (area.h - totalH) / 2);
+
+    const rawRadius = Number(state.design?.posterRadius);
+    const radius = Number.isFinite(rawRadius) ? rawRadius : 14;
+    const cardRadius = Math.min(22, Math.max(12, radius + 4));
+    const showMeta = state.design.showMetaBadges !== false;
+    const fadePalette = buildFadeCardPalette(palette);
+    const fadeBaseHex = "#08090c";
+
+    for (let i = 0; i < count; i += 1) {
+      const movie = movies[i];
+      const pImg = posterImgs[i];
+      const cardX = area.x;
+      const cardW = area.w;
+
+      if (state.design?.highlightPoster !== false) {
+        ctx.save();
+        ctx.shadowColor = "rgba(0, 0, 0, 0.52)";
+        ctx.shadowBlur = 20;
+        ctx.shadowOffsetY = 8;
+        roundedRectPath(ctx, cardX, curY, cardW, cardH, cardRadius);
+        ctx.fillStyle = fadeBaseHex;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const posterZoneW = Math.round(cardW * 0.46);
+      const posterRight = cardX + posterZoneW;
+
+      ctx.save();
+      roundedRectPath(ctx, cardX, curY, cardW, cardH, cardRadius);
+      ctx.clip();
+
+      ctx.fillStyle = fadeBaseHex;
+      ctx.fillRect(cardX, curY, cardW, cardH);
+
+      if (pImg) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(cardX, curY, posterZoneW, cardH);
+        ctx.clip();
+        drawCoverAligned(ctx, pImg, cardX, curY, posterZoneW, cardH, 0.5, 0.22);
+        ctx.restore();
+      } else {
+        drawPosterPlaceholder(ctx, cardX, curY, posterZoneW, cardH, 0, fadePalette, movie.title);
+      }
+
+      // Seamless horizontal fade from poster edge into solid black right panel
+      const fadeStartX = cardX + Math.round(posterZoneW * 0.50);
+      const fadeEndX = posterRight + 8;
+      const hFade = ctx.createLinearGradient(fadeStartX, curY, fadeEndX, curY);
+      hFade.addColorStop(0, "rgba(8, 9, 12, 0)");
+      hFade.addColorStop(0.58, "rgba(8, 9, 12, 0.62)");
+      hFade.addColorStop(0.86, "rgba(8, 9, 12, 0.94)");
+      hFade.addColorStop(1, "rgba(8, 9, 12, 1)");
+      ctx.fillStyle = hFade;
+      ctx.fillRect(fadeStartX, curY, cardX + cardW - fadeStartX, cardH);
+
+      // Subtle bottom dark ground vignette for depth
+      const bFade = ctx.createLinearGradient(cardX, curY + cardH * 0.55, cardX, curY + cardH);
+      bFade.addColorStop(0, "rgba(8, 9, 12, 0)");
+      bFade.addColorStop(1, "rgba(8, 9, 12, 0.36)");
+      ctx.fillStyle = bFade;
+      ctx.fillRect(cardX, curY + cardH * 0.55, cardW, cardH * 0.45);
+
+      if (movie.isPremiereShow) {
+        drawPremiereShowBadge(ctx, cardX + 4, curY + 4, Math.min(250, posterZoneW * 0.65), cardH);
+      }
+      if (movie.isFlatRatio) {
+        drawFlatRatioBadge(ctx, cardX + cardW - 224, curY + 4, 220, cardH, fadePalette);
+      }
+      ctx.restore();
+
+      // Clean perimeter stroke
+      ctx.save();
+      roundedRectPath(ctx, cardX, curY, cardW, cardH, cardRadius);
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.stroke();
+      ctx.restore();
+
+      const contentX = cardX + Math.round(posterZoneW * 0.89);
+      const padRight = Math.max(22, Math.round(cardH * 0.09));
+      const padY = Math.max(14, Math.round(cardH * 0.11));
+      const contentW = cardX + cardW - padRight - contentX;
+
+      const titleFontSize = getMovieTitleFontSize(cardH >= 230 ? 31 : cardH >= 180 ? 26 : 22, state);
+      ctx.save();
+      ctx.fillStyle = palette.isLight ? "#f5c451" : palette.accent;
+      ctx.font = getDisplayFont(state.design.fontFamily, titleFontSize, 700);
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      const lines = wrapLines(ctx, movie.title, contentW, 2);
+      const lineStep = Math.round(titleFontSize * 1.12);
+      let textCursorY = curY + padY;
+      for (const line of lines) {
+        ctx.fillText(line, contentX, textCursorY);
+        textCursorY += lineStep;
+      }
+
+      const meta = showMeta ? buildMetaString(movie) : "";
+      if (meta) {
+        ctx.fillStyle = "#d5d8e2";
+        ctx.font = `600 ${cardH >= 200 ? 15.5 : 13.5}px "Plus Jakarta Sans", "Inter", sans-serif`;
+        ctx.fillText(meta, contentX, textCursorY + 4, contentW);
+        textCursorY += cardH >= 200 ? 34 : 26;
+      } else {
+        textCursorY += 10;
+      }
+      ctx.restore();
+
+      const availTimingH = Math.max(38, curY + cardH - padY - textCursorY);
+      drawTimingPills(
+        ctx,
+        movie.timings,
+        contentX,
+        textCursorY,
+        contentW,
+        availTimingH,
+        { centerAlign: false, pillStyle: state.design.pillStyle },
+        state.design,
+        fadePalette
+      );
+
+      curY += cardH + gapY;
+    }
+  }
+
+  function renderPosterFadeGridLayout(ctx, movies, area, state, palette, posterImgs) {
+    const count = movies.length;
+    const cols = count === 1 ? 1 : count <= 4 ? 2 : 3;
+    const rows = Math.ceil(count / cols);
+    const gapX = cols === 1 ? 0 : cols === 2 ? 22 : 16;
+    const gapY = rows >= 3 ? 16 : 22;
+
+    const maxCardW = cols === 1 ? Math.min(640, area.w * 0.72) : (area.w - gapX * (cols - 1)) / cols;
+    const cardW = maxCardW;
+    const cardH = Math.min(cols === 1 ? 820 : cols === 2 ? 780 : 485, (area.h - gapY * (rows - 1)) / rows);
+
+    const totalH = rows * cardH + (rows - 1) * gapY;
+    const startY = area.y + Math.max(0, (area.h - totalH) / 2);
+
+    const rawRadius = Number(state.design?.posterRadius);
+    const radius = Number.isFinite(rawRadius) ? rawRadius : 14;
+    const cardRadius = Math.min(22, Math.max(12, radius + 4));
+    const showMeta = state.design.showMetaBadges !== false;
+    const fadePalette = buildFadeCardPalette(palette);
+    const fadeBaseHex = "#08090c";
+
+    for (let i = 0; i < count; i += 1) {
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      const itemsInRow = r === rows - 1 ? count - r * cols : cols;
+      const rowTotalW = itemsInRow * cardW + (itemsInRow - 1) * gapX;
+      const rowStartX = area.x + (area.w - rowTotalW) / 2;
+
+      const cardX = rowStartX + c * (cardW + gapX);
+      const cardY = startY + r * (cardH + gapY);
+      const movie = movies[i];
+      const pImg = posterImgs[i];
+
+      if (state.design?.highlightPoster !== false) {
+        ctx.save();
+        ctx.shadowColor = "rgba(0, 0, 0, 0.56)";
+        ctx.shadowBlur = 22;
+        ctx.shadowOffsetY = 9;
+        roundedRectPath(ctx, cardX, cardY, cardW, cardH, cardRadius);
+        ctx.fillStyle = fadeBaseHex;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const posterZoneH = Math.round(cardH * 0.78);
+
+      ctx.save();
+      roundedRectPath(ctx, cardX, cardY, cardW, cardH, cardRadius);
+      ctx.clip();
+
+      ctx.fillStyle = fadeBaseHex;
+      ctx.fillRect(cardX, cardY, cardW, cardH);
+
+      if (pImg) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(cardX, cardY, cardW, posterZoneH);
+        ctx.clip();
+        drawCoverAligned(ctx, pImg, cardX, cardY, cardW, posterZoneH, 0.5, 0.18);
+        ctx.restore();
+      } else {
+        drawPosterPlaceholder(ctx, cardX, cardY, cardW, posterZoneH, 0, fadePalette, movie.title);
+      }
+
+      // Smooth vertical fade from poster into deep black lower panel
+      const fadeGrad = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH);
+      fadeGrad.addColorStop(0.0, "rgba(8, 9, 12, 0.03)");
+      fadeGrad.addColorStop(0.42, "rgba(8, 9, 12, 0.06)");
+      fadeGrad.addColorStop(0.60, "rgba(8, 9, 12, 0.72)");
+      fadeGrad.addColorStop(0.72, "rgba(8, 9, 12, 0.96)");
+      fadeGrad.addColorStop(0.78, "rgba(8, 9, 12, 1)");
+      fadeGrad.addColorStop(1.0, "rgba(8, 9, 12, 1)");
+      ctx.fillStyle = fadeGrad;
+      ctx.fillRect(cardX, cardY, cardW, cardH);
+
+      if (movie.isPremiereShow) {
+        drawPremiereShowBadge(ctx, cardX + 4, cardY + 4, cardW - 8, posterZoneH);
+      }
+      if (movie.isFlatRatio) {
+        drawFlatRatioBadge(ctx, cardX + 4, cardY + 4, cardW - 8, posterZoneH, fadePalette);
+      }
+      ctx.restore();
+
+      ctx.save();
+      roundedRectPath(ctx, cardX, cardY, cardW, cardH, cardRadius);
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.stroke();
+      ctx.restore();
+
+      const padX = cols <= 2 ? 18 : 12;
+      const bottomPad = cols <= 2 ? 16 : 12;
+      const textX = cardX + padX;
+      const textW = cardW - padX * 2;
+      const baseTitleSize = cols === 1 ? 30 : cols === 2 ? (cardH >= 560 ? 26 : 22) : 18;
+      const titleSize = getMovieTitleFontSize(baseTitleSize, state);
+
+      ctx.save();
+      ctx.font = getDisplayFont(state.design.fontFamily, titleSize, 700);
+      const lines = wrapLines(ctx, movie.title, textW, 2);
+      const lineStep = Math.round(titleSize * 1.14);
+      const meta = showMeta ? buildMetaString(movie) : "";
+      const metaH = meta ? (cols <= 2 ? 24 : 18) : 6;
+      const timingMinReserve = state.design.pillStyle === "pipe_text" ? (cols === 3 ? 34 : 42) : (cols === 3 ? 52 : 66);
+      const neededBlockH = lines.length * lineStep + metaH + timingMinReserve;
+      let cursorY = Math.max(cardY + Math.round(cardH * 0.56), cardY + cardH - bottomPad - neededBlockH);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      for (const line of lines) {
+        ctx.fillText(line, cardX + cardW / 2, cursorY);
+        cursorY += lineStep;
+      }
+
+      if (meta) {
+        ctx.fillStyle = palette.isLight ? "#f5c451" : palette.accent;
+        ctx.font = `600 ${cols <= 2 ? 14 : 11.5}px "Plus Jakarta Sans", "Inter", sans-serif`;
+        ctx.fillText(meta, cardX + cardW / 2, cursorY + 2, textW);
+        cursorY += metaH;
+      } else {
+        cursorY += 6;
+      }
+      ctx.restore();
+
+      const availTimingH = Math.max(30, cardY + cardH - bottomPad - cursorY);
+      drawTimingPills(
+        ctx,
+        movie.timings,
+        textX,
+        cursorY,
+        textW,
+        availTimingH,
+        { centerAlign: true, pillStyle: state.design.pillStyle, maxPerRow: cols === 3 ? 2 : 3 },
+        state.design,
+        fadePalette
+      );
+    }
+  }
+
   async function renderScheduleCanvas(canvas, state, options = {}) {
     const scale = options.scale || 1;
     const targetW = BASE_WIDTH * scale;
@@ -1831,6 +2243,10 @@ window.CineRenderer = (() => {
         renderGridLayout(ctx, activeMovies, area, 3, state, palette, posterImgs);
       } else if (layout === "spotlight") {
         renderSpotlightLayout(ctx, activeMovies, area, state, palette, posterImgs);
+      } else if (layout === "poster_fade_rows") {
+        renderPosterFadeRowsLayout(ctx, activeMovies, area, state, palette, posterImgs);
+      } else if (layout === "poster_fade_grid") {
+        renderPosterFadeGridLayout(ctx, activeMovies, area, state, palette, posterImgs);
       }
     }
 
