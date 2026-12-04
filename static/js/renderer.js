@@ -7,18 +7,47 @@ window.CineRenderer = (() => {
   const BASE_WIDTH = 1080;
   const BASE_HEIGHT = 1350;
 
+  const LANGUAGE_NAMES = {
+    EN: "English",
+    TA: "Tamil",
+    TE: "Telugu",
+    HI: "Hindi",
+    ML: "Malayalam",
+    KN: "Kannada",
+    MR: "Marathi",
+    BN: "Bengali",
+    PA: "Punjabi",
+    GU: "Gujarati",
+    OR: "Odia",
+    UR: "Urdu",
+    JA: "Japanese",
+    JP: "Japanese",
+    KO: "Korean",
+    ZH: "Chinese",
+    CN: "Cantonese",
+    ES: "Spanish",
+    FR: "French",
+    DE: "German",
+    IT: "Italian",
+    PT: "Portuguese",
+    RU: "Russian",
+    AR: "Arabic",
+    TH: "Thai",
+    ID: "Indonesian",
+  };
+
   const THEMES = {
     midnight: {
       bg: "#0b0e17",
       bgSecondary: "#141a2b",
       card: "#131926",
-      cardBorder: "rgba(255, 255, 255, 0.09)",
+      cardBorder: "rgba(255, 255, 255, 0.10)",
       accent: "#e8b85a",
       accentInk: "#151107",
       text: "#f5f7fb",
-      muted: "#9aa5b8",
-      pillSoftBg: "rgba(232, 184, 90, 0.14)",
-      pillSoftBorder: "rgba(232, 184, 90, 0.38)",
+      muted: "#a5b0c4",
+      pillSoftBg: "rgba(232, 184, 90, 0.16)",
+      pillSoftBorder: "rgba(232, 184, 90, 0.44)",
       divider: "rgba(255, 255, 255, 0.12)",
       isLight: false,
     },
@@ -26,13 +55,13 @@ window.CineRenderer = (() => {
       bg: "#f5f2eb",
       bgSecondary: "#ebe5d8",
       card: "#ffffff",
-      cardBorder: "rgba(20, 20, 20, 0.10)",
+      cardBorder: "rgba(20, 20, 20, 0.11)",
       accent: "#b8432e",
       accentInk: "#ffffff",
       text: "#161616",
-      muted: "#5c5a55",
-      pillSoftBg: "rgba(184, 67, 46, 0.10)",
-      pillSoftBorder: "rgba(184, 67, 46, 0.30)",
+      muted: "#575550",
+      pillSoftBg: "rgba(184, 67, 46, 0.11)",
+      pillSoftBorder: "rgba(184, 67, 46, 0.34)",
       divider: "rgba(20, 20, 20, 0.14)",
       isLight: true,
     },
@@ -40,13 +69,13 @@ window.CineRenderer = (() => {
       bg: "#090c18",
       bgSecondary: "#131833",
       card: "#101528",
-      cardBorder: "rgba(56, 189, 248, 0.18)",
+      cardBorder: "rgba(56, 189, 248, 0.20)",
       accent: "#ff3b6b",
       accentInk: "#ffffff",
       text: "#f8fafc",
       muted: "#94a3b8",
-      pillSoftBg: "rgba(255, 59, 107, 0.16)",
-      pillSoftBorder: "rgba(255, 59, 107, 0.45)",
+      pillSoftBg: "rgba(255, 59, 107, 0.17)",
+      pillSoftBorder: "rgba(255, 59, 107, 0.48)",
       divider: "rgba(148, 163, 184, 0.18)",
       isLight: false,
     },
@@ -54,13 +83,13 @@ window.CineRenderer = (() => {
       bg: "#16080f",
       bgSecondary: "#2a0e1b",
       card: "#210c16",
-      cardBorder: "rgba(242, 213, 155, 0.16)",
+      cardBorder: "rgba(242, 213, 155, 0.18)",
       accent: "#f2d59b",
       accentInk: "#1d0912",
       text: "#fcf7ee",
-      muted: "#c6a8b4",
-      pillSoftBg: "rgba(242, 213, 155, 0.14)",
-      pillSoftBorder: "rgba(242, 213, 155, 0.36)",
+      muted: "#ccb0bc",
+      pillSoftBg: "rgba(242, 213, 155, 0.15)",
+      pillSoftBorder: "rgba(242, 213, 155, 0.40)",
       divider: "rgba(242, 213, 155, 0.16)",
       isLight: false,
     },
@@ -83,12 +112,24 @@ window.CineRenderer = (() => {
       img.src = src;
     });
     imagePromiseCache.set(src, promise);
-    // Keep cache bounded
     if (imagePromiseCache.size > 150) {
       const firstKey = imagePromiseCache.keys().next().value;
       imagePromiseCache.delete(firstKey);
     }
     return promise;
+  }
+
+  function formatLanguageFull(raw) {
+    const cleaned = String(raw || "").trim();
+    if (!cleaned) return "";
+    return cleaned
+      .split("/")
+      .map((part) => {
+        const p = part.trim();
+        const upper = p.toUpperCase();
+        return LANGUAGE_NAMES[upper] || p;
+      })
+      .join(" / ");
   }
 
   function hexToRgb(hex) {
@@ -128,9 +169,9 @@ window.CineRenderer = (() => {
       accent,
       accentInk: isColorLight(accent) ? "#111111" : "#ffffff",
       text,
-      muted: rgba(text, 0.66),
-      pillSoftBg: rgba(accent, 0.15),
-      pillSoftBorder: rgba(accent, 0.4),
+      muted: rgba(text, 0.72),
+      pillSoftBg: rgba(accent, 0.16),
+      pillSoftBorder: rgba(accent, 0.42),
       divider: rgba(text, 0.14),
       isLight: lightBg,
     };
@@ -217,6 +258,93 @@ window.CineRenderer = (() => {
     ctx.restore();
   }
 
+  function drawFlatRatioBadge(ctx, x, y, w, h, palette) {
+    // Styled like a crisp top-right "NEW" tag overlay on the poster
+    const label = "FLAT RATIO";
+    const fontSize = Math.max(10.5, Math.min(16, Math.round(w * 0.056)));
+    ctx.save();
+    ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", "Inter", sans-serif`;
+    const textW = ctx.measureText(label).width;
+    const padX = Math.max(8, Math.round(fontSize * 0.72));
+    const badgeW = textW + padX * 2;
+    const badgeH = Math.round(fontSize * 1.75);
+    const margin = Math.max(7, Math.round(w * 0.038));
+
+    const bx = x + w - badgeW - margin;
+    const by = y + margin;
+
+    ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 3;
+
+    roundedRectPath(ctx, bx, by, badgeW, badgeH, Math.min(8, badgeH * 0.35));
+    ctx.fillStyle = palette.accent;
+    ctx.fill();
+
+    ctx.shadowColor = "transparent";
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+    ctx.stroke();
+
+    ctx.fillStyle = palette.accentInk;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, bx + badgeW / 2, by + badgeH / 2 + 0.5);
+    ctx.restore();
+  }
+
+  function drawMoviePoster(ctx, img, movie, x, y, w, h, radius, state, palette) {
+    const highlight = state.design?.highlightPoster !== false;
+
+    if (highlight) {
+      ctx.save();
+      // Subtle ambient accent halo + deep elevation shadow
+      ctx.shadowColor = palette.isLight ? "rgba(0, 0, 0, 0.28)" : "rgba(0, 0, 0, 0.78)";
+      ctx.shadowBlur = 24;
+      ctx.shadowOffsetY = 10;
+      roundedRectPath(ctx, x, y, w, h, radius);
+      ctx.fillStyle = palette.bg;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (img) {
+      drawImageCover(ctx, img, x, y, w, h, radius);
+    } else {
+      drawPosterPlaceholder(ctx, x, y, w, h, radius, palette, movie.title);
+    }
+
+    if (highlight) {
+      ctx.save();
+      roundedRectPath(ctx, x, y, w, h, radius);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = rgba(palette.accent, palette.isLight ? 0.55 : 0.45);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (movie.isDciFlat) {
+      drawFlatRatioBadge(ctx, x, y, w, h, palette);
+    }
+  }
+
+  function drawCardBackdrop(ctx, img, cardX, cardY, cardW, cardH, radius, palette) {
+    if (!img) return;
+    ctx.save();
+    roundedRectPath(ctx, cardX, cardY, cardW, cardH, radius);
+    ctx.clip();
+    ctx.globalAlpha = palette.isLight ? 0.08 : 0.14;
+    drawImageCover(ctx, img, cardX, cardY, cardW, cardH, 0);
+    ctx.globalAlpha = 1;
+    const grad = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH);
+    grad.addColorStop(0, rgba(palette.card, 0.55));
+    grad.addColorStop(0.65, rgba(palette.card, 0.85));
+    grad.addColorStop(1, rgba(palette.card, 0.96));
+    ctx.fillStyle = grad;
+    ctx.fillRect(cardX, cardY, cardW, cardH);
+    ctx.restore();
+  }
+
   function wrapLines(ctx, text, maxWidth, maxLines = 2) {
     const words = String(text || "").trim().split(/\s+/).filter(Boolean);
     if (!words.length) return [""];
@@ -236,7 +364,6 @@ window.CineRenderer = (() => {
     if (lines.length < maxLines) {
       lines.push(current);
     } else if (words.length > 0) {
-      // Truncate last line cleanly if overflowed
       let last = lines[maxLines - 1];
       while (last.length > 3 && ctx.measureText(`${last}…`).width > maxWidth) {
         last = last.slice(0, -1);
@@ -253,31 +380,9 @@ window.CineRenderer = (() => {
     return `${weight} ${size}px "${fontName}", ${fallback}`;
   }
 
-  function drawTimingPills(ctx, timings, x, y, maxWidth, options, palette) {
-    const {
-      pillHeight = 36,
-      fontSize = 16,
-      gapX = 8,
-      gapY = 8,
-      pillStyle = "filled",
-      maxRows = 3,
-      centerAlign = false,
-    } = options;
-
-    if (!timings || !timings.length) {
-      ctx.save();
-      ctx.fillStyle = palette.muted;
-      ctx.font = `500 ${Math.max(13, fontSize - 2)}px "Inter", sans-serif`;
-      ctx.textAlign = centerAlign ? "center" : "left";
-      ctx.textBaseline = "top";
-      ctx.fillText("Showtimes TBA", centerAlign ? x + maxWidth / 2 : x, y + 6);
-      ctx.restore();
-      return pillHeight;
-    }
-
-    ctx.save();
+  function measurePillRows(ctx, timings, maxWidth, fontSize, pillHeight, gapX, gapY) {
     ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", "Inter", sans-serif`;
-    const padX = Math.round(pillHeight * 0.42);
+    const padX = Math.max(11, Math.round(pillHeight * 0.42));
     const items = timings.map((t) => {
       const label = String(t).trim();
       const textW = ctx.measureText(label).width;
@@ -297,17 +402,81 @@ window.CineRenderer = (() => {
         if (currentRow.length) rows.push({ items: currentRow, width: rowW });
         currentRow = [item];
         rowW = item.w;
-        if (rows.length >= maxRows) break;
       }
     }
-    if (currentRow.length && rows.length < maxRows) {
+    if (currentRow.length) {
       rows.push({ items: currentRow, width: rowW });
     }
+    const totalH = rows.length * pillHeight + Math.max(0, rows.length - 1) * gapY;
+    return { rows, totalH, fontSize, pillHeight, gapX, gapY };
+  }
+
+  function computeSmartTimingLayout(ctx, timings, maxWidth, availHeight, design) {
+    const mode = design?.timingSizeMode || "auto";
+    const scaleMult = Math.max(0.75, Math.min(1.5, (Number(design?.timingScale) || 105) / 100));
+
+    let maxFont = 23;
+    let minFont = 13;
+    if (mode === "medium") {
+      maxFont = 18;
+      minFont = 12;
+    } else if (mode === "large") {
+      maxFont = 23;
+      minFont = 15;
+    } else if (mode === "xlarge") {
+      maxFont = 27;
+      minFont = 16;
+    }
+
+    const targetMaxFont = Math.round(maxFont * scaleMult);
+    const targetMinFont = Math.round(minFont * scaleMult);
+
+    ctx.save();
+    let best = null;
+    for (let f = targetMaxFont; f >= targetMinFont; f -= 1) {
+      const pillH = Math.round(f * 2.15);
+      const gapX = Math.max(6, Math.round(f * 0.45));
+      const gapY = Math.max(6, Math.round(f * 0.42));
+      const layout = measurePillRows(ctx, timings, maxWidth, f, pillH, gapX, gapY);
+      if (layout.totalH <= availHeight && layout.rows.length <= 3) {
+        best = layout;
+        break;
+      }
+    }
+    if (!best) {
+      const f = Math.max(11, targetMinFont - 1);
+      const pillH = Math.max(24, Math.round(f * 2.0));
+      best = measurePillRows(ctx, timings, maxWidth, f, pillH, 6, 5);
+    }
+    ctx.restore();
+    return best;
+  }
+
+  function drawTimingPills(ctx, timings, x, y, maxWidth, availHeight, options, design, palette) {
+    const { centerAlign = false, pillStyle = "filled" } = options;
+
+    if (!timings || !timings.length) {
+      ctx.save();
+      ctx.fillStyle = palette.muted;
+      ctx.font = '600 16px "Inter", sans-serif';
+      ctx.textAlign = centerAlign ? "center" : "left";
+      ctx.textBaseline = "top";
+      ctx.fillText("Showtimes TBA", centerAlign ? x + maxWidth / 2 : x, y + 6);
+      ctx.restore();
+      return 32;
+    }
+
+    const layout = computeSmartTimingLayout(ctx, timings, maxWidth, availHeight, design);
+    const { rows, pillHeight, fontSize, gapX, gapY } = layout;
+
+    ctx.save();
+    ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", "Inter", sans-serif`;
 
     let curY = y;
-    const radius = Math.min(10, pillHeight / 2);
+    const radius = Math.min(11, Math.round(pillHeight * 0.28));
 
     for (const row of rows) {
+      if (curY + pillHeight > y + availHeight + 6) break;
       let curX = centerAlign ? x + (maxWidth - row.width) / 2 : x;
       for (const pill of row.items) {
         roundedRectPath(ctx, curX, curY, pill.w, pillHeight, radius);
@@ -316,16 +485,16 @@ window.CineRenderer = (() => {
           ctx.fill();
           ctx.fillStyle = palette.accentInk;
         } else if (pillStyle === "outlined") {
-          ctx.fillStyle = palette.isLight ? "rgba(0,0,0,0.02)" : "rgba(255,255,255,0.03)";
+          ctx.fillStyle = palette.isLight ? "rgba(0,0,0,0.03)" : "rgba(255,255,255,0.04)";
           ctx.fill();
-          ctx.lineWidth = 1.6;
+          ctx.lineWidth = 1.8;
           ctx.strokeStyle = palette.accent;
           ctx.stroke();
           ctx.fillStyle = palette.text;
         } else {
           ctx.fillStyle = palette.pillSoftBg;
           ctx.fill();
-          ctx.lineWidth = 1.2;
+          ctx.lineWidth = 1.3;
           ctx.strokeStyle = palette.pillSoftBorder;
           ctx.stroke();
           ctx.fillStyle = palette.text;
@@ -340,7 +509,7 @@ window.CineRenderer = (() => {
     }
 
     ctx.restore();
-    return rows.length * pillHeight + Math.max(0, rows.length - 1) * gapY;
+    return layout.totalH;
   }
 
   function drawHeader(ctx, state, palette, images) {
@@ -354,16 +523,15 @@ window.CineRenderer = (() => {
     let headerBottom = 34;
 
     if (mode === "text" || mode === "text_and_png") {
-      const topY = 44;
+      const topY = 40;
       const logoImg = images.headerLogo;
       let textX = padX;
       if (logoImg) {
-        const logoSize = 68;
-        drawImageContain(ctx, logoImg, padX, topY + 2, logoSize, logoSize);
+        const logoSize = 70;
+        drawImageContain(ctx, logoImg, padX, topY, logoSize, logoSize);
         textX += logoSize + 18;
       }
 
-      // Date badge on top-right
       const dateText = (header.dateText || "").trim();
       let dateBadgeW = 0;
       if (dateText) {
@@ -405,7 +573,7 @@ window.CineRenderer = (() => {
       }
       ctx.restore();
 
-      const lineY = topY + 86;
+      const lineY = topY + 84;
       ctx.save();
       ctx.strokeStyle = palette.divider;
       ctx.lineWidth = 1.5;
@@ -414,7 +582,6 @@ window.CineRenderer = (() => {
       ctx.lineTo(BASE_WIDTH - padX, lineY);
       ctx.stroke();
 
-      // Short accent highlight bar on left of rule
       ctx.strokeStyle = palette.accent;
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -423,7 +590,7 @@ window.CineRenderer = (() => {
       ctx.stroke();
       ctx.restore();
 
-      headerBottom = lineY + 22;
+      headerBottom = lineY + 18;
     }
 
     if ((mode === "png" || mode === "text_and_png") && images.headerPng) {
@@ -444,15 +611,15 @@ window.CineRenderer = (() => {
     const { footer } = state;
     const mode = footer.mode || "text";
     if (mode === "none") {
-      return BASE_HEIGHT - 30;
+      return BASE_HEIGHT - 28;
     }
 
     const padX = 52;
-    let footerTop = BASE_HEIGHT - 30;
+    let footerTop = BASE_HEIGHT - 28;
 
     if (mode === "text" || mode === "text_and_png") {
       const hasNote = Boolean((footer.note || "").trim());
-      const footerH = hasNote ? 90 : 68;
+      const footerH = hasNote ? 86 : 64;
       const lineY = BASE_HEIGHT - footerH;
 
       ctx.save();
@@ -473,22 +640,22 @@ window.CineRenderer = (() => {
 
       if (leftText) {
         ctx.textAlign = "left";
-        ctx.fillText(leftText, padX, lineY + 16, 480);
+        ctx.fillText(leftText, padX, lineY + 15, 480);
       }
       if (rightText) {
         ctx.textAlign = "right";
         ctx.fillStyle = palette.accent;
-        ctx.fillText(rightText, BASE_WIDTH - padX, lineY + 16, 480);
+        ctx.fillText(rightText, BASE_WIDTH - padX, lineY + 15, 480);
       }
       if (noteText) {
         ctx.textAlign = "center";
         ctx.fillStyle = palette.muted;
         ctx.font = '500 13px "Inter", sans-serif';
-        ctx.fillText(noteText, BASE_WIDTH / 2, lineY + 46, BASE_WIDTH - padX * 2);
+        ctx.fillText(noteText, BASE_WIDTH / 2, lineY + 44, BASE_WIDTH - padX * 2);
       }
       ctx.restore();
 
-      footerTop = lineY - 18;
+      footerTop = lineY - 16;
     }
 
     if ((mode === "png" || mode === "text_and_png") && images.footerPng) {
@@ -508,8 +675,9 @@ window.CineRenderer = (() => {
   function buildMetaString(movie) {
     const parts = [];
     if (movie.format) parts.push(movie.format);
+    const fullLang = formatLanguageFull(movie.language);
+    if (fullLang) parts.push(fullLang);
     if (movie.certification) parts.push(movie.certification);
-    if (movie.language) parts.push(movie.language);
     if (movie.runtime) parts.push(movie.runtime);
     return parts.join("  •  ");
   }
@@ -517,15 +685,102 @@ window.CineRenderer = (() => {
   function resolveLayout(requestedLayout, count) {
     if (requestedLayout && requestedLayout !== "auto") return requestedLayout;
     if (count <= 1) return "spotlight";
+    if (count === 2) return "two_rows_below";
     if (count <= 4) return "rows";
     if (count <= 6) return "grid2";
     return "grid3";
   }
 
+  function renderTwoRowsBelowLayout(ctx, movies, area, state, palette, posterImgs) {
+    const list = movies.slice(0, 2);
+    const count = list.length;
+    const gapY = 20;
+    const cardH = Math.min(545, (area.h - gapY * (count - 1)) / count);
+    const totalH = count * cardH + (count - 1) * gapY;
+    let curY = area.y + Math.max(0, (area.h - totalH) / 2);
+
+    const radius = Number(state.design.posterRadius) ?? 14;
+    const showMeta = state.design.showMetaBadges !== false;
+
+    for (let i = 0; i < count; i += 1) {
+      const movie = list[i];
+      const pImg = posterImgs[i];
+      const cardX = area.x;
+      const cardW = area.w;
+      const cardRadius = Math.min(22, radius + 6);
+
+      ctx.save();
+      roundedRectPath(ctx, cardX, curY, cardW, cardH, cardRadius);
+      ctx.fillStyle = palette.card;
+      ctx.fill();
+      ctx.restore();
+
+      if (state.design?.highlightPoster !== false) {
+        drawCardBackdrop(ctx, pImg, cardX, curY, cardW, cardH, cardRadius, palette);
+      }
+
+      ctx.save();
+      roundedRectPath(ctx, cardX, curY, cardW, cardH, cardRadius);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = palette.cardBorder;
+      ctx.stroke();
+      ctx.restore();
+
+      const pad = 16;
+      const infoReserve = showMeta ? 156 : 132;
+      const posterH = Math.max(180, cardH - pad * 2 - infoReserve);
+      const posterW = Math.min(cardW - pad * 2, Math.round(posterH * (2 / 3)));
+      const posterX = cardX + (cardW - posterW) / 2;
+      const posterY = curY + pad;
+
+      drawMoviePoster(ctx, pImg, movie, posterX, posterY, posterW, posterH, Math.min(radius, 18), state, palette);
+
+      const textX = cardX + 26;
+      const textW = cardW - 52;
+      let cursorY = posterY + posterH + 14;
+
+      ctx.save();
+      const titleSize = cardH >= 480 ? 30 : 25;
+      ctx.fillStyle = palette.text;
+      ctx.font = getDisplayFont(state.design.fontFamily, titleSize, 700);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      const lines = wrapLines(ctx, movie.title, textW, 1);
+      ctx.fillText(lines[0], cardX + cardW / 2, cursorY, textW);
+      cursorY += Math.round(titleSize * 1.16);
+
+      const meta = showMeta ? buildMetaString(movie) : "";
+      if (meta) {
+        ctx.fillStyle = palette.muted;
+        ctx.font = '600 16px "Plus Jakarta Sans", "Inter", sans-serif';
+        ctx.fillText(meta, cardX + cardW / 2, cursorY + 2, textW);
+        cursorY += 28;
+      } else {
+        cursorY += 8;
+      }
+      ctx.restore();
+
+      const availTimingH = Math.max(44, curY + cardH - pad - cursorY);
+      drawTimingPills(
+        ctx,
+        movie.timings,
+        textX,
+        cursorY,
+        textW,
+        availTimingH,
+        { centerAlign: true, pillStyle: state.design.pillStyle },
+        state.design,
+        palette
+      );
+
+      curY += cardH + gapY;
+    }
+  }
+
   function renderRowsLayout(ctx, movies, area, state, palette, posterImgs) {
     const count = movies.length;
-    const gapY = count >= 4 ? 18 : 24;
-    const cardH = Math.min(310, (area.h - gapY * (count - 1)) / count);
+    const gapY = count >= 4 ? 16 : 20;
+    const cardH = Math.min(340, (area.h - gapY * (count - 1)) / count);
     const totalH = count * cardH + (count - 1) * gapY;
     let curY = area.y + Math.max(0, (area.h - totalH) / 2);
 
@@ -534,88 +789,81 @@ window.CineRenderer = (() => {
 
     for (let i = 0; i < count; i += 1) {
       const movie = movies[i];
+      const pImg = posterImgs[i];
       const cardX = area.x;
       const cardW = area.w;
+      const cardRadius = Math.min(20, radius + 5);
 
-      // Card container
       ctx.save();
-      roundedRectPath(ctx, cardX, curY, cardW, cardH, Math.min(20, radius + 4));
+      roundedRectPath(ctx, cardX, curY, cardW, cardH, cardRadius);
       ctx.fillStyle = palette.card;
       ctx.fill();
+      ctx.restore();
+
+      if (state.design?.highlightPoster !== false) {
+        drawCardBackdrop(ctx, pImg, cardX, curY, cardW, cardH, cardRadius, palette);
+      }
+
+      ctx.save();
+      roundedRectPath(ctx, cardX, curY, cardW, cardH, cardRadius);
       ctx.lineWidth = 1.4;
       ctx.strokeStyle = palette.cardBorder;
       ctx.stroke();
       ctx.restore();
 
-      const innerPad = Math.max(12, Math.round(cardH * 0.08));
+      const innerPad = Math.max(12, Math.round(cardH * 0.065));
       const posterH = cardH - innerPad * 2;
       const posterW = Math.round(posterH * (2 / 3));
       const posterX = cardX + innerPad;
       const posterY = curY + innerPad;
 
-      const pImg = posterImgs[i];
-      if (pImg) {
-        drawImageCover(ctx, pImg, posterX, posterY, posterW, posterH, Math.min(radius, 16));
-      } else {
-        drawPosterPlaceholder(ctx, posterX, posterY, posterW, posterH, Math.min(radius, 16), palette, movie.title);
-      }
+      drawMoviePoster(ctx, pImg, movie, posterX, posterY, posterW, posterH, Math.min(radius, 16), state, palette);
 
-      const contentX = posterX + posterW + Math.max(20, Math.round(cardH * 0.1));
+      const contentX = posterX + posterW + Math.max(22, Math.round(cardH * 0.09));
       const contentW = cardX + cardW - innerPad - contentX;
 
-      // Title
-      const titleFontSize = cardH >= 240 ? 31 : cardH >= 185 ? 26 : 22;
+      const titleFontSize = cardH >= 260 ? 34 : cardH >= 200 ? 28 : 24;
       ctx.save();
       ctx.fillStyle = palette.text;
       ctx.font = getDisplayFont(state.design.fontFamily, titleFontSize, 700);
       ctx.textAlign = "left";
       ctx.textBaseline = "top";
       const lines = wrapLines(ctx, movie.title, contentW, 2);
-      const lineStep = Math.round(titleFontSize * 1.16);
-      let textCursorY = posterY + 2;
+      const lineStep = Math.round(titleFontSize * 1.14);
+      let textCursorY = posterY + 4;
       for (const line of lines) {
         ctx.fillText(line, contentX, textCursorY);
         textCursorY += lineStep;
       }
 
-      // Metadata line
       const meta = showMeta ? buildMetaString(movie) : "";
       if (meta) {
         ctx.fillStyle = palette.muted;
-        ctx.font = `600 ${cardH >= 200 ? 15 : 13}px "Inter", sans-serif`;
+        ctx.font = `600 ${cardH >= 210 ? 16 : 14}px "Plus Jakarta Sans", "Inter", sans-serif`;
         ctx.fillText(meta, contentX, textCursorY + 4, contentW);
-        textCursorY += cardH >= 200 ? 28 : 22;
+        textCursorY += cardH >= 210 ? 30 : 24;
       } else {
-        textCursorY += 8;
+        textCursorY += 10;
       }
 
-      // Showtimes label
-      const pillH = cardH >= 230 ? 40 : cardH >= 180 ? 34 : 29;
-      const pillFont = cardH >= 230 ? 17 : cardH >= 180 ? 15 : 13.5;
-      const remainingH = curY + cardH - innerPad - textCursorY;
-      if (remainingH >= pillH + 22 && cardH >= 195) {
+      if (cardH >= 215) {
         ctx.fillStyle = palette.accent;
-        ctx.font = '700 11.5px "Plus Jakarta Sans", sans-serif';
+        ctx.font = '700 12px "Plus Jakarta Sans", sans-serif';
         ctx.fillText("SHOWTIMINGS", contentX, textCursorY + 4);
-        textCursorY += 22;
+        textCursorY += 24;
       }
       ctx.restore();
 
+      const availTimingH = Math.max(40, curY + cardH - innerPad - textCursorY);
       drawTimingPills(
         ctx,
         movie.timings,
         contentX,
         textCursorY,
         contentW,
-        {
-          pillHeight: pillH,
-          fontSize: pillFont,
-          gapX: 8,
-          gapY: 7,
-          pillStyle: state.design.pillStyle,
-          maxRows: cardH >= 210 ? 3 : 2,
-          centerAlign: false,
-        },
+        availTimingH,
+        { centerAlign: false, pillStyle: state.design.pillStyle },
+        state.design,
         palette
       );
 
@@ -626,10 +874,10 @@ window.CineRenderer = (() => {
   function renderGridLayout(ctx, movies, area, cols, state, palette, posterImgs) {
     const count = movies.length;
     const rows = Math.ceil(count / cols);
-    const gapX = cols === 2 ? 22 : 16;
-    const gapY = rows >= 3 ? 16 : 22;
+    const gapX = cols === 2 ? 20 : 14;
+    const gapY = rows >= 3 ? 14 : 20;
     const cardW = (area.w - gapX * (cols - 1)) / cols;
-    const cardH = Math.min(cols === 2 ? 520 : 390, (area.h - gapY * (rows - 1)) / rows);
+    const cardH = Math.min(cols === 2 ? 980 : 500, (area.h - gapY * (rows - 1)) / rows);
 
     const totalH = rows * cardH + (rows - 1) * gapY;
     const startY = area.y + Math.max(0, (area.h - totalH) / 2);
@@ -640,7 +888,6 @@ window.CineRenderer = (() => {
     for (let i = 0; i < count; i += 1) {
       const r = Math.floor(i / cols);
       const c = i % cols;
-      // Center last row if incomplete
       const itemsInRow = r === rows - 1 ? count - r * cols : cols;
       const rowTotalW = itemsInRow * cardW + (itemsInRow - 1) * gapX;
       const rowStartX = area.x + (area.w - rowTotalW) / 2;
@@ -648,37 +895,52 @@ window.CineRenderer = (() => {
       const cardX = rowStartX + c * (cardW + gapX);
       const cardY = startY + r * (cardH + gapY);
       const movie = movies[i];
+      const pImg = posterImgs[i];
+      const cardRadius = Math.min(20, radius + 4);
 
       ctx.save();
-      roundedRectPath(ctx, cardX, cardY, cardW, cardH, Math.min(18, radius + 3));
+      roundedRectPath(ctx, cardX, cardY, cardW, cardH, cardRadius);
       ctx.fillStyle = palette.card;
       ctx.fill();
-      ctx.lineWidth = 1.3;
+      ctx.restore();
+
+      if (state.design?.highlightPoster !== false) {
+        drawCardBackdrop(ctx, pImg, cardX, cardY, cardW, cardH, cardRadius, palette);
+      }
+
+      ctx.save();
+      roundedRectPath(ctx, cardX, cardY, cardW, cardH, cardRadius);
+      ctx.lineWidth = 1.4;
       ctx.strokeStyle = palette.cardBorder;
       ctx.stroke();
       ctx.restore();
 
-      const pad = cols === 2 ? 14 : 11;
-      const infoReserve = cols === 2 ? (cardH >= 410 ? 158 : 132) : cardH >= 320 ? 128 : 108;
-      const maxPosterH = Math.max(90, cardH - pad * 2 - infoReserve);
-      const posterH = maxPosterH;
-      const posterW = Math.min(cardW - pad * 2, posterH * (2 / 3));
+      const pad = cols === 2 ? 14 : 10;
+      // Reserve proportional footer inside card for Title + Meta + Big 2-row Timings
+      const infoReserve =
+        cols === 2
+          ? Math.max(155, Math.min(240, Math.round(cardH * 0.30)))
+          : Math.max(125, Math.min(175, Math.round(cardH * 0.34)));
+
+      const maxPosterH = Math.max(110, cardH - pad * 2 - infoReserve);
+      const maxPosterW = cardW - pad * 2;
+      let posterH = maxPosterH;
+      let posterW = posterH * (2 / 3);
+      if (posterW > maxPosterW) {
+        posterW = maxPosterW;
+        posterH = posterW * 1.5;
+      }
       const posterX = cardX + (cardW - posterW) / 2;
       const posterY = cardY + pad;
 
-      const pImg = posterImgs[i];
-      if (pImg) {
-        drawImageCover(ctx, pImg, posterX, posterY, posterW, posterH, Math.min(radius, 14));
-      } else {
-        drawPosterPlaceholder(ctx, posterX, posterY, posterW, posterH, Math.min(radius, 14), palette, movie.title);
-      }
+      drawMoviePoster(ctx, pImg, movie, posterX, posterY, posterW, posterH, Math.min(radius, 16), state, palette);
 
       const textX = cardX + pad;
       const textW = cardW - pad * 2;
-      let cursorY = posterY + posterH + 10;
+      let cursorY = posterY + posterH + (cols === 2 ? 12 : 9);
 
       ctx.save();
-      const titleSize = cols === 2 ? (cardH >= 400 ? 22 : 19) : 16.5;
+      const titleSize = cols === 2 ? (cardH >= 600 ? 28 : 23) : 17.5;
       ctx.fillStyle = palette.text;
       ctx.font = getDisplayFont(state.design.fontFamily, titleSize, 700);
       ctx.textAlign = "center";
@@ -690,33 +952,26 @@ window.CineRenderer = (() => {
       }
 
       const meta = showMeta ? buildMetaString(movie) : "";
-      if (meta && infoReserve >= 120) {
+      if (meta) {
         ctx.fillStyle = palette.muted;
-        ctx.font = `600 ${cols === 2 ? 12.5 : 11}px "Inter", sans-serif`;
+        ctx.font = `600 ${cols === 2 ? 14.5 : 11.5}px "Plus Jakarta Sans", "Inter", sans-serif`;
         ctx.fillText(meta, cardX + cardW / 2, cursorY + 2, textW);
-        cursorY += 20;
+        cursorY += cols === 2 ? 24 : 19;
       } else {
-        cursorY += 5;
+        cursorY += 6;
       }
       ctx.restore();
 
-      const pillH = cols === 2 ? 29 : 24;
-      const pillFont = cols === 2 ? 13 : 11.5;
+      const availTimingH = Math.max(38, cardY + cardH - pad - cursorY);
       drawTimingPills(
         ctx,
         movie.timings,
         textX,
         cursorY,
         textW,
-        {
-          pillHeight: pillH,
-          fontSize: pillFont,
-          gapX: 5,
-          gapY: 5,
-          pillStyle: state.design.pillStyle,
-          maxRows: 2,
-          centerAlign: true,
-        },
+        availTimingH,
+        { centerAlign: true, pillStyle: state.design.pillStyle },
+        state.design,
         palette
       );
     }
@@ -729,36 +984,40 @@ window.CineRenderer = (() => {
     const showMeta = state.design.showMetaBadges !== false;
 
     if (!rest.length) {
-      // Single-movie Hero Showcase
-      const cardH = Math.min(820, area.h - 20);
+      const cardH = Math.min(880, area.h - 16);
       const cardW = area.w;
       const cardX = area.x;
       const cardY = area.y + (area.h - cardH) / 2;
+      const cardRadius = 24;
 
       ctx.save();
-      roundedRectPath(ctx, cardX, cardY, cardW, cardH, 24);
+      roundedRectPath(ctx, cardX, cardY, cardW, cardH, cardRadius);
       ctx.fillStyle = palette.card;
       ctx.fill();
+      ctx.restore();
+
+      if (state.design?.highlightPoster !== false) {
+        drawCardBackdrop(ctx, posterImgs[0], cardX, cardY, cardW, cardH, cardRadius, palette);
+      }
+
+      ctx.save();
+      roundedRectPath(ctx, cardX, cardY, cardW, cardH, cardRadius);
       ctx.lineWidth = 1.6;
       ctx.strokeStyle = palette.cardBorder;
       ctx.stroke();
       ctx.restore();
 
-      const pad = 32;
+      const pad = 28;
       const posterH = cardH - pad * 2;
-      const posterW = Math.min(430, Math.round(posterH * (2 / 3)));
+      const posterW = Math.min(460, Math.round(posterH * (2 / 3)));
       const posterX = cardX + pad;
       const posterY = cardY + pad;
 
-      if (posterImgs[0]) {
-        drawImageCover(ctx, posterImgs[0], posterX, posterY, posterW, posterH, radius);
-      } else {
-        drawPosterPlaceholder(ctx, posterX, posterY, posterW, posterH, radius, palette, hero.title);
-      }
+      drawMoviePoster(ctx, posterImgs[0], hero, posterX, posterY, posterW, posterH, radius, state, palette);
 
       const textX = posterX + posterW + 34;
       const textW = cardX + cardW - pad - textX;
-      let cursorY = posterY + 24;
+      let cursorY = posterY + 20;
 
       ctx.save();
       ctx.fillStyle = palette.accent;
@@ -779,7 +1038,7 @@ window.CineRenderer = (() => {
       const meta = showMeta ? buildMetaString(hero) : "";
       if (meta) {
         ctx.fillStyle = palette.muted;
-        ctx.font = '600 18px "Inter", sans-serif';
+        ctx.font = '600 18px "Plus Jakarta Sans", "Inter", sans-serif';
         ctx.fillText(meta, textX, cursorY + 6, textW);
         cursorY += 42;
       } else {
@@ -800,29 +1059,23 @@ window.CineRenderer = (() => {
       cursorY += 30;
       ctx.restore();
 
+      const availTimingH = Math.max(80, cardY + cardH - pad - cursorY);
       drawTimingPills(
         ctx,
         hero.timings,
         textX,
         cursorY,
         textW,
-        {
-          pillHeight: 48,
-          fontSize: 20,
-          gapX: 12,
-          gapY: 12,
-          pillStyle: state.design.pillStyle,
-          maxRows: 5,
-          centerAlign: false,
-        },
+        availTimingH,
+        { centerAlign: false, pillStyle: state.design.pillStyle },
+        state.design,
         palette
       );
       return;
     }
 
-    // Hero on top + grid below
-    const heroH = Math.min(340, area.h * 0.40);
-    const gap = 20;
+    const heroH = Math.min(370, Math.round(area.h * 0.36));
+    const gap = 18;
     renderRowsLayout(ctx, [hero], { x: area.x, y: area.y, w: area.w, h: heroH }, state, palette, [posterImgs[0]]);
     const restArea = {
       x: area.x,
@@ -844,7 +1097,6 @@ window.CineRenderer = (() => {
       canvas.height = targetH;
     }
 
-    // Ensure Google Fonts are loaded before drawing text
     if (document.fonts && document.fonts.ready) {
       try {
         await document.fonts.ready;
@@ -856,7 +1108,6 @@ window.CineRenderer = (() => {
     const activeMovies = (state.movies || []).filter((m) => m.visible !== false);
     const palette = resolvePalette(state.design || {});
 
-    // Preload all needed images concurrently
     const [headerLogo, headerPng, footerPng, fullOverlayPng, bgImg, ...posterImgs] = await Promise.all([
       loadImage(state.header?.logoDataUrl),
       loadImage(state.header?.pngDataUrl),
@@ -870,11 +1121,9 @@ window.CineRenderer = (() => {
     ctx.save();
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
-    // 1. Solid background (important for JPG export!)
     ctx.fillStyle = palette.bg;
     ctx.fillRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
 
-    // 2. Ambient radial glow or custom background image
     if (bgImg) {
       ctx.save();
       ctx.globalAlpha = 0.35;
@@ -894,7 +1143,6 @@ window.CineRenderer = (() => {
       ctx.fillRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
     }
 
-    // 3. Header & Footer
     const images = { headerLogo, headerPng, footerPng };
     const headerBottom = drawHeader(ctx, state, palette, images);
     const footerTop = drawFooter(ctx, state, palette, images);
@@ -907,7 +1155,6 @@ window.CineRenderer = (() => {
       h: Math.max(200, footerTop - headerBottom - safePad * 2),
     };
 
-    // 4. Main Movies Area
     if (!activeMovies.length) {
       ctx.save();
       roundedRectPath(ctx, area.x, area.y + area.h * 0.2, area.w, area.h * 0.6, 20);
@@ -929,7 +1176,9 @@ window.CineRenderer = (() => {
       ctx.restore();
     } else {
       const layout = resolveLayout(state.design?.layoutMode, activeMovies.length);
-      if (layout === "rows") {
+      if (layout === "two_rows_below") {
+        renderTwoRowsBelowLayout(ctx, activeMovies, area, state, palette, posterImgs);
+      } else if (layout === "rows") {
         renderRowsLayout(ctx, activeMovies, area, state, palette, posterImgs);
       } else if (layout === "grid2") {
         renderGridLayout(ctx, activeMovies, area, 2, state, palette, posterImgs);
@@ -940,7 +1189,6 @@ window.CineRenderer = (() => {
       }
     }
 
-    // 5. Optional Full 4:5 Frame PNG Overlay on top of everything
     if (fullOverlayPng) {
       ctx.save();
       const op = Number(state.fullOverlay?.opacity ?? 100) / 100;
@@ -955,6 +1203,7 @@ window.CineRenderer = (() => {
   return {
     BASE_WIDTH,
     BASE_HEIGHT,
+    formatLanguageFull,
     renderScheduleCanvas,
   };
 })();

@@ -96,6 +96,9 @@ class MovieScheduleServerTests(unittest.TestCase):
             data = json.loads(body)
             self.assertEqual(len(data["results"]), 1)
             self.assertEqual(data["results"][0]["title"], "Dune: Part Two")
+            self.assertEqual(data["results"][0]["language"], "English")
+            self.assertEqual(app.resolve_language_name("ta"), "Tamil")
+            self.assertEqual(app.resolve_language_name("te"), "Telugu")
             self.assertIn("/api/tmdb/image?path=", data["results"][0]["posterUrl"])
 
     def test_tmdb_image_validation_and_cache(self) -> None:

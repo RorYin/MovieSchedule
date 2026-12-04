@@ -84,6 +84,36 @@
               <button id="btnTmdbSearch" class="btn btn-primary btn-sm" type="button">Search</button>
             </div>
 
+            <div class="add-defaults-bar">
+              <label class="mini-field">
+                <span>Dimension</span>
+                <select id="defaultFormat" class="select select-xs">
+                  <option value="2D">2D</option>
+                  <option value="3D">3D</option>
+                  <option value="IMAX 2D">IMAX 2D</option>
+                  <option value="IMAX 3D">IMAX 3D</option>
+                  <option value="4DX 2D">4DX 2D</option>
+                  <option value="4DX 3D">4DX 3D</option>
+                </select>
+              </label>
+              <label class="mini-field">
+                <span>Language</span>
+                <select id="defaultLanguage" class="select select-xs">
+                  <option value="auto">Auto (Full Name)</option>
+                  <option value="Tamil">Tamil</option>
+                  <option value="Telugu">Telugu</option>
+                  <option value="Hindi">Hindi</option>
+                  <option value="Malayalam">Malayalam</option>
+                  <option value="Kannada">Kannada</option>
+                  <option value="English">English</option>
+                </select>
+              </label>
+              <label class="checkbox-label small align-end">
+                <input id="defaultDciFlat" type="checkbox" />
+                <span>DCI-FLAT</span>
+              </label>
+            </div>
+
             <div id="tmdbNotice" class="notice hidden"></div>
             <div id="tmdbResults" class="tmdb-results hidden"></div>
           </div>
@@ -284,7 +314,8 @@
                   <span>Layout Mode</span>
                   <select id="layoutMode" class="select">
                     <option value="auto">Auto (Smart Fit)</option>
-                    <option value="rows">Editorial Rows</option>
+                    <option value="two_rows_below">2 Movies • 2 Rows (Poster + Timings Below)</option>
+                    <option value="rows">Editorial Rows (Poster Left)</option>
                     <option value="grid2">Poster Grid (2 Columns)</option>
                     <option value="grid3">Poster Grid (3 Columns)</option>
                     <option value="spotlight">Spotlight + Grid</option>
@@ -299,6 +330,23 @@
                     <option value="Playfair Display">Playfair Display (Editorial)</option>
                     <option value="Plus Jakarta Sans">Plus Jakarta (Modern Sans)</option>
                   </select>
+                </label>
+              </div>
+
+              <div class="field-row-2">
+                <label class="field">
+                  <span>Showtime Size</span>
+                  <select id="timingSizeMode" class="select">
+                    <option value="auto">Auto (Smart Fit)</option>
+                    <option value="medium">Medium</option>
+                    <option value="large">Large</option>
+                    <option value="xlarge">Extra Large</option>
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>Timing Scale (<span id="timingScaleVal">105</span>%)</span>
+                  <input id="timingScale" type="range" min="80" max="145" value="105" />
                 </label>
               </div>
 
@@ -319,6 +367,10 @@
               </div>
 
               <div class="checkbox-row">
+                <label class="checkbox-label">
+                  <input id="highlightPoster" type="checkbox" checked />
+                  <span>Highlight posters (glow frame &amp; drop shadow)</span>
+                </label>
                 <label class="checkbox-label">
                   <input id="showMetaBadges" type="checkbox" checked />
                   <span>Show format / rating / runtime tags</span>
@@ -477,6 +529,21 @@
         <button class="icon-btn" data-close-modal="presetsModal" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
+        <div class="json-preset-box">
+          <div>
+            <strong>Shareable JSON Preset</strong>
+            <p class="muted small">Export your entire setup (header, logos, overlays, theme &amp; movies) as a .json file or import one.</p>
+          </div>
+          <div class="inline-actions">
+            <input id="importPresetJsonInput" type="file" accept="application/json,.json" class="hidden-file" />
+            <button id="btnImportPresetJson" class="btn btn-secondary btn-xs" type="button">Import .json</button>
+            <button id="btnExportPresetJson" class="btn btn-primary btn-xs" type="button">Export .json</button>
+          </div>
+        </div>
+
+        <div class="panel-section-title mt-16">
+          <span>Saved Local Presets</span>
+        </div>
         <div class="search-row">
           <input id="presetNameInput" class="input" type="text" placeholder="Preset name (e.g., Grand Cinema Weekend)" />
           <button id="btnSavePreset" class="btn btn-primary btn-sm" type="button">Save Current</button>

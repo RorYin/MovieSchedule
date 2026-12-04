@@ -83,8 +83,11 @@
         },
         layoutMode: "auto",
         fontFamily: "Cinzel",
+        timingSizeMode: "auto",
+        timingScale: 105,
         pillStyle: "filled",
         posterRadius: 14,
+        highlightPoster: true,
         showMetaBadges: true,
         showCinemaGrain: true,
         bgImageDataUrl: "",
@@ -106,9 +109,10 @@
         uid: cryptoRandomId(),
         tmdbId: null,
         title: "Solaris Horizon",
-        format: "IMAX 2D",
+        format: "2D",
+        isDciFlat: true,
         certification: "PG-13",
-        language: "EN",
+        language: "English",
         runtime: "2h 28m",
         posterUrl: svgSamplePoster("SOLARIS", "BEYOND THE STARS", "#0c1428", "#1e2e52", "#f0b954"),
         customPosterDataUrl: "",
@@ -120,9 +124,10 @@
         uid: cryptoRandomId(),
         tmdbId: null,
         title: "Midnight in Kyoto",
-        format: "2D",
+        format: "3D",
+        isDciFlat: false,
         certification: "UA",
-        language: "JP / EN",
+        language: "Tamil",
         runtime: "1h 58m",
         posterUrl: svgSamplePoster("KYOTO", "MIDNIGHT CHRONICLES", "#1f0d1c", "#3b1730", "#ff5e7e"),
         customPosterDataUrl: "",
@@ -134,9 +139,10 @@
         uid: cryptoRandomId(),
         tmdbId: null,
         title: "The Velvet Alibi",
-        format: "DOLBY ATMOS",
+        format: "2D",
+        isDciFlat: false,
         certification: "PG-13",
-        language: "EN",
+        language: "Telugu",
         runtime: "2h 12m",
         posterUrl: svgSamplePoster("ALIBI", "A NOIR MYSTERY", "#101816", "#233630", "#6ee7b7"),
         customPosterDataUrl: "",
@@ -471,19 +477,36 @@
     }
   }
 
+  function getNewMovieDefaults() {
+    const formatEl = document.getElementById("defaultFormat");
+    const langEl = document.getElementById("defaultLanguage");
+    const flatEl = document.getElementById("defaultDciFlat");
+    return {
+      format: formatEl ? formatEl.value : "2D",
+      languageChoice: langEl ? langEl.value : "auto",
+      isDciFlat: flatEl ? flatEl.checked : false,
+    };
+  }
+
   async function addTmdbMovie(summary, triggerBtn) {
     if (triggerBtn) {
       triggerBtn.disabled = true;
       triggerBtn.textContent = "Adding...";
     }
+    const defaults = getNewMovieDefaults();
     const details = summary.id ? await fetchTmdbMovieDetails(summary.id) : null;
+    const rawLang = details?.language || summary.language || "";
+    const resolvedLang = window.CineRenderer.formatLanguageFull(rawLang);
+    const language = defaults.languageChoice === "auto" ? resolvedLang : defaults.languageChoice;
+
     const movie = {
       uid: cryptoRandomId(),
       tmdbId: summary.id || null,
       title: details?.title || summary.title,
-      format: "2D",
+      format: defaults.format || "2D",
+      isDciFlat: defaults.isDciFlat,
       certification: details?.certification || "",
-      language: details?.language || summary.language || "",
+      language,
       runtime: details?.runtime || "",
       posterUrl: summary.posterUrl || (details?.posters?.[0]?.url ?? ""),
       customPosterDataUrl: "",
@@ -524,13 +547,15 @@
 
   // --- Add Custom Movie ---
   document.getElementById("btnAddCustomMovie").addEventListener("click", () => {
+    const defaults = getNewMovieDefaults();
     const movie = {
       uid: cryptoRandomId(),
       tmdbId: null,
       title: "New Movie Title",
-      format: "2D",
+      format: defaults.format || "2D",
+      isDciFlat: defaults.isDciFlat,
       certification: "",
-      language: "EN",
+      language: defaults.languageChoice === "auto" ? "Tamil" : defaults.languageChoice,
       runtime: "",
       posterUrl: "",
       customPosterDataUrl: "",
@@ -702,16 +727,25 @@
       headerRow.appendChild(actions);
       fields.appendChild(headerRow);
 
-      // Meta inputs (Format, Cert, Language)
+      // Meta inputs (Format 2D/3D select, Cert, Full Language)
       const metaRow = document.createElement("div");
       metaRow.className = "movie-meta-inputs";
 
-      const formatInput = document.createElement("input");
-      formatInput.type = "text";
-      formatInput.className = "input input-sm";
-      formatInput.value = movie.format || "";
-      formatInput.placeholder = "2D / IMAX";
-      formatInput.addEventListener("input", (e) => {
+      const formatSelect = document.createElement("select");
+      formatSelect.className = "select select-xs";
+      const formatOptions = ["2D", "3D", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D", "DOLBY ATMOS"];
+      const currentFormat = movie.format || "2D";
+      if (!formatOptions.includes(currentFormat)) {
+        formatOptions.unshift(currentFormat);
+      }
+      for (const optVal of formatOptions) {
+        const opt = document.createElement("option");
+        opt.value = optVal;
+        opt.textContent = optVal;
+        formatSelect.appendChild(opt);
+      }
+      formatSelect.value = currentFormat;
+      formatSelect.addEventListener("change", (e) => {
         movie.format = e.target.value;
         scheduleRender();
       });
@@ -720,24 +754,51 @@
       certInput.type = "text";
       certInput.className = "input input-sm";
       certInput.value = movie.certification || "";
-      certInput.placeholder = "PG-13";
+      certInput.placeholder = "U/A";
       certInput.addEventListener("input", (e) => {
         movie.certification = e.target.value;
         scheduleRender();
       });
 
+      const langListId = `lang-list-${movie.uid}`;
       const langInput = document.createElement("input");
       langInput.type = "text";
       langInput.className = "input input-sm";
-      langInput.value = movie.language || "";
-      langInput.placeholder = "EN";
+      langInput.setAttribute("list", langListId);
+      langInput.value = window.CineRenderer.formatLanguageFull(movie.language || "");
+      langInput.placeholder = "Language (e.g. Tamil)";
       langInput.addEventListener("input", (e) => {
         movie.language = e.target.value;
         scheduleRender();
       });
+      const langDatalist = document.createElement("datalist");
+      langDatalist.id = langListId;
+      for (const langName of ["Tamil", "Telugu", "Hindi", "Malayalam", "Kannada", "English", "Japanese", "Korean"]) {
+        const opt = document.createElement("option");
+        opt.value = langName;
+        langDatalist.appendChild(opt);
+      }
 
-      metaRow.append(formatInput, certInput, langInput);
+      metaRow.append(formatSelect, certInput, langInput, langDatalist);
       fields.appendChild(metaRow);
+
+      // DCI-FLAT Ratio toggle row
+      const flagsRow = document.createElement("div");
+      flagsRow.className = "movie-flags-row";
+      const flatLabel = document.createElement("label");
+      flatLabel.className = "flat-toggle";
+      const flatCheckbox = document.createElement("input");
+      flatCheckbox.type = "checkbox";
+      flatCheckbox.checked = Boolean(movie.isDciFlat);
+      flatCheckbox.addEventListener("change", (e) => {
+        movie.isDciFlat = e.target.checked;
+        scheduleRender();
+      });
+      const flatText = document.createElement("span");
+      flatText.textContent = "DCI-FLAT Ratio (FLAT RATIO tag)";
+      flatLabel.append(flatCheckbox, flatText);
+      flagsRow.appendChild(flatLabel);
+      fields.appendChild(flagsRow);
 
       // Poster actions row
       const posterActions = document.createElement("div");
@@ -951,9 +1012,13 @@
     document.getElementById("colorText").value = state.design.customColors.text;
     document.getElementById("layoutMode").value = state.design.layoutMode;
     document.getElementById("fontFamily").value = state.design.fontFamily;
+    document.getElementById("timingSizeMode").value = state.design.timingSizeMode || "auto";
+    document.getElementById("timingScale").value = state.design.timingScale ?? 105;
+    document.getElementById("timingScaleVal").textContent = state.design.timingScale ?? 105;
     document.getElementById("pillStyle").value = state.design.pillStyle;
     document.getElementById("posterRadius").value = state.design.posterRadius;
     document.getElementById("posterRadiusVal").textContent = state.design.posterRadius;
+    document.getElementById("highlightPoster").checked = state.design.highlightPoster !== false;
     document.getElementById("showMetaBadges").checked = state.design.showMetaBadges;
     document.getElementById("showCinemaGrain").checked = state.design.showCinemaGrain;
 
@@ -1023,11 +1088,17 @@
   bindInput("colorText", "input", (el) => { state.design.customColors.text = el.value; });
   bindInput("layoutMode", "change", (el) => { state.design.layoutMode = el.value; });
   bindInput("fontFamily", "change", (el) => { state.design.fontFamily = el.value; });
+  bindInput("timingSizeMode", "change", (el) => { state.design.timingSizeMode = el.value; });
+  bindInput("timingScale", "input", (el) => {
+    state.design.timingScale = Number(el.value);
+    document.getElementById("timingScaleVal").textContent = el.value;
+  });
   bindInput("pillStyle", "change", (el) => { state.design.pillStyle = el.value; });
   bindInput("posterRadius", "input", (el) => {
     state.design.posterRadius = Number(el.value);
     document.getElementById("posterRadiusVal").textContent = el.value;
   });
+  bindInput("highlightPoster", "change", (el) => { state.design.highlightPoster = el.checked; });
   bindInput("showMetaBadges", "change", (el) => { state.design.showMetaBadges = el.checked; });
   bindInput("showCinemaGrain", "change", (el) => { state.design.showCinemaGrain = el.checked; });
 
@@ -1263,6 +1334,64 @@
       showToast(`Saved preset "${name}"`);
     } catch (err) {
       showToast(err.message);
+    }
+  });
+
+  // --- JSON Preset Export & Import ---
+  document.getElementById("btnExportPresetJson").addEventListener("click", () => {
+    const theaterSlug = (state.header?.theaterName || "theater-preset")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "theater-preset";
+    const payload = {
+      app: "CineScheduleStudio",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      preset: state,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${theaterSlug}-preset.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast(`Exported ${theaterSlug}-preset.json`);
+  });
+
+  document.getElementById("btnImportPresetJson").addEventListener("click", () => {
+    document.getElementById("importPresetJsonInput").click();
+  });
+
+  document.getElementById("importPresetJsonInput").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const rawPreset = parsed && typeof parsed === "object" && parsed.preset ? parsed.preset : parsed;
+      if (!rawPreset || typeof rawPreset !== "object" || (!rawPreset.header && !rawPreset.movies && !rawPreset.design)) {
+        throw new Error("Invalid CineSchedule preset JSON file.");
+      }
+      state = deepMerge(defaultState(), rawPreset);
+      if (Array.isArray(state.movies)) {
+        state.movies = state.movies.map((m) => ({
+          ...m,
+          uid: m.uid || cryptoRandomId(),
+          language: window.CineRenderer.formatLanguageFull(m.language || ""),
+          isDciFlat: Boolean(m.isDciFlat),
+        }));
+      }
+      populateFormFromState();
+      renderMoviesList();
+      scheduleRender();
+      closeModal("presetsModal");
+      showToast(`Imported preset from "${file.name}"`);
+    } catch (err) {
+      showToast(err.message || "Could not import JSON preset");
     }
   });
 

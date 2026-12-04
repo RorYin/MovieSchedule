@@ -33,6 +33,45 @@ ALLOWED_IMAGE_SIZES = {"w185", "w342", "w500", "w780", "original"}
 POSTER_PATH_RE = re.compile(r"^/[a-zA-Z0-9._-]+$")
 MAX_IMAGE_CACHE_ITEMS = 120
 
+LANGUAGE_NAMES = {
+    "en": "English",
+    "ta": "Tamil",
+    "te": "Telugu",
+    "hi": "Hindi",
+    "ml": "Malayalam",
+    "kn": "Kannada",
+    "mr": "Marathi",
+    "bn": "Bengali",
+    "pa": "Punjabi",
+    "gu": "Gujarati",
+    "or": "Odia",
+    "ur": "Urdu",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "zh": "Chinese",
+    "cn": "Cantonese",
+    "es": "Spanish",
+    "fr": "French",
+    "de": "German",
+    "it": "Italian",
+    "pt": "Portuguese",
+    "ru": "Russian",
+    "ar": "Arabic",
+    "th": "Thai",
+    "id": "Indonesian",
+}
+
+
+def resolve_language_name(code: str | None) -> str:
+    """Convert an ISO 639-1 language code (e.g., 'ta') into a full language name ('Tamil')."""
+    cleaned = (code or "").strip()
+    if not cleaned:
+        return ""
+    lower = cleaned.lower()
+    if lower in LANGUAGE_NAMES:
+        return LANGUAGE_NAMES[lower]
+    return cleaned.upper() if len(cleaned) <= 3 else cleaned.title()
+
 
 def load_dotenv(env_path: Path = ENV_PATH) -> dict[str, str]:
     """Load simple KEY=VALUE pairs from a .env file into os.environ (non-overwriting)."""
@@ -203,7 +242,7 @@ def normalize_movie_summary(item: dict[str, Any]) -> dict[str, Any]:
         "originalTitle": item.get("original_title") or "",
         "releaseDate": release_date,
         "year": year,
-        "language": (item.get("original_language") or "").upper(),
+        "language": resolve_language_name(item.get("original_language")),
         "overview": item.get("overview") or "",
         "voteAverage": round(float(item.get("vote_average") or 0), 1),
         "posterPath": poster_path,
@@ -428,7 +467,7 @@ class MovieScheduleHandler(BaseHTTPRequestHandler):
                         "id": details.get("id"),
                         "title": details.get("title") or "Untitled",
                         "year": (details.get("release_date") or "")[:4],
-                        "language": (details.get("original_language") or "").upper(),
+                        "language": resolve_language_name(details.get("original_language")),
                         "runtime": runtime_str,
                         "certification": extract_certification(details),
                         "genres": genres,
