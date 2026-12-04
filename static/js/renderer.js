@@ -1953,7 +1953,7 @@ window.CineRenderer = (() => {
       if (movie.isPremiereShow) {
         drawPremiereShowBadge(ctx, cardX + 4, curY + 4, Math.min(250, posterZoneW * 0.65), cardH);
       }
-      if (movie.isFlatRatio) {
+      if (movie.isDciFlat || movie.isFlatRatio) {
         drawFlatRatioBadge(ctx, cardX + cardW - 224, curY + 4, 220, cardH, fadePalette);
       }
       ctx.restore();
@@ -2091,7 +2091,7 @@ window.CineRenderer = (() => {
       if (movie.isPremiereShow) {
         drawPremiereShowBadge(ctx, cardX + 4, cardY + 4, cardW - 8, posterZoneH);
       }
-      if (movie.isFlatRatio) {
+      if (movie.isDciFlat || movie.isFlatRatio) {
         drawFlatRatioBadge(ctx, cardX + 4, cardY + 4, cardW - 8, posterZoneH, fadePalette);
       }
       ctx.restore();

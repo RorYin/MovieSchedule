@@ -31,7 +31,7 @@ TEMPLATE_FILENAME_RE = re.compile(r"^[a-zA-Z0-9._-]+\.json$")
 
 TMDB_API_BASE = "https://api.themoviedb.org/3"
 TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p"
-ALLOWED_IMAGE_SIZES = {"w185", "w342", "w500", "w780", "original"}
+ALLOWED_IMAGE_SIZES = {"w185", "w342", "w500", "w780", "w1280", "original"}
 POSTER_PATH_RE = re.compile(r"^/[a-zA-Z0-9._-]+$")
 MAX_IMAGE_CACHE_ITEMS = 120
 
@@ -542,6 +542,7 @@ def dispatch_request(
                             "thumbUrl": f"/api/tmdb/image?path={urllib.parse.quote(primary_path)}&size=w342",
                             "url": f"/api/tmdb/image?path={urllib.parse.quote(primary_path)}&size=w780",
                             "lang": "primary",
+                            "aspectRatio": 0.67,
                         }
                     )
                 for p in posters_raw:
@@ -554,9 +555,41 @@ def dispatch_request(
                                 "thumbUrl": f"/api/tmdb/image?path={urllib.parse.quote(p_path)}&size=w342",
                                 "url": f"/api/tmdb/image?path={urllib.parse.quote(p_path)}&size=w780",
                                 "lang": p.get("iso_639_1") or "none",
+                                "aspectRatio": round(float(p.get("aspect_ratio") or 0.67), 2),
                             }
                         )
                     if len(posters) >= 18:
+                        break
+
+                backdrops_raw = details.get("images", {}).get("backdrops", [])
+                seen_backdrop_paths: set[str] = set()
+                backdrops: list[dict[str, Any]] = []
+                primary_backdrop = details.get("backdrop_path")
+                if primary_backdrop:
+                    seen_backdrop_paths.add(primary_backdrop)
+                    backdrops.append(
+                        {
+                            "path": primary_backdrop,
+                            "thumbUrl": f"/api/tmdb/image?path={urllib.parse.quote(primary_backdrop)}&size=w500",
+                            "url": f"/api/tmdb/image?path={urllib.parse.quote(primary_backdrop)}&size=w1280",
+                            "lang": "primary",
+                            "aspectRatio": 1.78,
+                        }
+                    )
+                for b in backdrops_raw:
+                    b_path = b.get("file_path")
+                    if b_path and b_path not in seen_backdrop_paths:
+                        seen_backdrop_paths.add(b_path)
+                        backdrops.append(
+                            {
+                                "path": b_path,
+                                "thumbUrl": f"/api/tmdb/image?path={urllib.parse.quote(b_path)}&size=w500",
+                                "url": f"/api/tmdb/image?path={urllib.parse.quote(b_path)}&size=w1280",
+                                "lang": b.get("iso_639_1") or "none",
+                                "aspectRatio": round(float(b.get("aspect_ratio") or 1.78), 2),
+                            }
+                        )
+                    if len(backdrops) >= 18:
                         break
 
                 runtime = details.get("runtime") or 0
@@ -572,6 +605,7 @@ def dispatch_request(
                         "certification": extract_certification(details),
                         "genres": genres,
                         "posters": posters,
+                        "backdrops": backdrops,
                     }
                 )
             except PermissionError as exc:

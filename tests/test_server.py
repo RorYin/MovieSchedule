@@ -104,6 +104,31 @@ class MovieScheduleServerTests(unittest.TestCase):
             self.assertEqual(app.resolve_language_name("te"), "Telugu")
             self.assertIn("/api/tmdb/image?path=", data["results"][0]["posterUrl"])
 
+    def test_tmdb_movie_details_includes_backdrops(self) -> None:
+        sample_details = {
+            "id": 693134,
+            "title": "Dune: Part Two",
+            "release_date": "2024-02-27",
+            "original_language": "en",
+            "runtime": 166,
+            "genres": [{"name": "Sci-Fi"}],
+            "poster_path": "/poster_main.jpg",
+            "backdrop_path": "/backdrop_main.jpg",
+            "images": {
+                "posters": [{"file_path": "/poster_alt.jpg", "iso_639_1": "en", "aspect_ratio": 0.667}],
+                "backdrops": [{"file_path": "/backdrop_alt.jpg", "iso_639_1": None, "aspect_ratio": 1.778}],
+            },
+            "release_dates": {"results": []},
+        }
+        with patch("app.tmdb_request", return_value=sample_details):
+            status, _, body = self._request("/api/tmdb/movie/693134", headers={"X-TMDB-Key": "dummy_v3_key"})
+            self.assertEqual(status, 200)
+            data = json.loads(body)
+            self.assertEqual(len(data["posters"]), 2)
+            self.assertEqual(len(data["backdrops"]), 2)
+            self.assertIn("size=w1280", data["backdrops"][0]["url"])
+            self.assertEqual(data["backdrops"][0]["aspectRatio"], 1.78)
+
     def test_tmdb_image_validation_and_cache(self) -> None:
         status, _, _ = self._request("/api/tmdb/image?path=/../../etc/passwd&size=w500")
         self.assertEqual(status, 400)

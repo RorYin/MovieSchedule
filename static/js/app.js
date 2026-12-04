@@ -532,6 +532,8 @@
       posterUrl: summary.posterUrl || (details?.posters?.[0]?.url ?? ""),
       customPosterDataUrl: "",
       posters: details?.posters || [],
+      backdrops: details?.backdrops || [],
+      posterRatioMode: "poster",
       timings: ["11:00 AM", "2:30 PM", "6:00 PM", "9:30 PM"],
       visible: true,
     };
@@ -582,6 +584,8 @@
       posterUrl: "",
       customPosterDataUrl: "",
       posters: [],
+      backdrops: [],
+      posterRatioMode: "poster",
       timings: ["10:30 AM", "2:00 PM", "5:30 PM", "9:00 PM"],
       visible: true,
     };
@@ -599,6 +603,76 @@
     showToast("Cleared all movies");
   });
 
+  async function ensureMovieTmdbArtwork(movie) {
+    if (!movie?.tmdbId) return { posters: movie?.posters || [], backdrops: movie?.backdrops || [] };
+    const missingPosters = !Array.isArray(movie.posters) || !movie.posters.length;
+    const missingBackdrops = !Array.isArray(movie.backdrops);
+    if (missingPosters || missingBackdrops) {
+      const details = await fetchTmdbMovieDetails(movie.tmdbId);
+      if (details) {
+        if (Array.isArray(details.posters)) movie.posters = details.posters;
+        movie.backdrops = Array.isArray(details.backdrops) ? details.backdrops : [];
+      } else if (missingBackdrops) {
+        movie.backdrops = [];
+      }
+    }
+    return { posters: movie.posters || [], backdrops: movie.backdrops || [] };
+  }
+
+  function isMovieUsingWideRatio(movie) {
+    if (!movie) return false;
+    if (movie.posterRatioMode === "wide") return true;
+    if (Array.isArray(movie.backdrops) && movie.backdrops.some((b) => b.url === movie.posterUrl) && !movie.customPosterDataUrl) {
+      return true;
+    }
+    return false;
+  }
+
+  async function switchMovieTmdbRatio(movie, options = {}) {
+    if (!movie?.tmdbId) return;
+    const { toggleRatio = false, step = 0 } = options;
+    const { posters, backdrops } = await ensureMovieTmdbArtwork(movie);
+    let useWide = isMovieUsingWideRatio(movie);
+
+    if (toggleRatio) {
+      if (!useWide && !backdrops.length) {
+        showToast("No 16:9 wide TMDB images found for this movie");
+        return;
+      }
+      useWide = !useWide;
+    } else if (step !== 0 && !useWide && posters.length <= 1 && backdrops.length > 0) {
+      useWide = true;
+    }
+
+    const activeList = useWide && backdrops.length ? backdrops : posters;
+    if (!activeList.length) {
+      showToast("No TMDB images found for this movie");
+      return;
+    }
+
+    let curIdx = activeList.findIndex((item) => item.url === movie.posterUrl);
+    if (curIdx < 0) curIdx = 0;
+
+    const nextIdx =
+      step !== 0
+        ? (curIdx + step + activeList.length) % activeList.length
+        : curIdx;
+
+    movie.posterRatioMode = useWide && backdrops.length ? "wide" : "poster";
+    movie.posterUrl = activeList[nextIdx].url;
+    movie.customPosterDataUrl = "";
+    renderMoviesList();
+    scheduleRender();
+
+    if (toggleRatio) {
+      showToast(
+        movie.posterRatioMode === "wide"
+          ? `Wide 16:9 ratio (${nextIdx + 1}/${activeList.length})`
+          : `Portrait poster ratio (${nextIdx + 1}/${activeList.length})`
+      );
+    }
+  }
+
   // --- Poster Picker Modal ---
   async function openPosterModal(movieUid) {
     const movie = state.movies.find((m) => m.uid === movieUid);
@@ -611,37 +685,48 @@
     countLabel.textContent = "";
     openModal("posterModal");
 
-    if (movie.tmdbId && (!movie.posters || !movie.posters.length)) {
-      countLabel.textContent = "Fetching TMDB posters...";
-      const details = await fetchTmdbMovieDetails(movie.tmdbId);
-      if (details?.posters) {
-        movie.posters = details.posters;
-      }
+    if (movie.tmdbId) {
+      countLabel.textContent = "Fetching TMDB artwork...";
+      await ensureMovieTmdbArtwork(movie);
     }
 
     const posters = movie.posters || [];
-    if (!posters.length) {
-      countLabel.textContent = movie.tmdbId ? "No TMDB posters found" : "Custom movie";
-      grid.innerHTML = `<p class="muted small">No alternate TMDB posters available. Use "Choose Image File" above to upload your own poster.</p>`;
+    const backdrops = movie.backdrops || [];
+    const combined = [
+      ...posters.map((p) => ({ ...p, ratioKind: "poster" })),
+      ...backdrops.map((b) => ({ ...b, ratioKind: "wide" })),
+    ];
+
+    if (!combined.length) {
+      countLabel.textContent = movie.tmdbId ? "No TMDB images found" : "Custom movie";
+      grid.innerHTML = `<p class="muted small">No alternate TMDB images available. Use "Choose Image File" above to upload your own poster.</p>`;
       return;
     }
 
-    countLabel.textContent = `${posters.length} available`;
-    for (const p of posters) {
+    countLabel.textContent = `${posters.length} posters • ${backdrops.length} wide 16:9`;
+    for (const item of combined) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `poster-choice ${!movie.customPosterDataUrl && movie.posterUrl === p.url ? "selected" : ""}`;
+      const isSelected = !movie.customPosterDataUrl && movie.posterUrl === item.url;
+      btn.className = `poster-choice ${item.ratioKind === "wide" ? "is-wide" : ""} ${isSelected ? "selected" : ""}`;
       const img = document.createElement("img");
-      img.src = p.thumbUrl;
-      img.alt = "TMDB Poster option";
+      img.src = item.thumbUrl;
+      img.alt = item.ratioKind === "wide" ? "TMDB Wide 16:9 option" : "TMDB Poster option";
       btn.appendChild(img);
+      if (item.ratioKind === "wide") {
+        const tag = document.createElement("span");
+        tag.className = "poster-choice-badge";
+        tag.textContent = "16:9";
+        btn.appendChild(tag);
+      }
       btn.addEventListener("click", () => {
-        movie.posterUrl = p.url;
+        movie.posterUrl = item.url;
+        movie.posterRatioMode = item.ratioKind === "wide" ? "wide" : "poster";
         movie.customPosterDataUrl = "";
         renderMoviesList();
         scheduleRender();
         closeModal("posterModal");
-        showToast("Updated TMDB poster");
+        showToast(item.ratioKind === "wide" ? "Updated to TMDB 16:9 image" : "Updated TMDB poster");
       });
       grid.appendChild(btn);
     }
@@ -864,12 +949,58 @@
       posterActions.append(fileInput, uploadBtn);
 
       if (movie.tmdbId) {
+        const isWide = isMovieUsingWideRatio(movie);
+        const activeList = isWide && Array.isArray(movie.backdrops) && movie.backdrops.length
+          ? movie.backdrops
+          : movie.posters || [];
+        const activeIdx = activeList.findIndex((item) => item.url === movie.posterUrl);
+        const countBadge = activeList.length > 0 ? `${Math.max(0, activeIdx) + 1}/${activeList.length}` : "";
+
         const tmdbBtn = document.createElement("button");
         tmdbBtn.type = "button";
         tmdbBtn.className = "btn btn-ghost btn-xs";
         tmdbBtn.textContent = "TMDB Posters";
         tmdbBtn.addEventListener("click", () => openPosterModal(movie.uid));
         posterActions.appendChild(tmdbBtn);
+
+        const ratioGroup = document.createElement("div");
+        ratioGroup.className = "tmdb-ratio-group";
+
+        const ratioToggleBtn = document.createElement("button");
+        ratioToggleBtn.type = "button";
+        ratioToggleBtn.className = `btn btn-ghost btn-xs tmdb-ratio-toggle ${isWide ? "is-active" : ""}`;
+        ratioToggleBtn.title = "Switch between Portrait Poster (2:3) and Wide Backdrop (16:9) from TMDB";
+        ratioToggleBtn.textContent = isWide ? "16:9 Wide ✓" : "Alt Ratio (16:9)";
+        ratioToggleBtn.addEventListener("click", async () => {
+          ratioToggleBtn.disabled = true;
+          await switchMovieTmdbRatio(movie, { toggleRatio: true });
+          ratioToggleBtn.disabled = false;
+        });
+
+        const prevBtn = document.createElement("button");
+        prevBtn.type = "button";
+        prevBtn.className = "btn btn-ghost btn-xs tmdb-cycle-btn";
+        prevBtn.title = "Previous TMDB image";
+        prevBtn.textContent = "‹";
+        prevBtn.addEventListener("click", async () => {
+          prevBtn.disabled = true;
+          await switchMovieTmdbRatio(movie, { step: -1 });
+          prevBtn.disabled = false;
+        });
+
+        const nextBtn = document.createElement("button");
+        nextBtn.type = "button";
+        nextBtn.className = "btn btn-ghost btn-xs tmdb-cycle-btn";
+        nextBtn.title = "Next TMDB image";
+        nextBtn.textContent = countBadge ? `Next (${countBadge}) ›` : "Next ›";
+        nextBtn.addEventListener("click", async () => {
+          nextBtn.disabled = true;
+          await switchMovieTmdbRatio(movie, { step: 1 });
+          nextBtn.disabled = false;
+        });
+
+        ratioGroup.append(ratioToggleBtn, prevBtn, nextBtn);
+        posterActions.appendChild(ratioGroup);
       }
 
       if (movie.customPosterDataUrl && movie.posterUrl) {
@@ -1466,6 +1597,7 @@
         language: window.CineRenderer.formatLanguageFull(m.language || ""),
         isDciFlat: Boolean(m.isDciFlat),
         isPremiereShow: Boolean(m.isPremiereShow),
+        posterRatioMode: m.posterRatioMode || "poster",
       }));
     }
     populateFormFromState();
