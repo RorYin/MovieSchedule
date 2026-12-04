@@ -51,6 +51,9 @@
         fromDate: getTodayIso(),
         toDate: "",
         dateText: "",
+        letterSpacing: 1,
+        gapX: 16,
+        gapY: 6,
         logoDataUrl: "",
         logoName: "",
         pngDataUrl: "",
@@ -997,6 +1000,12 @@
     document.getElementById("scheduleFromDate").value = state.header.fromDate || "";
     document.getElementById("scheduleToDate").value = state.header.toDate || "";
     document.getElementById("scheduleDateText").value = state.header.dateText || "";
+    document.getElementById("headerLetterSpacing").value = state.header.letterSpacing ?? 1;
+    document.getElementById("headerLetterSpacingVal").textContent = state.header.letterSpacing ?? 1;
+    document.getElementById("headerGapX").value = state.header.gapX ?? 16;
+    document.getElementById("headerGapXVal").textContent = state.header.gapX ?? 16;
+    document.getElementById("headerGapY").value = state.header.gapY ?? 6;
+    document.getElementById("headerGapYVal").textContent = state.header.gapY ?? 6;
     document.getElementById("headerPngHeight").value = state.header.pngHeight;
     document.getElementById("headerPngHeightVal").textContent = state.header.pngHeight;
     document.getElementById("headerPngOpacity").value = state.header.pngOpacity;
@@ -1071,6 +1080,18 @@
     document.getElementById("scheduleDateText").value = "";
   });
   bindInput("scheduleDateText", "input", (el) => { state.header.dateText = el.value; });
+  bindInput("headerLetterSpacing", "input", (el) => {
+    state.header.letterSpacing = Number(el.value);
+    document.getElementById("headerLetterSpacingVal").textContent = el.value;
+  });
+  bindInput("headerGapX", "input", (el) => {
+    state.header.gapX = Number(el.value);
+    document.getElementById("headerGapXVal").textContent = el.value;
+  });
+  bindInput("headerGapY", "input", (el) => {
+    state.header.gapY = Number(el.value);
+    document.getElementById("headerGapYVal").textContent = el.value;
+  });
   bindInput("headerPngHeight", "input", (el) => {
     state.header.pngHeight = Number(el.value);
     document.getElementById("headerPngHeightVal").textContent = el.value;

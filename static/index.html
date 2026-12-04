@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Cinzel:wght@600;700;800&family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700&family=Montserrat:wght@600;700;800&family=Oswald:wght@500;600;700&family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Poppins:wght@600;700;800&family=Syne:wght@700;800&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="/static/css/styles.css" />
@@ -190,6 +190,20 @@
                   <span id="headerLogoName" class="file-label muted">No logo</span>
                 </div>
               </div>
+              <div class="slider-grid">
+                <label class="field">
+                  <span>Letter Spacing (<span id="headerLetterSpacingVal">1</span>px)</span>
+                  <input id="headerLetterSpacing" type="range" min="-2" max="16" step="0.5" value="1" />
+                </label>
+                <label class="field">
+                  <span>Horizontal Gap (<span id="headerGapXVal">16</span>px)</span>
+                  <input id="headerGapX" type="range" min="0" max="48" value="16" />
+                </label>
+              </div>
+              <label class="field">
+                <span>Vertical Gap (<span id="headerGapYVal">6</span>px)</span>
+                <input id="headerGapY" type="range" min="0" max="36" value="6" />
+              </label>
             </div>
 
             <div id="headerPngControls" class="form-grid hidden">
@@ -390,8 +404,14 @@
                   <select id="fontFamily" class="select">
                     <option value="Cinzel">Cinzel (Classic Cinema)</option>
                     <option value="Bebas Neue">Bebas Neue (Bold Marquee)</option>
-                    <option value="Playfair Display">Playfair Display (Editorial)</option>
+                    <option value="Oswald">Oswald (Condensed Poster)</option>
+                    <option value="Anton">Anton (Heavy Impact)</option>
+                    <option value="Montserrat">Montserrat (Clean Geometric)</option>
+                    <option value="Playfair Display">Playfair Display (Editorial Serif)</option>
+                    <option value="Cormorant Garamond">Cormorant Garamond (Luxury Serif)</option>
+                    <option value="Poppins">Poppins (Modern Rounded)</option>
                     <option value="Plus Jakarta Sans">Plus Jakarta (Modern Sans)</option>
+                    <option value="Syne">Syne (Avant-Garde Display)</option>
                   </select>
                 </label>
               </div>

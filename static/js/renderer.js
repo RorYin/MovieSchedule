@@ -376,8 +376,51 @@ window.CineRenderer = (() => {
   }
 
   function getDisplayFont(fontName, size, weight = 700) {
-    const fallback = fontName === "Bebas Neue" ? "Impact, sans-serif" : '"Plus Jakarta Sans", Georgia, serif';
+    const condensed = fontName === "Bebas Neue" || fontName === "Oswald" || fontName === "Anton";
+    const serif = fontName === "Cinzel" || fontName === "Playfair Display" || fontName === "Cormorant Garamond";
+    const fallback = condensed
+      ? "Impact, sans-serif"
+      : serif
+        ? 'Georgia, "Times New Roman", serif'
+        : '"Plus Jakarta Sans", "Inter", sans-serif';
     return `${weight} ${size}px "${fontName}", ${fallback}`;
+  }
+
+  function measureSpacedTextWidth(ctx, text, letterSpacing = 0) {
+    const str = String(text || "");
+    if (!str) return 0;
+    const base = ctx.measureText(str).width;
+    if (!letterSpacing || str.length <= 1) return base;
+    return Math.max(0, base + letterSpacing * (str.length - 1));
+  }
+
+  function drawSpacedText(ctx, text, x, y, letterSpacing = 0, maxWidth = Infinity, align = "left") {
+    const str = String(text || "");
+    if (!str) return;
+    if (!letterSpacing) {
+      ctx.textAlign = align;
+      ctx.fillText(str, x, y, maxWidth);
+      return;
+    }
+
+    const totalW = measureSpacedTextWidth(ctx, str, letterSpacing);
+    const scaleX = totalW > maxWidth && maxWidth > 0 ? maxWidth / totalW : 1;
+
+    ctx.save();
+    ctx.translate(x, y);
+    if (scaleX < 1) ctx.scale(scaleX, 1);
+
+    let cursorX = 0;
+    if (align === "center") cursorX = -totalW / 2;
+    else if (align === "right") cursorX = -totalW;
+
+    ctx.textAlign = "left";
+    for (let i = 0; i < str.length; i += 1) {
+      const ch = str[i];
+      ctx.fillText(ch, cursorX, 0);
+      cursorX += ctx.measureText(ch).width + letterSpacing;
+    }
+    ctx.restore();
   }
 
   function measurePillRows(ctx, timings, maxWidth, fontSize, pillHeight, gapX, gapY) {
@@ -608,45 +651,47 @@ window.CineRenderer = (() => {
       const theaterName = (header.theaterName || "THEATER SHOWTIMES").trim();
       const subtitle = (header.subtitle || "").trim();
       const dateText = formatScheduleDateRange(header);
+      const letterSpacing = Number(header.letterSpacing ?? 1);
+      const gapX = Math.max(0, Number(header.gapX ?? 16));
+      const gapY = Math.max(0, Number(header.gapY ?? 6));
+      const isCondensed = design.fontFamily === "Bebas Neue" || design.fontFamily === "Oswald" || design.fontFamily === "Anton";
 
       if (align === "center") {
-        let curY = 34;
-        const fontSize = design.fontFamily === "Bebas Neue" ? 50 : 39;
+        let curY = 32;
+        const fontSize = isCondensed ? 50 : 39;
 
         ctx.save();
         ctx.font = getDisplayFont(design.fontFamily, fontSize, 700);
-        const titleW = Math.min(780, ctx.measureText(theaterName).width);
+        const rawTitleW = measureSpacedTextWidth(ctx, theaterName, letterSpacing);
+        const titleMaxW = 780;
+        const titleW = Math.min(titleMaxW, rawTitleW);
         const logoH = logoImg ? 58 : 0;
         const logoW = logoImg ? Math.min(96, Math.round(logoH * (logoImg.width / Math.max(1, logoImg.height)))) : 0;
-        const logoGap = logoImg && theaterName ? 16 : 0;
+        const logoGap = logoImg && theaterName ? gapX : 0;
         const groupW = logoW + logoGap + titleW;
         const groupStartX = (BASE_WIDTH - groupW) / 2;
 
         if (logoImg) {
-          drawImageContain(ctx, logoImg, groupStartX, curY - 4, logoW, logoH);
+          drawImageContain(ctx, logoImg, groupStartX, curY - 2, logoW, logoH);
         }
         if (theaterName) {
           ctx.fillStyle = palette.text;
-          ctx.textAlign = "left";
           ctx.textBaseline = "middle";
-          const titleMidY = curY + (logoImg ? logoH / 2 - 4 : fontSize * 0.52);
-          ctx.fillText(theaterName, groupStartX + logoW + logoGap, titleMidY, 780);
+          const titleMidY = curY + (logoImg ? logoH / 2 - 2 : fontSize * 0.52);
+          drawSpacedText(ctx, theaterName, groupStartX + logoW + logoGap, titleMidY, letterSpacing, titleMaxW, "left");
         }
         ctx.restore();
 
-        curY += Math.max(logoH ? logoH - 2 : 0, fontSize + 6);
+        curY += Math.max(logoH ? logoH : 0, fontSize + 4) + gapY;
 
         if (subtitle) {
           ctx.save();
           ctx.fillStyle = palette.muted;
           ctx.font = '600 15.5px "Plus Jakarta Sans", "Inter", sans-serif';
-          ctx.textAlign = "center";
           ctx.textBaseline = "top";
-          ctx.fillText(subtitle, BASE_WIDTH / 2, curY, BASE_WIDTH - padX * 2);
+          drawSpacedText(ctx, subtitle, BASE_WIDTH / 2, curY, Math.max(0, letterSpacing * 0.35), BASE_WIDTH - padX * 2, "center");
           ctx.restore();
-          curY += 26;
-        } else {
-          curY += 4;
+          curY += 20 + gapY;
         }
 
         if (dateText) {
@@ -655,7 +700,7 @@ window.CineRenderer = (() => {
           const tw = ctx.measureText(dateText).width;
           const badgeW = Math.min(BASE_WIDTH - padX * 2, tw + 34);
           const bx = (BASE_WIDTH - badgeW) / 2;
-          const by = curY + 2;
+          const by = curY;
           roundedRectPath(ctx, bx, by, badgeW, 32, 8);
           ctx.fillStyle = palette.pillSoftBg;
           ctx.fill();
@@ -668,9 +713,7 @@ window.CineRenderer = (() => {
           ctx.textBaseline = "middle";
           ctx.fillText(dateText, BASE_WIDTH / 2, by + 16.5, badgeW - 20);
           ctx.restore();
-          curY += 42;
-        } else {
-          curY += 6;
+          curY += 34 + gapY;
         }
 
         const lineY = curY + 4;
@@ -690,14 +733,14 @@ window.CineRenderer = (() => {
         ctx.stroke();
         ctx.restore();
 
-        headerBottom = lineY + 16;
+        headerBottom = lineY + 14 + Math.round(gapY * 0.4);
       } else {
-        const topY = 40;
+        const topY = 38;
         let textX = padX;
         if (logoImg) {
           const logoSize = 70;
           drawImageContain(ctx, logoImg, padX, topY, logoSize, logoSize);
-          textX += logoSize + 18;
+          textX += logoSize + gapX;
         }
 
         let dateBadgeW = 0;
@@ -722,23 +765,30 @@ window.CineRenderer = (() => {
           ctx.restore();
         }
 
-        const titleMaxW = BASE_WIDTH - padX - textX - (dateBadgeW ? dateBadgeW + 20 : 0);
+        const titleMaxW = BASE_WIDTH - padX - textX - (dateBadgeW ? dateBadgeW + Math.max(16, gapX) : 0);
         ctx.save();
         ctx.fillStyle = palette.text;
-        const fontSize = design.fontFamily === "Bebas Neue" ? 50 : 38;
+        const fontSize = isCondensed ? 50 : 38;
         ctx.font = getDisplayFont(design.fontFamily, fontSize, 700);
-        ctx.textAlign = "left";
         ctx.textBaseline = "top";
-        ctx.fillText(theaterName, textX, topY, Math.max(200, titleMaxW));
+        drawSpacedText(ctx, theaterName, textX, topY, letterSpacing, Math.max(200, titleMaxW), "left");
 
         if (subtitle) {
           ctx.fillStyle = palette.muted;
           ctx.font = '600 16px "Plus Jakarta Sans", "Inter", sans-serif';
-          ctx.fillText(subtitle, textX, topY + (design.fontFamily === "Bebas Neue" ? 54 : 46), BASE_WIDTH - padX - textX);
+          drawSpacedText(
+            ctx,
+            subtitle,
+            textX,
+            topY + (isCondensed ? 48 : 40) + gapY,
+            Math.max(0, letterSpacing * 0.35),
+            BASE_WIDTH - padX - textX,
+            "left"
+          );
         }
         ctx.restore();
 
-        const lineY = topY + 84;
+        const lineY = topY + 76 + gapY;
         ctx.save();
         ctx.strokeStyle = palette.divider;
         ctx.lineWidth = 1.5;
@@ -755,7 +805,7 @@ window.CineRenderer = (() => {
         ctx.stroke();
         ctx.restore();
 
-        headerBottom = lineY + 18;
+        headerBottom = lineY + 14 + Math.round(gapY * 0.4);
       }
     }
 
