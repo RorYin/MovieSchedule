@@ -1,0 +1,1274 @@
+/**
+ * CineSchedule Studio — Application Controller
+ */
+
+(() => {
+  const STORAGE_KEY = "cineschedule_state_v1";
+  const TMDB_LOCAL_KEY = "cineschedule_tmdb_key";
+
+  const QUICK_TIMES = ["10:00 AM", "1:15 PM", "4:30 PM", "7:30 PM", "10:15 PM"];
+
+  function svgSamplePoster(title, subtitle, c1, c2, accent) {
+    const svg = `
+      <svg xmlns="http://www.w3.org/2000/svg" width="500" height="750" viewBox="0 0 500 750">
+        <defs>
+          <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="${c1}"/>
+            <stop offset="100%" stop-color="${c2}"/>
+          </linearGradient>
+          <radialGradient id="glow" cx="50%" cy="35%" r="55%">
+            <stop offset="0%" stop-color="${accent}" stop-opacity="0.45"/>
+            <stop offset="100%" stop-color="${accent}" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <rect width="500" height="750" fill="url(#g)"/>
+        <rect width="500" height="750" fill="url(#glow)"/>
+        <circle cx="250" cy="270" r="130" fill="none" stroke="${accent}" stroke-width="3" opacity="0.7"/>
+        <circle cx="250" cy="270" r="88" fill="${accent}" opacity="0.18"/>
+        <rect x="44" y="44" width="412" height="662" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>
+        <text x="250" y="540" text-anchor="middle" fill="#ffffff" font-family="Georgia, serif" font-size="38" font-weight="bold">${title}</text>
+        <text x="250" y="588" text-anchor="middle" fill="${accent}" font-family="Arial, sans-serif" font-size="18" letter-spacing="4">${subtitle}</text>
+      </svg>
+    `.trim();
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+
+  function formatTodayLabel() {
+    const now = new Date();
+    const formatted = now.toLocaleDateString("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "2-digit",
+    });
+    return `${formatted.toUpperCase()} • NOW SHOWING`;
+  }
+
+  function defaultState() {
+    return {
+      header: {
+        mode: "text",
+        theaterName: "GRAND CINEMA",
+        subtitle: "DOWNTOWN • SCREEN 1, 2 & IMAX",
+        dateText: formatTodayLabel(),
+        logoDataUrl: "",
+        logoName: "",
+        pngDataUrl: "",
+        pngName: "",
+        pngHeight: 160,
+        pngOpacity: 100,
+      },
+      footer: {
+        mode: "text",
+        left: "124 Cinema Ave • Dolby Atmos & Laser",
+        right: "Book at grandcinema.com",
+        note: "Doors open 15 minutes prior to showtime",
+        pngDataUrl: "",
+        pngName: "",
+        pngHeight: 110,
+        pngOpacity: 100,
+      },
+      fullOverlay: {
+        pngDataUrl: "",
+        pngName: "",
+        opacity: 100,
+        safePadding: 0,
+      },
+      design: {
+        theme: "midnight",
+        customColors: {
+          bg: "#0b0e17",
+          card: "#141928",
+          accent: "#e8b85a",
+          text: "#f5f7fa",
+        },
+        layoutMode: "auto",
+        fontFamily: "Cinzel",
+        pillStyle: "filled",
+        posterRadius: 14,
+        showMetaBadges: true,
+        showCinemaGrain: true,
+        bgImageDataUrl: "",
+        bgImageName: "",
+      },
+      exportOptions: {
+        format: "png",
+        scale: 1,
+        jpgQuality: 94,
+        filename: "movie-schedule-4x5",
+      },
+      movies: [],
+    };
+  }
+
+  function createSampleMovies() {
+    return [
+      {
+        uid: cryptoRandomId(),
+        tmdbId: null,
+        title: "Solaris Horizon",
+        format: "IMAX 2D",
+        certification: "PG-13",
+        language: "EN",
+        runtime: "2h 28m",
+        posterUrl: svgSamplePoster("SOLARIS", "BEYOND THE STARS", "#0c1428", "#1e2e52", "#f0b954"),
+        customPosterDataUrl: "",
+        posters: [],
+        timings: ["10:30 AM", "1:45 PM", "5:15 PM", "8:45 PM"],
+        visible: true,
+      },
+      {
+        uid: cryptoRandomId(),
+        tmdbId: null,
+        title: "Midnight in Kyoto",
+        format: "2D",
+        certification: "UA",
+        language: "JP / EN",
+        runtime: "1h 58m",
+        posterUrl: svgSamplePoster("KYOTO", "MIDNIGHT CHRONICLES", "#1f0d1c", "#3b1730", "#ff5e7e"),
+        customPosterDataUrl: "",
+        posters: [],
+        timings: ["11:15 AM", "3:00 PM", "6:45 PM", "9:50 PM"],
+        visible: true,
+      },
+      {
+        uid: cryptoRandomId(),
+        tmdbId: null,
+        title: "The Velvet Alibi",
+        format: "DOLBY ATMOS",
+        certification: "PG-13",
+        language: "EN",
+        runtime: "2h 12m",
+        posterUrl: svgSamplePoster("ALIBI", "A NOIR MYSTERY", "#101816", "#233630", "#6ee7b7"),
+        customPosterDataUrl: "",
+        posters: [],
+        timings: ["12:00 PM", "4:00 PM", "7:30 PM", "10:30 PM"],
+        visible: true,
+      },
+    ];
+  }
+
+  function cryptoRandomId() {
+    if (window.crypto && crypto.randomUUID) {
+      return crypto.randomUUID();
+    }
+    return `id_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  function deepMerge(target, source) {
+    if (!source || typeof source !== "object") return target;
+    const out = { ...target };
+    for (const key of Object.keys(source)) {
+      if (
+        source[key] &&
+        typeof source[key] === "object" &&
+        !Array.isArray(source[key]) &&
+        target[key] &&
+        typeof target[key] === "object" &&
+        !Array.isArray(target[key])
+      ) {
+        out[key] = deepMerge(target[key], source[key]);
+      } else {
+        out[key] = source[key];
+      }
+    }
+    return out;
+  }
+
+  function loadInitialState() {
+    const base = defaultState();
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return deepMerge(base, parsed);
+      }
+    } catch (_) {
+      // Ignore corrupt storage
+    }
+    base.movies = createSampleMovies();
+    return base;
+  }
+
+  let state = loadInitialState();
+  let hasServerKey = false;
+  let activePosterModalUid = null;
+  let renderRafId = null;
+
+  const els = {
+    canvas: document.getElementById("scheduleCanvas"),
+    tmdbStatusDot: document.getElementById("tmdbStatusDot"),
+    tmdbStatusText: document.getElementById("tmdbStatusText"),
+    tmdbSearchInput: document.getElementById("tmdbSearchInput"),
+    tmdbResults: document.getElementById("tmdbResults"),
+    tmdbNotice: document.getElementById("tmdbNotice"),
+    scheduledMoviesList: document.getElementById("scheduledMoviesList"),
+    emptyMoviesHint: document.getElementById("emptyMoviesHint"),
+    movieCountBadge: document.getElementById("movieCountBadge"),
+    previewResolutionLabel: document.getElementById("previewResolutionLabel"),
+    previewMovieSummary: document.getElementById("previewMovieSummary"),
+    safeGuidesOverlay: document.getElementById("safeGuidesOverlay"),
+    toast: document.getElementById("toast"),
+  };
+
+  function showToast(message) {
+    els.toast.textContent = message;
+    els.toast.classList.remove("hidden");
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => {
+      els.toast.classList.add("hidden");
+    }, 2800);
+  }
+
+  function saveStateToLocal() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (_) {
+      // If oversized custom base64 images exceed localStorage quota, skip silently
+    }
+  }
+
+  function scheduleRender() {
+    saveStateToLocal();
+    updatePreviewSummary();
+    if (renderRafId) cancelAnimationFrame(renderRafId);
+    renderRafId = requestAnimationFrame(async () => {
+      await window.CineRenderer.renderScheduleCanvas(els.canvas, state, { scale: 1 });
+    });
+  }
+
+  function updatePreviewSummary() {
+    const activeCount = state.movies.filter((m) => m.visible !== false).length;
+    const scale = Number(state.exportOptions.scale) || 1;
+    els.previewResolutionLabel.textContent = `${1080 * scale} × ${1350 * scale} px`;
+    els.previewMovieSummary.textContent = `${activeCount} movie${activeCount === 1 ? "" : "s"}`;
+    els.movieCountBadge.textContent = String(state.movies.length);
+  }
+
+  function getStoredTmdbKey() {
+    return (localStorage.getItem(TMDB_LOCAL_KEY) || "").trim();
+  }
+
+  function getApiHeaders() {
+    const headers = {};
+    const localKey = getStoredTmdbKey();
+    if (localKey) headers["X-TMDB-Key"] = localKey;
+    return headers;
+  }
+
+  async function refreshConfigStatus() {
+    try {
+      const resp = await fetch("/api/config");
+      const data = await resp.json();
+      hasServerKey = Boolean(data.hasServerKey);
+    } catch (_) {
+      hasServerKey = false;
+    }
+    const configured = hasServerKey || Boolean(getStoredTmdbKey());
+    els.tmdbStatusDot.className = `status-dot ${configured ? "online" : "offline"}`;
+    els.tmdbStatusText.textContent = configured ? "TMDB Ready" : "Set TMDB Key";
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("Could not read file."));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // --- Tabs ---
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tab = btn.dataset.tab;
+      document.querySelectorAll(".tab-btn").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+        b.setAttribute("aria-selected", b === btn ? "true" : "false");
+      });
+      document.querySelectorAll(".tab-panel").forEach((panel) => {
+        panel.classList.toggle("active", panel.id === `tab-${tab}`);
+      });
+    });
+  });
+
+  // --- Modals ---
+  function openModal(id) {
+    document.getElementById(id).classList.remove("hidden");
+  }
+
+  function closeModal(id) {
+    document.getElementById(id).classList.add("hidden");
+  }
+
+  document.querySelectorAll("[data-close-modal]").forEach((el) => {
+    el.addEventListener("click", () => closeModal(el.dataset.closeModal));
+  });
+
+  // --- TMDB Key Config ---
+  document.getElementById("btnTmdbConfig").addEventListener("click", () => {
+    document.getElementById("tmdbApiKeyInput").value = getStoredTmdbKey();
+    document.getElementById("tmdbKeyFeedback").classList.add("hidden");
+    openModal("tmdbModal");
+  });
+
+  document.getElementById("btnSaveTmdbKey").addEventListener("click", async () => {
+    const keyInput = document.getElementById("tmdbApiKeyInput").value.trim();
+    const persistToEnv = document.getElementById("persistKeyToEnv").checked;
+    const feedback = document.getElementById("tmdbKeyFeedback");
+
+    if (!keyInput) {
+      feedback.textContent = "Please enter your TMDB API key or Read Access Token.";
+      feedback.className = "feedback-msg error";
+      return;
+    }
+
+    feedback.textContent = "Verifying with TMDB...";
+    feedback.className = "feedback-msg";
+
+    try {
+      const resp = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey: keyInput, persistToEnv }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || "Verification failed");
+      }
+      localStorage.setItem(TMDB_LOCAL_KEY, keyInput);
+      await refreshConfigStatus();
+      feedback.textContent = "Verified and saved!";
+      feedback.className = "feedback-msg success";
+      setTimeout(() => {
+        closeModal("tmdbModal");
+        showToast("TMDB API key configured");
+      }, 650);
+    } catch (err) {
+      feedback.textContent = err.message;
+      feedback.className = "feedback-msg error";
+    }
+  });
+
+  // --- TMDB Search & Now Playing ---
+  function showTmdbNotice(message, withKeyButton = false) {
+    els.tmdbNotice.innerHTML = "";
+    const span = document.createElement("span");
+    span.textContent = message;
+    els.tmdbNotice.appendChild(span);
+    if (withKeyButton) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn-link";
+      btn.style.marginLeft = "8px";
+      btn.textContent = "Configure TMDB Key";
+      btn.addEventListener("click", () => document.getElementById("btnTmdbConfig").click());
+      els.tmdbNotice.appendChild(btn);
+    }
+    els.tmdbNotice.classList.remove("hidden");
+  }
+
+  function renderTmdbSearchResults(results) {
+    els.tmdbResults.innerHTML = "";
+    if (!results.length) {
+      els.tmdbResults.classList.add("hidden");
+      showTmdbNotice("No movies matched your search. You can still use '+ Custom Movie' and upload any poster.");
+      return;
+    }
+    els.tmdbNotice.classList.add("hidden");
+    els.tmdbResults.classList.remove("hidden");
+
+    for (const item of results) {
+      const row = document.createElement("div");
+      row.className = "tmdb-result-item";
+
+      if (item.posterThumbUrl) {
+        const img = document.createElement("img");
+        img.src = item.posterThumbUrl;
+        img.alt = item.title;
+        img.loading = "lazy";
+        row.appendChild(img);
+      } else {
+        const ph = document.createElement("div");
+        ph.className = "tmdb-result-placeholder";
+        ph.textContent = "No Poster";
+        row.appendChild(ph);
+      }
+
+      const info = document.createElement("div");
+      info.className = "tmdb-result-info";
+      const h4 = document.createElement("h4");
+      h4.textContent = item.title;
+      const p = document.createElement("p");
+      const bits = [item.year, item.language, item.voteAverage ? `★ ${item.voteAverage}` : ""].filter(Boolean);
+      p.textContent = bits.join(" • ") || "TMDB Movie";
+      info.appendChild(h4);
+      info.appendChild(p);
+      row.appendChild(info);
+
+      const addBtn = document.createElement("button");
+      addBtn.type = "button";
+      addBtn.className = "btn btn-secondary btn-xs";
+      addBtn.textContent = "+ Add";
+      addBtn.addEventListener("click", () => addTmdbMovie(item, addBtn));
+      row.appendChild(addBtn);
+
+      els.tmdbResults.appendChild(row);
+    }
+  }
+
+  async function runTmdbSearch() {
+    const q = els.tmdbSearchInput.value.trim();
+    if (!q) {
+      els.tmdbResults.classList.add("hidden");
+      els.tmdbNotice.classList.add("hidden");
+      return;
+    }
+    showTmdbNotice("Searching TMDB...");
+    try {
+      const resp = await fetch(`/api/tmdb/search?query=${encodeURIComponent(q)}`, {
+        headers: getApiHeaders(),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        if (data.code === "NO_API_KEY") {
+          showTmdbNotice("TMDB API key is required for search.", true);
+          els.tmdbResults.classList.add("hidden");
+          return;
+        }
+        throw new Error(data.error || "Search failed");
+      }
+      renderTmdbSearchResults(data.results || []);
+    } catch (err) {
+      showTmdbNotice(err.message);
+    }
+  }
+
+  async function loadNowPlaying() {
+    showTmdbNotice("Loading Now Playing movies from TMDB...");
+    try {
+      const resp = await fetch("/api/tmdb/now-playing", { headers: getApiHeaders() });
+      const data = await resp.json();
+      if (!resp.ok) {
+        if (data.code === "NO_API_KEY") {
+          showTmdbNotice("TMDB API key is required to browse Now Playing.", true);
+          return;
+        }
+        throw new Error(data.error || "Could not load Now Playing");
+      }
+      renderTmdbSearchResults(data.results || []);
+    } catch (err) {
+      showTmdbNotice(err.message);
+    }
+  }
+
+  async function fetchTmdbMovieDetails(tmdbId) {
+    try {
+      const resp = await fetch(`/api/tmdb/movie/${tmdbId}`, { headers: getApiHeaders() });
+      if (!resp.ok) return null;
+      return await resp.json();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function addTmdbMovie(summary, triggerBtn) {
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = "Adding...";
+    }
+    const details = summary.id ? await fetchTmdbMovieDetails(summary.id) : null;
+    const movie = {
+      uid: cryptoRandomId(),
+      tmdbId: summary.id || null,
+      title: details?.title || summary.title,
+      format: "2D",
+      certification: details?.certification || "",
+      language: details?.language || summary.language || "",
+      runtime: details?.runtime || "",
+      posterUrl: summary.posterUrl || (details?.posters?.[0]?.url ?? ""),
+      customPosterDataUrl: "",
+      posters: details?.posters || [],
+      timings: ["11:00 AM", "2:30 PM", "6:00 PM", "9:30 PM"],
+      visible: true,
+    };
+    state.movies.push(movie);
+    renderMoviesList();
+    scheduleRender();
+    showToast(`Added "${movie.title}"`);
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      triggerBtn.textContent = "+ Add";
+    }
+  }
+
+  document.getElementById("btnTmdbSearch").addEventListener("click", runTmdbSearch);
+  document.getElementById("btnNowPlaying").addEventListener("click", loadNowPlaying);
+
+  let searchDebounce = null;
+  els.tmdbSearchInput.addEventListener("input", () => {
+    clearTimeout(searchDebounce);
+    if (!els.tmdbSearchInput.value.trim()) {
+      els.tmdbResults.classList.add("hidden");
+      els.tmdbNotice.classList.add("hidden");
+      return;
+    }
+    searchDebounce = setTimeout(runTmdbSearch, 380);
+  });
+  els.tmdbSearchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      clearTimeout(searchDebounce);
+      runTmdbSearch();
+    }
+  });
+
+  // --- Add Custom Movie ---
+  document.getElementById("btnAddCustomMovie").addEventListener("click", () => {
+    const movie = {
+      uid: cryptoRandomId(),
+      tmdbId: null,
+      title: "New Movie Title",
+      format: "2D",
+      certification: "",
+      language: "EN",
+      runtime: "",
+      posterUrl: "",
+      customPosterDataUrl: "",
+      posters: [],
+      timings: ["10:30 AM", "2:00 PM", "5:30 PM", "9:00 PM"],
+      visible: true,
+    };
+    state.movies.push(movie);
+    renderMoviesList();
+    scheduleRender();
+    showToast("Custom movie added — upload a poster or edit title");
+  });
+
+  document.getElementById("btnClearMovies").addEventListener("click", () => {
+    if (!state.movies.length) return;
+    state.movies = [];
+    renderMoviesList();
+    scheduleRender();
+    showToast("Cleared all movies");
+  });
+
+  // --- Poster Picker Modal ---
+  async function openPosterModal(movieUid) {
+    const movie = state.movies.find((m) => m.uid === movieUid);
+    if (!movie) return;
+    activePosterModalUid = movieUid;
+    document.getElementById("posterModalTitle").textContent = `Poster for "${movie.title}"`;
+    const grid = document.getElementById("modalPosterGrid");
+    const countLabel = document.getElementById("modalPosterCount");
+    grid.innerHTML = "";
+    countLabel.textContent = "";
+    openModal("posterModal");
+
+    if (movie.tmdbId && (!movie.posters || !movie.posters.length)) {
+      countLabel.textContent = "Fetching TMDB posters...";
+      const details = await fetchTmdbMovieDetails(movie.tmdbId);
+      if (details?.posters) {
+        movie.posters = details.posters;
+      }
+    }
+
+    const posters = movie.posters || [];
+    if (!posters.length) {
+      countLabel.textContent = movie.tmdbId ? "No TMDB posters found" : "Custom movie";
+      grid.innerHTML = `<p class="muted small">No alternate TMDB posters available. Use "Choose Image File" above to upload your own poster.</p>`;
+      return;
+    }
+
+    countLabel.textContent = `${posters.length} available`;
+    for (const p of posters) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `poster-choice ${!movie.customPosterDataUrl && movie.posterUrl === p.url ? "selected" : ""}`;
+      const img = document.createElement("img");
+      img.src = p.thumbUrl;
+      img.alt = "TMDB Poster option";
+      btn.appendChild(img);
+      btn.addEventListener("click", () => {
+        movie.posterUrl = p.url;
+        movie.customPosterDataUrl = "";
+        renderMoviesList();
+        scheduleRender();
+        closeModal("posterModal");
+        showToast("Updated TMDB poster");
+      });
+      grid.appendChild(btn);
+    }
+  }
+
+  document.getElementById("btnModalUploadPoster").addEventListener("click", () => {
+    document.getElementById("modalCustomPosterInput").click();
+  });
+
+  document.getElementById("modalCustomPosterInput").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !activePosterModalUid) return;
+    const movie = state.movies.find((m) => m.uid === activePosterModalUid);
+    if (!movie) return;
+    movie.customPosterDataUrl = await readFileAsDataUrl(file);
+    renderMoviesList();
+    scheduleRender();
+    closeModal("posterModal");
+    showToast(`Custom poster uploaded for "${movie.title}"`);
+  });
+
+  // --- Scheduled Movies List UI ---
+  function renderMoviesList() {
+    const container = els.scheduledMoviesList;
+    container.innerHTML = "";
+    els.emptyMoviesHint.classList.toggle("hidden", state.movies.length > 0);
+    updatePreviewSummary();
+
+    state.movies.forEach((movie, index) => {
+      const card = document.createElement("div");
+      card.className = `movie-card ${movie.visible === false ? "is-hidden" : ""}`;
+
+      const top = document.createElement("div");
+      top.className = "movie-card-top";
+
+      // Poster Thumbnail
+      const posterWrap = document.createElement("div");
+      posterWrap.className = "movie-poster-wrap";
+      posterWrap.title = "Click to change or upload poster";
+      const activeSrc = movie.customPosterDataUrl || movie.posterUrl;
+      if (activeSrc) {
+        const img = document.createElement("img");
+        img.src = activeSrc;
+        img.alt = movie.title;
+        posterWrap.appendChild(img);
+      } else {
+        const empty = document.createElement("div");
+        empty.className = "movie-poster-empty";
+        empty.textContent = "Upload Poster";
+        posterWrap.appendChild(empty);
+      }
+      const badgeOverlay = document.createElement("div");
+      badgeOverlay.className = "movie-poster-overlay-btn";
+      badgeOverlay.textContent = "Change";
+      posterWrap.appendChild(badgeOverlay);
+      posterWrap.addEventListener("click", () => openPosterModal(movie.uid));
+      top.appendChild(posterWrap);
+
+      // Right Fields
+      const fields = document.createElement("div");
+      fields.className = "movie-card-fields";
+
+      const headerRow = document.createElement("div");
+      headerRow.className = "movie-card-header-row";
+
+      const titleInput = document.createElement("input");
+      titleInput.type = "text";
+      titleInput.className = "input input-sm";
+      titleInput.value = movie.title;
+      titleInput.placeholder = "Movie title";
+      titleInput.addEventListener("input", (e) => {
+        movie.title = e.target.value;
+        scheduleRender();
+      });
+      headerRow.appendChild(titleInput);
+
+      const actions = document.createElement("div");
+      actions.className = "movie-card-actions";
+
+      const btnUp = makeIconBtn("↑", "Move up", () => {
+        if (index === 0) return;
+        [state.movies[index - 1], state.movies[index]] = [state.movies[index], state.movies[index - 1]];
+        renderMoviesList();
+        scheduleRender();
+      });
+      const btnDown = makeIconBtn("↓", "Move down", () => {
+        if (index === state.movies.length - 1) return;
+        [state.movies[index + 1], state.movies[index]] = [state.movies[index], state.movies[index + 1]];
+        renderMoviesList();
+        scheduleRender();
+      });
+      const btnVis = makeIconBtn(movie.visible === false ? "○" : "●", "Toggle visibility", () => {
+        movie.visible = movie.visible === false;
+        renderMoviesList();
+        scheduleRender();
+      });
+      const btnDel = makeIconBtn("✕", "Remove movie", () => {
+        state.movies.splice(index, 1);
+        renderMoviesList();
+        scheduleRender();
+      }, true);
+
+      actions.append(btnUp, btnDown, btnVis, btnDel);
+      headerRow.appendChild(actions);
+      fields.appendChild(headerRow);
+
+      // Meta inputs (Format, Cert, Language)
+      const metaRow = document.createElement("div");
+      metaRow.className = "movie-meta-inputs";
+
+      const formatInput = document.createElement("input");
+      formatInput.type = "text";
+      formatInput.className = "input input-sm";
+      formatInput.value = movie.format || "";
+      formatInput.placeholder = "2D / IMAX";
+      formatInput.addEventListener("input", (e) => {
+        movie.format = e.target.value;
+        scheduleRender();
+      });
+
+      const certInput = document.createElement("input");
+      certInput.type = "text";
+      certInput.className = "input input-sm";
+      certInput.value = movie.certification || "";
+      certInput.placeholder = "PG-13";
+      certInput.addEventListener("input", (e) => {
+        movie.certification = e.target.value;
+        scheduleRender();
+      });
+
+      const langInput = document.createElement("input");
+      langInput.type = "text";
+      langInput.className = "input input-sm";
+      langInput.value = movie.language || "";
+      langInput.placeholder = "EN";
+      langInput.addEventListener("input", (e) => {
+        movie.language = e.target.value;
+        scheduleRender();
+      });
+
+      metaRow.append(formatInput, certInput, langInput);
+      fields.appendChild(metaRow);
+
+      // Poster actions row
+      const posterActions = document.createElement("div");
+      posterActions.className = "movie-poster-actions";
+
+      const fileInput = document.createElement("input");
+      fileInput.type = "file";
+      fileInput.accept = "image/png,image/jpeg,image/webp";
+      fileInput.className = "hidden-file";
+      fileInput.addEventListener("change", async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (!file) return;
+        movie.customPosterDataUrl = await readFileAsDataUrl(file);
+        renderMoviesList();
+        scheduleRender();
+        showToast("Custom poster applied");
+      });
+
+      const uploadBtn = document.createElement("button");
+      uploadBtn.type = "button";
+      uploadBtn.className = "btn btn-ghost btn-xs";
+      uploadBtn.textContent = "Upload Custom Poster";
+      uploadBtn.addEventListener("click", () => fileInput.click());
+
+      posterActions.append(fileInput, uploadBtn);
+
+      if (movie.tmdbId) {
+        const tmdbBtn = document.createElement("button");
+        tmdbBtn.type = "button";
+        tmdbBtn.className = "btn btn-ghost btn-xs";
+        tmdbBtn.textContent = "TMDB Posters";
+        tmdbBtn.addEventListener("click", () => openPosterModal(movie.uid));
+        posterActions.appendChild(tmdbBtn);
+      }
+
+      if (movie.customPosterDataUrl && movie.posterUrl) {
+        const revertBtn = document.createElement("button");
+        revertBtn.type = "button";
+        revertBtn.className = "btn btn-ghost btn-xs";
+        revertBtn.textContent = "Use TMDB";
+        revertBtn.addEventListener("click", () => {
+          movie.customPosterDataUrl = "";
+          renderMoviesList();
+          scheduleRender();
+        });
+        posterActions.appendChild(revertBtn);
+      }
+
+      fields.appendChild(posterActions);
+      top.appendChild(fields);
+      card.appendChild(top);
+
+      // Show Timings Section
+      const timingsSec = document.createElement("div");
+      timingsSec.className = "timings-section";
+
+      const tHeader = document.createElement("div");
+      tHeader.className = "timings-header";
+      tHeader.innerHTML = `<span>Show Timings (${movie.timings.length})</span>`;
+      if (movie.timings.length) {
+        const clrBtn = document.createElement("button");
+        clrBtn.type = "button";
+        clrBtn.className = "btn-link";
+        clrBtn.textContent = "Clear times";
+        clrBtn.addEventListener("click", () => {
+          movie.timings = [];
+          renderMoviesList();
+          scheduleRender();
+        });
+        tHeader.appendChild(clrBtn);
+      }
+      timingsSec.appendChild(tHeader);
+
+      const chips = document.createElement("div");
+      chips.className = "timing-chips";
+      movie.timings.forEach((timeStr, tIdx) => {
+        const chip = document.createElement("span");
+        chip.className = "timing-chip";
+        const label = document.createElement("span");
+        label.textContent = timeStr;
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.title = "Remove timing";
+        rm.textContent = "✕";
+        rm.addEventListener("click", () => {
+          movie.timings.splice(tIdx, 1);
+          renderMoviesList();
+          scheduleRender();
+        });
+        chip.append(label, rm);
+        chips.appendChild(chip);
+      });
+      timingsSec.appendChild(chips);
+
+      const addRow = document.createElement("div");
+      addRow.className = "add-timing-row";
+      const timeInput = document.createElement("input");
+      timeInput.type = "text";
+      timeInput.className = "input input-sm";
+      timeInput.placeholder = "Add timing (e.g., 7:30 PM or 19:30)";
+
+      const addTime = (val) => {
+        const cleaned = (val || "").trim();
+        if (!cleaned) return;
+        movie.timings.push(cleaned);
+        renderMoviesList();
+        scheduleRender();
+      };
+
+      timeInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          addTime(timeInput.value);
+        }
+      });
+
+      const addBtn = document.createElement("button");
+      addBtn.type = "button";
+      addBtn.className = "btn btn-secondary btn-xs";
+      addBtn.textContent = "+ Time";
+      addBtn.addEventListener("click", () => addTime(timeInput.value));
+      addRow.append(timeInput, addBtn);
+      timingsSec.appendChild(addRow);
+
+      const quickRow = document.createElement("div");
+      quickRow.className = "quick-times";
+      for (const qt of QUICK_TIMES) {
+        const qBtn = document.createElement("button");
+        qBtn.type = "button";
+        qBtn.className = "quick-time-btn";
+        qBtn.textContent = `+ ${qt}`;
+        qBtn.addEventListener("click", () => addTime(qt));
+        quickRow.appendChild(qBtn);
+      }
+      timingsSec.appendChild(quickRow);
+
+      card.appendChild(timingsSec);
+      container.appendChild(card);
+    });
+  }
+
+  function makeIconBtn(label, title, onClick, isDanger = false) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `icon-btn ${isDanger ? "danger" : ""}`;
+    btn.textContent = label;
+    btn.title = title;
+    btn.addEventListener("click", onClick);
+    return btn;
+  }
+
+  // --- Header, Footer, Overlay & Design Bindings ---
+  function syncVisibilityControls() {
+    const hMode = state.header.mode;
+    document.getElementById("headerTextControls").classList.toggle("hidden", hMode !== "text" && hMode !== "text_and_png");
+    document.getElementById("headerPngControls").classList.toggle("hidden", hMode !== "png" && hMode !== "text_and_png");
+
+    const fMode = state.footer.mode;
+    document.getElementById("footerTextControls").classList.toggle("hidden", fMode !== "text" && fMode !== "text_and_png");
+    document.getElementById("footerPngControls").classList.toggle("hidden", fMode !== "png" && fMode !== "text_and_png");
+
+    document.getElementById("customColorsGrid").classList.toggle("hidden", state.design.theme !== "custom");
+    document.getElementById("jpgQualityField").classList.toggle("hidden", state.exportOptions.format !== "jpeg");
+
+    document.getElementById("btnClearHeaderLogo").classList.toggle("hidden", !state.header.logoDataUrl);
+    document.getElementById("headerLogoName").textContent = state.header.logoName || "No logo";
+
+    document.getElementById("btnClearHeaderPng").classList.toggle("hidden", !state.header.pngDataUrl);
+    document.getElementById("headerPngName").textContent = state.header.pngName || "Transparent PNG banner placed at the top";
+
+    document.getElementById("btnClearFooterPng").classList.toggle("hidden", !state.footer.pngDataUrl);
+    document.getElementById("footerPngName").textContent = state.footer.pngName || "Transparent PNG banner placed at the bottom";
+
+    document.getElementById("btnClearFullOverlay").classList.toggle("hidden", !state.fullOverlay.pngDataUrl);
+    document.getElementById("fullOverlaySliders").classList.toggle("hidden", !state.fullOverlay.pngDataUrl);
+    document.getElementById("fullOverlayName").textContent = state.fullOverlay.pngName || "None";
+
+    document.getElementById("btnClearBgImage").classList.toggle("hidden", !state.design.bgImageDataUrl);
+    document.getElementById("bgImageName").textContent = state.design.bgImageName || "Default theme background";
+  }
+
+  function populateFormFromState() {
+    document.getElementById("headerMode").value = state.header.mode;
+    document.getElementById("theaterName").value = state.header.theaterName;
+    document.getElementById("theaterSubtitle").value = state.header.subtitle;
+    document.getElementById("scheduleDateText").value = state.header.dateText;
+    document.getElementById("headerPngHeight").value = state.header.pngHeight;
+    document.getElementById("headerPngHeightVal").textContent = state.header.pngHeight;
+    document.getElementById("headerPngOpacity").value = state.header.pngOpacity;
+    document.getElementById("headerPngOpacityVal").textContent = state.header.pngOpacity;
+
+    document.getElementById("footerMode").value = state.footer.mode;
+    document.getElementById("footerLeft").value = state.footer.left;
+    document.getElementById("footerRight").value = state.footer.right;
+    document.getElementById("footerNote").value = state.footer.note;
+    document.getElementById("footerPngHeight").value = state.footer.pngHeight;
+    document.getElementById("footerPngHeightVal").textContent = state.footer.pngHeight;
+    document.getElementById("footerPngOpacity").value = state.footer.pngOpacity;
+    document.getElementById("footerPngOpacityVal").textContent = state.footer.pngOpacity;
+
+    document.getElementById("fullOverlayOpacity").value = state.fullOverlay.opacity;
+    document.getElementById("fullOverlayOpacityVal").textContent = state.fullOverlay.opacity;
+    document.getElementById("overlaySafePadding").value = state.fullOverlay.safePadding;
+    document.getElementById("overlayPaddingVal").textContent = state.fullOverlay.safePadding;
+
+    document.getElementById("themeSelect").value = state.design.theme;
+    document.getElementById("colorBg").value = state.design.customColors.bg;
+    document.getElementById("colorCard").value = state.design.customColors.card;
+    document.getElementById("colorAccent").value = state.design.customColors.accent;
+    document.getElementById("colorText").value = state.design.customColors.text;
+    document.getElementById("layoutMode").value = state.design.layoutMode;
+    document.getElementById("fontFamily").value = state.design.fontFamily;
+    document.getElementById("pillStyle").value = state.design.pillStyle;
+    document.getElementById("posterRadius").value = state.design.posterRadius;
+    document.getElementById("posterRadiusVal").textContent = state.design.posterRadius;
+    document.getElementById("showMetaBadges").checked = state.design.showMetaBadges;
+    document.getElementById("showCinemaGrain").checked = state.design.showCinemaGrain;
+
+    document.getElementById("exportFormat").value = state.exportOptions.format;
+    document.getElementById("exportScale").value = String(state.exportOptions.scale);
+    document.getElementById("jpgQuality").value = state.exportOptions.jpgQuality;
+    document.getElementById("jpgQualityVal").textContent = state.exportOptions.jpgQuality;
+    document.getElementById("exportFilename").value = state.exportOptions.filename;
+
+    syncVisibilityControls();
+  }
+
+  function bindInput(id, eventName, updater) {
+    document.getElementById(id).addEventListener(eventName, (e) => {
+      updater(e.target);
+      syncVisibilityControls();
+      scheduleRender();
+    });
+  }
+
+  bindInput("headerMode", "change", (el) => { state.header.mode = el.value; });
+  bindInput("theaterName", "input", (el) => { state.header.theaterName = el.value; });
+  bindInput("theaterSubtitle", "input", (el) => { state.header.subtitle = el.value; });
+  bindInput("scheduleDateText", "input", (el) => { state.header.dateText = el.value; });
+  bindInput("headerPngHeight", "input", (el) => {
+    state.header.pngHeight = Number(el.value);
+    document.getElementById("headerPngHeightVal").textContent = el.value;
+  });
+  bindInput("headerPngOpacity", "input", (el) => {
+    state.header.pngOpacity = Number(el.value);
+    document.getElementById("headerPngOpacityVal").textContent = el.value;
+  });
+
+  document.getElementById("btnTodayDate").addEventListener("click", () => {
+    const val = formatTodayLabel();
+    state.header.dateText = val;
+    document.getElementById("scheduleDateText").value = val;
+    scheduleRender();
+  });
+
+  bindInput("footerMode", "change", (el) => { state.footer.mode = el.value; });
+  bindInput("footerLeft", "input", (el) => { state.footer.left = el.value; });
+  bindInput("footerRight", "input", (el) => { state.footer.right = el.value; });
+  bindInput("footerNote", "input", (el) => { state.footer.note = el.value; });
+  bindInput("footerPngHeight", "input", (el) => {
+    state.footer.pngHeight = Number(el.value);
+    document.getElementById("footerPngHeightVal").textContent = el.value;
+  });
+  bindInput("footerPngOpacity", "input", (el) => {
+    state.footer.pngOpacity = Number(el.value);
+    document.getElementById("footerPngOpacityVal").textContent = el.value;
+  });
+
+  bindInput("fullOverlayOpacity", "input", (el) => {
+    state.fullOverlay.opacity = Number(el.value);
+    document.getElementById("fullOverlayOpacityVal").textContent = el.value;
+  });
+  bindInput("overlaySafePadding", "input", (el) => {
+    state.fullOverlay.safePadding = Number(el.value);
+    document.getElementById("overlayPaddingVal").textContent = el.value;
+  });
+
+  bindInput("themeSelect", "change", (el) => { state.design.theme = el.value; });
+  bindInput("colorBg", "input", (el) => { state.design.customColors.bg = el.value; });
+  bindInput("colorCard", "input", (el) => { state.design.customColors.card = el.value; });
+  bindInput("colorAccent", "input", (el) => { state.design.customColors.accent = el.value; });
+  bindInput("colorText", "input", (el) => { state.design.customColors.text = el.value; });
+  bindInput("layoutMode", "change", (el) => { state.design.layoutMode = el.value; });
+  bindInput("fontFamily", "change", (el) => { state.design.fontFamily = el.value; });
+  bindInput("pillStyle", "change", (el) => { state.design.pillStyle = el.value; });
+  bindInput("posterRadius", "input", (el) => {
+    state.design.posterRadius = Number(el.value);
+    document.getElementById("posterRadiusVal").textContent = el.value;
+  });
+  bindInput("showMetaBadges", "change", (el) => { state.design.showMetaBadges = el.checked; });
+  bindInput("showCinemaGrain", "change", (el) => { state.design.showCinemaGrain = el.checked; });
+
+  bindInput("exportFormat", "change", (el) => { state.exportOptions.format = el.value; });
+  bindInput("exportScale", "change", (el) => { state.exportOptions.scale = Number(el.value); });
+  bindInput("jpgQuality", "input", (el) => {
+    state.exportOptions.jpgQuality = Number(el.value);
+    document.getElementById("jpgQualityVal").textContent = el.value;
+  });
+  bindInput("exportFilename", "input", (el) => { state.exportOptions.filename = el.value; });
+
+  document.getElementById("toggleSafeGuides").addEventListener("change", (e) => {
+    els.safeGuidesOverlay.classList.toggle("hidden", !e.target.checked);
+  });
+
+  // --- Image Uploaders (Logos, Header/Footer PNG Overlays, Frame PNG, BG) ---
+  function bindImageUpload(btnId, inputId, clearId, onLoad, onClear) {
+    const input = document.getElementById(inputId);
+    document.getElementById(btnId).addEventListener("click", () => input.click());
+    input.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+      const dataUrl = await readFileAsDataUrl(file);
+      onLoad(dataUrl, file.name);
+      syncVisibilityControls();
+      scheduleRender();
+    });
+    document.getElementById(clearId).addEventListener("click", () => {
+      onClear();
+      syncVisibilityControls();
+      scheduleRender();
+    });
+  }
+
+  bindImageUpload(
+    "btnUploadHeaderLogo",
+    "headerLogoInput",
+    "btnClearHeaderLogo",
+    (dataUrl, name) => {
+      state.header.logoDataUrl = dataUrl;
+      state.header.logoName = name;
+    },
+    () => {
+      state.header.logoDataUrl = "";
+      state.header.logoName = "";
+    }
+  );
+
+  bindImageUpload(
+    "btnUploadHeaderPng",
+    "headerPngInput",
+    "btnClearHeaderPng",
+    (dataUrl, name) => {
+      state.header.pngDataUrl = dataUrl;
+      state.header.pngName = name;
+    },
+    () => {
+      state.header.pngDataUrl = "";
+      state.header.pngName = "";
+    }
+  );
+
+  bindImageUpload(
+    "btnUploadFooterPng",
+    "footerPngInput",
+    "btnClearFooterPng",
+    (dataUrl, name) => {
+      state.footer.pngDataUrl = dataUrl;
+      state.footer.pngName = name;
+    },
+    () => {
+      state.footer.pngDataUrl = "";
+      state.footer.pngName = "";
+    }
+  );
+
+  bindImageUpload(
+    "btnUploadFullOverlay",
+    "fullOverlayPngInput",
+    "btnClearFullOverlay",
+    (dataUrl, name) => {
+      state.fullOverlay.pngDataUrl = dataUrl;
+      state.fullOverlay.pngName = name;
+    },
+    () => {
+      state.fullOverlay.pngDataUrl = "";
+      state.fullOverlay.pngName = "";
+    }
+  );
+
+  bindImageUpload(
+    "btnUploadBgImage",
+    "bgImageInput",
+    "btnClearBgImage",
+    (dataUrl, name) => {
+      state.design.bgImageDataUrl = dataUrl;
+      state.design.bgImageName = name;
+    },
+    () => {
+      state.design.bgImageDataUrl = "";
+      state.design.bgImageName = "";
+    }
+  );
+
+  // --- Sample Loader ---
+  document.getElementById("btnLoadSample").addEventListener("click", () => {
+    state.movies = createSampleMovies();
+    renderMoviesList();
+    scheduleRender();
+    showToast("Sample theater schedule loaded");
+  });
+
+  // --- Export 4:5 PNG / JPG ---
+  async function exportScheduleImage(formatOverride = null) {
+    const format = formatOverride || state.exportOptions.format || "png";
+    const scale = Number(state.exportOptions.scale) || 1;
+    const quality = Math.max(0.7, Math.min(1, (Number(state.exportOptions.jpgQuality) || 94) / 100));
+    const baseName = (state.exportOptions.filename || "movie-schedule-4x5")
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "movie-schedule-4x5";
+    const ext = format === "jpeg" ? "jpg" : "png";
+    const mime = format === "jpeg" ? "image/jpeg" : "image/png";
+
+    const offscreen = document.createElement("canvas");
+    await window.CineRenderer.renderScheduleCanvas(offscreen, state, { scale });
+
+    offscreen.toBlob(
+      (blob) => {
+        if (!blob) {
+          showToast("Export failed — could not encode image");
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${baseName}.${ext}`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        showToast(`Downloaded ${baseName}.${ext} (${1080 * scale}×${1350 * scale} 4:5)`);
+      },
+      mime,
+      format === "jpeg" ? quality : undefined
+    );
+  }
+
+  document.getElementById("btnQuickExportPng").addEventListener("click", () => exportScheduleImage("png"));
+  document.getElementById("btnQuickExportJpg").addEventListener("click", () => exportScheduleImage("jpeg"));
+  document.getElementById("btnExportMain").addEventListener("click", () => exportScheduleImage());
+
+  // --- Presets Modal ---
+  async function loadPresetsList() {
+    const listEl = document.getElementById("presetsList");
+    listEl.innerHTML = `<p class="muted small">Loading presets...</p>`;
+    try {
+      const resp = await fetch("/api/presets");
+      const data = await resp.json();
+      renderPresetsList(data.presets || []);
+    } catch (_) {
+      listEl.innerHTML = `<p class="muted small">Could not load presets.</p>`;
+    }
+  }
+
+  function renderPresetsList(presets) {
+    const listEl = document.getElementById("presetsList");
+    listEl.innerHTML = "";
+    if (!presets.length) {
+      listEl.innerHTML = `<p class="muted small">No saved presets yet. Save your theater header, footer, and schedule above.</p>`;
+      return;
+    }
+    for (const preset of presets) {
+      const row = document.createElement("div");
+      row.className = "preset-row";
+      const label = document.createElement("strong");
+      label.textContent = preset.name;
+      const btns = document.createElement("div");
+      btns.className = "inline-actions";
+
+      const loadBtn = document.createElement("button");
+      loadBtn.type = "button";
+      loadBtn.className = "btn btn-secondary btn-xs";
+      loadBtn.textContent = "Load";
+      loadBtn.addEventListener("click", () => {
+        state = deepMerge(defaultState(), preset.data);
+        populateFormFromState();
+        renderMoviesList();
+        scheduleRender();
+        closeModal("presetsModal");
+        showToast(`Loaded preset "${preset.name}"`);
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-ghost btn-xs";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", async () => {
+        const resp = await fetch(`/api/presets/${encodeURIComponent(preset.id)}`, { method: "DELETE" });
+        const data = await resp.json();
+        renderPresetsList(data.presets || []);
+      });
+
+      btns.append(loadBtn, delBtn);
+      row.append(label, btns);
+      listEl.appendChild(row);
+    }
+  }
+
+  document.getElementById("btnPresets").addEventListener("click", () => {
+    loadPresetsList();
+    openModal("presetsModal");
+  });
+
+  document.getElementById("btnSavePreset").addEventListener("click", async () => {
+    const nameInput = document.getElementById("presetNameInput");
+    const name = nameInput.value.trim();
+    if (!name) {
+      showToast("Enter a preset name first");
+      return;
+    }
+    try {
+      const resp = await fetch("/api/presets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, data: state }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Could not save preset");
+      nameInput.value = "";
+      renderPresetsList(data.presets || []);
+      showToast(`Saved preset "${name}"`);
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+
+  // --- Initial Boot ---
+  populateFormFromState();
+  renderMoviesList();
+  refreshConfigStatus();
+  scheduleRender();
+})();

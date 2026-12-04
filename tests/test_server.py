@@ -1,0 +1,137 @@
+"""Unit and integration tests for MovieSchedule Studio server."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from unittest.mock import patch
+
+import app
+
+
+class MovieScheduleServerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._orig_presets_path = app.PRESETS_PATH
+        cls._orig_data_dir = app.DATA_DIR
+        cls._tmpdir = tempfile.TemporaryDirectory()
+        app.DATA_DIR = Path(cls._tmpdir.name)
+        app.PRESETS_PATH = app.DATA_DIR / "presets.json"
+
+        cls.server = app.create_server(host="127.0.0.1", port=0)
+        cls.port = cls.server.server_address[1]
+        cls.base_url = f"http://127.0.0.1:{cls.port}"
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+        app.DATA_DIR = cls._orig_data_dir
+        app.PRESETS_PATH = cls._orig_presets_path
+        cls._tmpdir.cleanup()
+
+    def _request(self, path: str, method: str = "GET", body: dict | None = None, headers: dict | None = None):
+        data = None
+        req_headers = dict(headers or {})
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            req_headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(f"{self.base_url}{path}", data=data, headers=req_headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, resp.headers, resp.read()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.headers, exc.read()
+
+    def test_health_and_static_index(self) -> None:
+        status, _, body = self._request("/api/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["status"], "ok")
+
+        status, headers, html = self._request("/")
+        self.assertEqual(status, 200)
+        self.assertIn("text/html", headers.get("Content-Type", ""))
+        self.assertIn(b"CineSchedule Studio", html)
+
+    def test_static_path_traversal_blocked(self) -> None:
+        status, _, _ = self._request("/static/../app.py")
+        self.assertEqual(status, 404)
+
+    def test_tmdb_search_requires_key_when_missing(self) -> None:
+        with patch.dict(os.environ, {"TMDB_API_KEY": "", "TMDB_READ_ACCESS_TOKEN": ""}, clear=False):
+            status, _, body = self._request("/api/tmdb/search?query=Dune")
+            self.assertEqual(status, 401)
+            payload = json.loads(body)
+            self.assertEqual(payload["code"], "NO_API_KEY")
+
+    def test_tmdb_search_and_details_mocked(self) -> None:
+        sample_search = {
+            "page": 1,
+            "total_pages": 1,
+            "total_results": 1,
+            "results": [
+                {
+                    "id": 693134,
+                    "title": "Dune: Part Two",
+                    "original_title": "Dune: Part Two",
+                    "release_date": "2024-02-27",
+                    "original_language": "en",
+                    "overview": "Follow the mythic journey of Paul Atreides.",
+                    "vote_average": 8.2,
+                    "poster_path": "/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg",
+                }
+            ],
+        }
+        with patch("app.tmdb_request", return_value=sample_search):
+            status, _, body = self._request("/api/tmdb/search?query=Dune", headers={"X-TMDB-Key": "dummy_v3_key"})
+            self.assertEqual(status, 200)
+            data = json.loads(body)
+            self.assertEqual(len(data["results"]), 1)
+            self.assertEqual(data["results"][0]["title"], "Dune: Part Two")
+            self.assertIn("/api/tmdb/image?path=", data["results"][0]["posterUrl"])
+
+    def test_tmdb_image_validation_and_cache(self) -> None:
+        status, _, _ = self._request("/api/tmdb/image?path=/../../etc/passwd&size=w500")
+        self.assertEqual(status, 400)
+
+        status, _, _ = self._request("/api/tmdb/image?path=/valid.jpg&size=invalidsize")
+        self.assertEqual(status, 400)
+
+        with patch("app.fetch_tmdb_image", return_value=(b"PNG_BYTES", "image/png")):
+            status, headers, raw = self._request("/api/tmdb/image?path=/abc123.png&size=w500")
+            self.assertEqual(status, 200)
+            self.assertEqual(headers.get("Content-Type"), "image/png")
+            self.assertEqual(raw, b"PNG_BYTES")
+
+    def test_presets_crud(self) -> None:
+        status, _, body = self._request(
+            "/api/presets",
+            method="POST",
+            body={"name": "Weekend Showtimes", "data": {"header": {"theaterName": "Grand"}}},
+        )
+        self.assertEqual(status, 200)
+        created = json.loads(body)
+        self.assertTrue(created["ok"])
+        preset_id = created["preset"]["id"]
+
+        status, _, body = self._request("/api/presets")
+        self.assertEqual(status, 200)
+        listed = json.loads(body)["presets"]
+        self.assertTrue(any(p["id"] == preset_id for p in listed))
+
+        status, _, body = self._request(f"/api/presets/{preset_id}", method="DELETE")
+        self.assertEqual(status, 200)
+        remaining = json.loads(body)["presets"]
+        self.assertFalse(any(p["id"] == preset_id for p in remaining))
+
+
+if __name__ == "__main__":
+    unittest.main()

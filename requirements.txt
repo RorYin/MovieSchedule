@@ -1,0 +1,2 @@
+# MovieSchedule Web App uses Python 3.10+ standard library only!
+# No external pip packages are required to run `python app.py`.

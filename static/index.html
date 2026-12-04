@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CineSchedule Studio — 4:5 Theater Showtime Builder</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23e8b85a'/%3E%3Cpath d='M18 20h28v24H18z' fill='none' stroke='%2314110a' stroke-width='4'/%3E%3Cpath d='M18 28h28' stroke='%2314110a' stroke-width='4'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header Bar -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-mark" aria-hidden="true">🎬</div>
+        <div>
+          <h1>CineSchedule Studio</h1>
+          <p class="brand-subtitle">4:5 Theater Showtime Poster Builder</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btnTmdbConfig" class="btn btn-ghost btn-sm" type="button">
+          <span id="tmdbStatusDot" class="status-dot offline"></span>
+          <span id="tmdbStatusText">TMDB Key</span>
+        </button>
+        <button id="btnLoadSample" class="btn btn-ghost btn-sm" type="button" title="Load sample movies & schedule">
+          Load Sample
+        </button>
+        <button id="btnPresets" class="btn btn-ghost btn-sm" type="button">
+          Presets
+        </button>
+        <div class="topbar-divider"></div>
+        <button id="btnQuickExportPng" class="btn btn-secondary btn-sm" type="button">
+          Export PNG
+        </button>
+        <button id="btnQuickExportJpg" class="btn btn-primary btn-sm" type="button">
+          Export JPG
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Left Editor Panel -->
+      <aside class="editor-pane">
+        <nav class="tab-bar" role="tablist">
+          <button class="tab-btn active" data-tab="movies" role="tab" aria-selected="true">
+            Movies &amp; Timings
+          </button>
+          <button class="tab-btn" data-tab="branding" role="tab" aria-selected="false">
+            Header &amp; Footer
+          </button>
+          <button class="tab-btn" data-tab="design" role="tab" aria-selected="false">
+            Design &amp; Export
+          </button>
+        </nav>
+
+        <!-- TAB 1: MOVIES & TIMINGS -->
+        <section id="tab-movies" class="tab-panel active">
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Add Movies from TMDB</h2>
+              <div class="inline-actions">
+                <button id="btnNowPlaying" class="btn btn-ghost btn-xs" type="button">Now Playing</button>
+                <button id="btnAddCustomMovie" class="btn btn-secondary btn-xs" type="button">+ Custom Movie</button>
+              </div>
+            </div>
+
+            <div class="search-row">
+              <input
+                id="tmdbSearchInput"
+                type="search"
+                class="input"
+                placeholder="Search TMDB movies (e.g., Interstellar, Dune)..."
+                autocomplete="off"
+              />
+              <button id="btnTmdbSearch" class="btn btn-primary btn-sm" type="button">Search</button>
+            </div>
+
+            <div id="tmdbNotice" class="notice hidden"></div>
+            <div id="tmdbResults" class="tmdb-results hidden"></div>
+          </div>
+
+          <div class="panel-section-title">
+            <span>Scheduled Movies (<span id="movieCountBadge">0</span>)</span>
+            <button id="btnClearMovies" class="btn-link danger" type="button">Clear all</button>
+          </div>
+
+          <div id="scheduledMoviesList" class="movie-list"></div>
+
+          <div id="emptyMoviesHint" class="empty-state hidden">
+            <p>No movies in your schedule yet.</p>
+            <p class="muted">Search TMDB above, click <strong>+ Custom Movie</strong>, or <strong>Load Sample</strong> to start.</p>
+          </div>
+        </section>
+
+        <!-- TAB 2: HEADER & FOOTER / OVERLAYS -->
+        <section id="tab-branding" class="tab-panel">
+          <!-- Header Config -->
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Theater Header</h2>
+              <select id="headerMode" class="select select-sm">
+                <option value="text">Minimal Text</option>
+                <option value="png">PNG Overlay</option>
+                <option value="text_and_png">Text + PNG</option>
+                <option value="none">None</option>
+              </select>
+            </div>
+
+            <div id="headerTextControls" class="form-grid">
+              <label class="field">
+                <span>Theater Name</span>
+                <input id="theaterName" class="input" type="text" placeholder="GRAND CINEMA" />
+              </label>
+              <label class="field">
+                <span>Subtitle / Location / Screens</span>
+                <input id="theaterSubtitle" class="input" type="text" placeholder="DOWNTOWN • SCREEN 1, 2 &amp; IMAX" />
+              </label>
+              <div class="field-row">
+                <label class="field flex-1">
+                  <span>Show Date / Label</span>
+                  <input id="scheduleDateText" class="input" type="text" placeholder="FRI, DEC 04 • NOW SHOWING" />
+                </label>
+                <button id="btnTodayDate" class="btn btn-ghost btn-xs align-end" type="button">Today</button>
+              </div>
+              <div class="field">
+                <span>Optional Theater Logo (PNG/JPG)</span>
+                <div class="upload-inline">
+                  <input id="headerLogoInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden-file" />
+                  <button id="btnUploadHeaderLogo" class="btn btn-ghost btn-xs" type="button">Upload Logo</button>
+                  <button id="btnClearHeaderLogo" class="btn btn-ghost btn-xs hidden" type="button">Remove</button>
+                  <span id="headerLogoName" class="file-label muted">No logo</span>
+                </div>
+              </div>
+            </div>
+
+            <div id="headerPngControls" class="form-grid hidden">
+              <div class="dropzone-mini">
+                <input id="headerPngInput" type="file" accept="image/png,image/webp" class="hidden-file" />
+                <button id="btnUploadHeaderPng" class="btn btn-secondary btn-sm" type="button">
+                  Upload Header .PNG Overlay
+                </button>
+                <button id="btnClearHeaderPng" class="btn btn-ghost btn-xs hidden" type="button">Remove</button>
+                <p id="headerPngName" class="muted small">Transparent PNG banner placed at the top</p>
+              </div>
+              <div class="slider-grid">
+                <label class="field">
+                  <span>Height (<span id="headerPngHeightVal">160</span>px)</span>
+                  <input id="headerPngHeight" type="range" min="80" max="360" value="160" />
+                </label>
+                <label class="field">
+                  <span>Opacity (<span id="headerPngOpacityVal">100</span>%)</span>
+                  <input id="headerPngOpacity" type="range" min="10" max="100" value="100" />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Footer Config -->
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Theater Footer</h2>
+              <select id="footerMode" class="select select-sm">
+                <option value="text">Minimal Text</option>
+                <option value="png">PNG Overlay</option>
+                <option value="text_and_png">Text + PNG</option>
+                <option value="none">None</option>
+              </select>
+            </div>
+
+            <div id="footerTextControls" class="form-grid">
+              <label class="field">
+                <span>Footer Left (Address / Screens)</span>
+                <input id="footerLeft" class="input" type="text" placeholder="124 Cinema Ave • Dolby Atmos" />
+              </label>
+              <label class="field">
+                <span>Footer Right (Booking / Contact)</span>
+                <input id="footerRight" class="input" type="text" placeholder="Book at grandcinema.com • @grandcinema" />
+              </label>
+              <label class="field">
+                <span>Optional Center Note</span>
+                <input id="footerNote" class="input" type="text" placeholder="Doors open 15 mins prior to showtime" />
+              </label>
+            </div>
+
+            <div id="footerPngControls" class="form-grid hidden">
+              <div class="dropzone-mini">
+                <input id="footerPngInput" type="file" accept="image/png,image/webp" class="hidden-file" />
+                <button id="btnUploadFooterPng" class="btn btn-secondary btn-sm" type="button">
+                  Upload Footer .PNG Overlay
+                </button>
+                <button id="btnClearFooterPng" class="btn btn-ghost btn-xs hidden" type="button">Remove</button>
+                <p id="footerPngName" class="muted small">Transparent PNG banner placed at the bottom</p>
+              </div>
+              <div class="slider-grid">
+                <label class="field">
+                  <span>Height (<span id="footerPngHeightVal">110</span>px)</span>
+                  <input id="footerPngHeight" type="range" min="60" max="280" value="110" />
+                </label>
+                <label class="field">
+                  <span>Opacity (<span id="footerPngOpacityVal">100</span>%)</span>
+                  <input id="footerPngOpacity" type="range" min="10" max="100" value="100" />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Full 4:5 Frame PNG Overlay -->
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Full 4:5 Frame .PNG Overlay</h2>
+              <span class="badge">Optional</span>
+            </div>
+            <p class="muted small mb-8">
+              Upload a complete transparent 4:5 (.png) theater template that overlays on top of the entire schedule.
+            </p>
+            <div class="upload-inline mb-8">
+              <input id="fullOverlayPngInput" type="file" accept="image/png,image/webp" class="hidden-file" />
+              <button id="btnUploadFullOverlay" class="btn btn-secondary btn-sm" type="button">Upload Frame .PNG</button>
+              <button id="btnClearFullOverlay" class="btn btn-ghost btn-xs hidden" type="button">Remove</button>
+              <span id="fullOverlayName" class="file-label muted">None</span>
+            </div>
+            <div id="fullOverlaySliders" class="slider-grid hidden">
+              <label class="field">
+                <span>Overlay Opacity (<span id="fullOverlayOpacityVal">100</span>%)</span>
+                <input id="fullOverlayOpacity" type="range" min="10" max="100" value="100" />
+              </label>
+              <label class="field">
+                <span>Content Safe Top/Bottom (<span id="overlayPaddingVal">0</span>px)</span>
+                <input id="overlaySafePadding" type="range" min="0" max="240" value="0" />
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: DESIGN & EXPORT -->
+        <section id="tab-design" class="tab-panel">
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Theme &amp; Layout</h2>
+            </div>
+
+            <div class="form-grid">
+              <label class="field">
+                <span>Visual Theme</span>
+                <select id="themeSelect" class="select">
+                  <option value="midnight">Midnight Cinema (Gold on Obsidian)</option>
+                  <option value="editorial">Editorial Minimal (Clean Ivory)</option>
+                  <option value="neon">Neon Marquee (Crimson &amp; Slate)</option>
+                  <option value="velvet">Velvet Premiere (Burgundy &amp; Champagne)</option>
+                  <option value="custom">Custom Colors</option>
+                </select>
+              </label>
+
+              <div id="customColorsGrid" class="color-grid hidden">
+                <label class="color-field">
+                  <span>Background</span>
+                  <input id="colorBg" type="color" value="#0b0e17" />
+                </label>
+                <label class="color-field">
+                  <span>Card</span>
+                  <input id="colorCard" type="color" value="#141928" />
+                </label>
+                <label class="color-field">
+                  <span>Accent</span>
+                  <input id="colorAccent" type="color" value="#e8b85a" />
+                </label>
+                <label class="color-field">
+                  <span>Text</span>
+                  <input id="colorText" type="color" value="#f5f7fa" />
+                </label>
+              </div>
+
+              <div class="field-row-2">
+                <label class="field">
+                  <span>Layout Mode</span>
+                  <select id="layoutMode" class="select">
+                    <option value="auto">Auto (Smart Fit)</option>
+                    <option value="rows">Editorial Rows</option>
+                    <option value="grid2">Poster Grid (2 Columns)</option>
+                    <option value="grid3">Poster Grid (3 Columns)</option>
+                    <option value="spotlight">Spotlight + Grid</option>
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>Display Font</span>
+                  <select id="fontFamily" class="select">
+                    <option value="Cinzel">Cinzel (Classic Cinema)</option>
+                    <option value="Bebas Neue">Bebas Neue (Bold Marquee)</option>
+                    <option value="Playfair Display">Playfair Display (Editorial)</option>
+                    <option value="Plus Jakarta Sans">Plus Jakarta (Modern Sans)</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="field-row-2">
+                <label class="field">
+                  <span>Timing Pill Style</span>
+                  <select id="pillStyle" class="select">
+                    <option value="filled">Accent Filled</option>
+                    <option value="outlined">Clean Outlined</option>
+                    <option value="soft">Soft Tinted</option>
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>Poster Radius (<span id="posterRadiusVal">14</span>px)</span>
+                  <input id="posterRadius" type="range" min="0" max="28" value="14" />
+                </label>
+              </div>
+
+              <div class="checkbox-row">
+                <label class="checkbox-label">
+                  <input id="showMetaBadges" type="checkbox" checked />
+                  <span>Show format / rating / runtime tags</span>
+                </label>
+                <label class="checkbox-label">
+                  <input id="showCinemaGrain" type="checkbox" checked />
+                  <span>Subtle ambient spotlight glow</span>
+                </label>
+              </div>
+
+              <div class="field">
+                <span>Optional Background Image</span>
+                <div class="upload-inline">
+                  <input id="bgImageInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden-file" />
+                  <button id="btnUploadBgImage" class="btn btn-ghost btn-xs" type="button">Upload BG</button>
+                  <button id="btnClearBgImage" class="btn btn-ghost btn-xs hidden" type="button">Remove</button>
+                  <span id="bgImageName" class="file-label muted">Default theme background</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Export Panel -->
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Export 4:5 Image</h2>
+              <span class="badge accent">4 : 5 Ratio</span>
+            </div>
+
+            <div class="form-grid">
+              <div class="field-row-2">
+                <label class="field">
+                  <span>File Format</span>
+                  <select id="exportFormat" class="select">
+                    <option value="png">PNG (.png — Lossless)</option>
+                    <option value="jpeg">JPG (.jpg — Compact)</option>
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>Resolution (4:5)</span>
+                  <select id="exportScale" class="select">
+                    <option value="1">1080 × 1350 px (Standard)</option>
+                    <option value="2">2160 × 2700 px (Ultra HD 2×)</option>
+                  </select>
+                </label>
+              </div>
+
+              <label id="jpgQualityField" class="field hidden">
+                <span>JPG Quality (<span id="jpgQualityVal">94</span>%)</span>
+                <input id="jpgQuality" type="range" min="70" max="100" value="94" />
+              </label>
+
+              <label class="field">
+                <span>File Name</span>
+                <input id="exportFilename" class="input" type="text" value="movie-schedule-4x5" />
+              </label>
+
+              <button id="btnExportMain" class="btn btn-primary btn-lg" type="button">
+                Download 4:5 Image
+              </button>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Right Live Preview Stage -->
+      <section class="preview-stage">
+        <div class="preview-toolbar">
+          <div class="preview-meta">
+            <span class="pill-info">Aspect Ratio: <strong>4:5</strong></span>
+            <span id="previewResolutionLabel" class="pill-info">1080 × 1350 px</span>
+            <span id="previewMovieSummary" class="pill-info">0 movies</span>
+          </div>
+          <label class="checkbox-label small">
+            <input id="toggleSafeGuides" type="checkbox" />
+            <span>Show 4:5 safe guides</span>
+          </label>
+        </div>
+
+        <div class="canvas-wrapper">
+          <div class="canvas-frame">
+            <canvas id="scheduleCanvas" width="1080" height="1350"></canvas>
+            <div id="safeGuidesOverlay" class="safe-guides hidden" aria-hidden="true"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- TMDB API Key Modal -->
+  <div id="tmdbModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="tmdbModalTitle">
+    <div class="modal-backdrop" data-close-modal="tmdbModal"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="tmdbModalTitle">Configure TMDB API Key</h3>
+        <button class="icon-btn" data-close-modal="tmdbModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted small">
+          Enter your free TMDB v3 API Key or v4 Read Access Token to search movies and fetch official posters.
+          Get one at <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noreferrer">themoviedb.org/settings/api</a>.
+        </p>
+        <label class="field mt-12">
+          <span>TMDB API Key or Read Access Token</span>
+          <input id="tmdbApiKeyInput" class="input" type="password" placeholder="Paste key or eyJ... token" />
+        </label>
+        <label class="checkbox-label mt-10">
+          <input id="persistKeyToEnv" type="checkbox" checked />
+          <span>Save to local <code>.env</code> file (stays private on this device)</span>
+        </label>
+        <p id="tmdbKeyFeedback" class="feedback-msg hidden"></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" data-close-modal="tmdbModal" type="button">Cancel</button>
+        <button id="btnSaveTmdbKey" class="btn btn-primary" type="button">Verify &amp; Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Poster Picker Modal -->
+  <div id="posterModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="posterModalTitle">
+    <div class="modal-backdrop" data-close-modal="posterModal"></div>
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3 id="posterModalTitle">Choose Movie Poster</h3>
+        <button class="icon-btn" data-close-modal="posterModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="custom-poster-box">
+          <div>
+            <strong>Upload Custom Poster</strong>
+            <p class="muted small">Use your own JPG, PNG, or WebP poster (great when TMDB poster is missing or regional).</p>
+          </div>
+          <div>
+            <input id="modalCustomPosterInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden-file" />
+            <button id="btnModalUploadPoster" class="btn btn-secondary btn-sm" type="button">Choose Image File</button>
+          </div>
+        </div>
+
+        <div class="panel-section-title mt-16">
+          <span>TMDB Posters</span>
+          <span id="modalPosterCount" class="muted small"></span>
+        </div>
+        <div id="modalPosterGrid" class="poster-picker-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Presets Modal -->
+  <div id="presetsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="presetsModalTitle">
+    <div class="modal-backdrop" data-close-modal="presetsModal"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="presetsModalTitle">Theater &amp; Schedule Presets</h3>
+        <button class="icon-btn" data-close-modal="presetsModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="search-row">
+          <input id="presetNameInput" class="input" type="text" placeholder="Preset name (e.g., Grand Cinema Weekend)" />
+          <button id="btnSavePreset" class="btn btn-primary btn-sm" type="button">Save Current</button>
+        </div>
+        <div id="presetsList" class="presets-list mt-12"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/static/js/renderer.js"></script>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
