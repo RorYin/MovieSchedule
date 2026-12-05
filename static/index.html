@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Cinzel:wght@600;700;800&family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700&family=Montserrat:wght@600;700;800&family=Oswald:wght@500;600;700&family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Poppins:wght@600;700;800&family=Syne:wght@700;800&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Anton&family=Archivo+Black&family=Barlow+Condensed:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,600;1,700&family=Bebas+Neue&family=Big+Shoulders+Display:wght@700;800;900&family=Black+Ops+One&family=Bungee&family=Cinzel:wght@400;500;600;700;800;900&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600;1,700&family=Inter:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,600;1,700&family=Kanit:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,600;1,700&family=Montserrat:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,600;1,700&family=Oswald:wght@400;500;600;700&family=Passion+One:wght@700;900&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,600;1,700&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,600;1,700&family=Poppins:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,600;1,700&family=Rubik:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,600;1,700&family=Russo+One&family=Staatliches&family=Syne:wght@700;800&family=Teko:wght@600;700&family=Unbounded:wght@700;800;900&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="/static/css/styles.css" />
@@ -188,70 +188,153 @@
             </div>
 
             <div id="headerTextControls" class="form-grid">
-              <div class="field-row-2">
+              <!-- Group 1: Main Title & Logo -->
+              <div class="config-group">
+                <div class="config-group-title">Main Title &amp; Logo</div>
+                <div class="field-row-2">
+                  <label class="field">
+                    <span>Theater Name</span>
+                    <input id="theaterName" class="input" type="text" placeholder="GRAND CINEMA" />
+                  </label>
+                  <label class="field">
+                    <span>Alignment</span>
+                    <select id="headerAlign" class="select">
+                      <option value="center">Centered (Logo Beside Title)</option>
+                      <option value="center_stacked">Centered (Logo on Top, Text Below)</option>
+                      <option value="left">Left Aligned</option>
+                    </select>
+                  </label>
+                </div>
                 <label class="field">
-                  <span>Theater Name</span>
-                  <input id="theaterName" class="input" type="text" placeholder="GRAND CINEMA" />
-                </label>
-                <label class="field">
-                  <span>Alignment</span>
-                  <select id="headerAlign" class="select">
-                    <option value="center">Centered (Logo Beside Title)</option>
-                    <option value="center_stacked">Centered (Logo on Top, Text Below)</option>
-                    <option value="left">Left Aligned</option>
+                  <span>Main Title Font (Bold Only)</span>
+                  <select id="headerFontFamily" class="select">
+                    <option value="Bebas Neue">Bebas Neue — Bold Tall Marquee</option>
+                    <option value="Anton">Anton — Ultra-Heavy Impact</option>
+                    <option value="Oswald">Oswald Bold — Condensed Poster</option>
+                    <option value="Barlow Condensed">Barlow Condensed Black — Sharp Multiplex</option>
+                    <option value="Big Shoulders Display">Big Shoulders Black — Tall Cinema Block</option>
+                    <option value="Passion One">Passion One Black — Heavy Marquee</option>
+                    <option value="Teko">Teko Bold — Tall Screen Title</option>
+                    <option value="Staatliches">Staatliches — Bold Retro Marquee</option>
+                    <option value="Archivo Black">Archivo Black — Wide Heavy Sans</option>
+                    <option value="Montserrat">Montserrat Black — Bold Geometric</option>
+                    <option value="Poppins">Poppins ExtraBold — Bold Rounded</option>
+                    <option value="Kanit">Kanit ExtraBold — Bold Sleek Modern</option>
+                    <option value="Rubik">Rubik Black — Heavy Rounded</option>
+                    <option value="Unbounded">Unbounded Black — Wide Futuristic</option>
+                    <option value="Syne">Syne ExtraBold — Avant-Garde Heavy</option>
+                    <option value="Russo One">Russo One — Bold Action Block</option>
+                    <option value="Black Ops One">Black Ops One — Heavy Stencil</option>
+                    <option value="Bungee">Bungee — Bold Poster Block</option>
+                    <option value="Cinzel">Cinzel Black — Classic Cinema Bold</option>
+                    <option value="Alfa Slab One">Alfa Slab One — Ultra-Bold Slab Serif</option>
                   </select>
                 </label>
-              </div>
-              <label class="field">
-                <span>Subtitle / Location / Screens</span>
-                <input id="theaterSubtitle" class="input" type="text" placeholder="DOWNTOWN • SCREEN 1, 2 &amp; IMAX" />
-              </label>
-              <div class="field-row-2">
-                <label class="field">
-                  <span>From Date</span>
-                  <input id="scheduleFromDate" class="input" type="date" />
-                </label>
-                <label class="field">
-                  <span>End Date (Optional)</span>
-                  <input id="scheduleToDate" class="input" type="date" />
-                </label>
-              </div>
-              <div class="field-row">
-                <label class="field flex-1">
-                  <span>Custom Date Override (Optional)</span>
-                  <input id="scheduleDateText" class="input" type="text" placeholder="Auto-formatted from dates above" />
-                </label>
-                <button id="btnTodayDate" class="btn btn-ghost btn-xs align-end" type="button">Today</button>
-                <button id="btnClearEndDate" class="btn btn-ghost btn-xs align-end" type="button">Clear End</button>
-              </div>
-              <div class="field">
-                <span>Optional Theater Logo (PNG/JPG)</span>
-                <div class="upload-inline">
-                  <input id="headerLogoInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden-file" />
-                  <button id="btnUploadHeaderLogo" class="btn btn-ghost btn-xs" type="button">Upload Logo</button>
-                  <button id="btnClearHeaderLogo" class="btn btn-ghost btn-xs hidden" type="button">Remove</button>
-                  <span id="headerLogoName" class="file-label muted">No logo</span>
+                <div class="slider-grid">
+                  <label class="field">
+                    <span>Main Title Size (<span id="headerFontSizeVal">42</span>px)</span>
+                    <input id="headerFontSize" type="range" min="26" max="66" value="42" />
+                  </label>
+                  <label class="field">
+                    <span>Letter Spacing (<span id="headerLetterSpacingVal">1</span>px)</span>
+                    <input id="headerLetterSpacing" type="range" min="-2" max="16" step="0.5" value="1" />
+                  </label>
+                </div>
+                <div class="field">
+                  <span>Optional Theater Logo (PNG/JPG)</span>
+                  <div class="upload-inline">
+                    <input id="headerLogoInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden-file" />
+                    <button id="btnUploadHeaderLogo" class="btn btn-ghost btn-xs" type="button">Upload Logo</button>
+                    <button id="btnClearHeaderLogo" class="btn btn-ghost btn-xs hidden" type="button">Remove</button>
+                    <span id="headerLogoName" class="file-label muted">No logo</span>
+                  </div>
                 </div>
               </div>
-              <div class="slider-grid">
+
+              <!-- Group 2: Subtitle Styling -->
+              <div class="config-group">
+                <div class="config-group-title">Subtitle Styling</div>
                 <label class="field">
-                  <span>Header Font Size (<span id="headerFontSizeVal">42</span>px)</span>
-                  <input id="headerFontSize" type="range" min="26" max="66" value="42" />
+                  <span>Subtitle / Location / Screens</span>
+                  <input id="theaterSubtitle" class="input" type="text" placeholder="DOWNTOWN • SCREEN 1, 2 &amp; IMAX" />
                 </label>
+                <div class="field-row-2">
+                  <label class="field">
+                    <span>Subtitle Font</span>
+                    <select id="subtitleFontFamily" class="select">
+                      <option value="Plus Jakarta Sans">Plus Jakarta Sans</option>
+                      <option value="Inter">Inter</option>
+                      <option value="Montserrat">Montserrat</option>
+                      <option value="Poppins">Poppins</option>
+                      <option value="Barlow Condensed">Barlow Condensed</option>
+                      <option value="Oswald">Oswald</option>
+                      <option value="Kanit">Kanit</option>
+                      <option value="Rubik">Rubik</option>
+                      <option value="Cinzel">Cinzel</option>
+                      <option value="Playfair Display">Playfair Display</option>
+                      <option value="Cormorant Garamond">Cormorant Garamond</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Subtitle Style</span>
+                    <select id="subtitleFontStyle" class="select">
+                      <option value="400">Regular</option>
+                      <option value="500">Medium</option>
+                      <option value="600">SemiBold</option>
+                      <option value="700">Bold</option>
+                      <option value="800">ExtraBold</option>
+                      <option value="italic 400">Italic</option>
+                      <option value="italic 600">SemiBold Italic</option>
+                      <option value="italic 700">Bold Italic</option>
+                    </select>
+                  </label>
+                </div>
                 <label class="field">
-                  <span>Letter Spacing (<span id="headerLetterSpacingVal">1</span>px)</span>
-                  <input id="headerLetterSpacing" type="range" min="-2" max="16" step="0.5" value="1" />
+                  <span>Subtitle Size (<span id="subtitleFontSizeVal">16</span>px)</span>
+                  <input id="subtitleFontSize" type="range" min="11" max="34" value="16" />
                 </label>
               </div>
-              <div class="slider-grid">
+
+              <!-- Group 3: Header Spacing -->
+              <div class="config-group">
+                <div class="config-group-title">Header Spacing</div>
+                <div class="slider-grid">
+                  <label class="field">
+                    <span>Title ↔ Subtitle Gap (<span id="headerSubtitleGapVal">6</span>px)</span>
+                    <input id="headerSubtitleGap" type="range" min="-10" max="48" value="6" />
+                  </label>
+                  <label class="field">
+                    <span>Section Vertical Gap (<span id="headerGapYVal">6</span>px)</span>
+                    <input id="headerGapY" type="range" min="0" max="36" value="6" />
+                  </label>
+                </div>
                 <label class="field">
-                  <span>Horizontal Gap (<span id="headerGapXVal">16</span>px)</span>
+                  <span>Logo ↔ Title Gap (<span id="headerGapXVal">16</span>px)</span>
                   <input id="headerGapX" type="range" min="0" max="48" value="16" />
                 </label>
-                <label class="field">
-                  <span>Vertical Gap (<span id="headerGapYVal">6</span>px)</span>
-                  <input id="headerGapY" type="range" min="0" max="36" value="6" />
-                </label>
+              </div>
+
+              <!-- Group 4: Schedule Dates -->
+              <div class="config-group">
+                <div class="config-group-title">Schedule Dates</div>
+                <div class="field-row-2">
+                  <label class="field">
+                    <span>From Date</span>
+                    <input id="scheduleFromDate" class="input" type="date" />
+                  </label>
+                  <label class="field">
+                    <span>End Date (Optional)</span>
+                    <input id="scheduleToDate" class="input" type="date" />
+                  </label>
+                </div>
+                <div class="field-row">
+                  <label class="field flex-1">
+                    <span>Custom Date Override (Optional)</span>
+                    <input id="scheduleDateText" class="input" type="text" placeholder="Auto-formatted from dates above" />
+                  </label>
+                  <button id="btnTodayDate" class="btn btn-ghost btn-xs align-end" type="button">Today</button>
+                  <button id="btnClearEndDate" class="btn btn-ghost btn-xs align-end" type="button">Clear End</button>
+                </div>
               </div>
             </div>
 
@@ -471,7 +554,7 @@
                 </label>
 
                 <label class="field">
-                  <span>Display Font</span>
+                  <span>Movie Title Font</span>
                   <select id="fontFamily" class="select">
                     <option value="Cinzel">Cinzel (Classic Cinema)</option>
                     <option value="Bebas Neue">Bebas Neue (Bold Marquee)</option>

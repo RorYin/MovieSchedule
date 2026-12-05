@@ -52,8 +52,13 @@
         fromDate: getTodayIso(),
         toDate: "",
         dateText: "",
+        fontFamily: "Cinzel",
         fontSize: 42,
         letterSpacing: 1,
+        subtitleFontFamily: "Plus Jakarta Sans",
+        subtitleFontStyle: "600",
+        subtitleFontSize: 16,
+        subtitleGap: 6,
         gapX: 16,
         gapY: 6,
         logoDataUrl: "",
@@ -1221,6 +1226,12 @@
     document.getElementById("bgImageName").textContent = state.design.bgImageName || "Default theme background";
   }
 
+  function setSelectValueWithFallback(selectId, desiredValue, fallbackValue) {
+    const sel = document.getElementById(selectId);
+    const hasOpt = Array.from(sel.options).some((opt) => opt.value === desiredValue);
+    sel.value = hasOpt ? desiredValue : fallbackValue;
+  }
+
   function populateFormFromState() {
     document.getElementById("headerMode").value = state.header.mode;
     document.getElementById("headerAlign").value = state.header.align || "center";
@@ -1229,10 +1240,30 @@
     document.getElementById("scheduleFromDate").value = state.header.fromDate || "";
     document.getElementById("scheduleToDate").value = state.header.toDate || "";
     document.getElementById("scheduleDateText").value = state.header.dateText || "";
+    setSelectValueWithFallback(
+      "headerFontFamily",
+      state.header.fontFamily || state.design.fontFamily || "Cinzel",
+      "Cinzel"
+    );
     document.getElementById("headerFontSize").value = state.header.fontSize ?? 42;
     document.getElementById("headerFontSizeVal").textContent = state.header.fontSize ?? 42;
     document.getElementById("headerLetterSpacing").value = state.header.letterSpacing ?? 1;
     document.getElementById("headerLetterSpacingVal").textContent = state.header.letterSpacing ?? 1;
+    setSelectValueWithFallback(
+      "subtitleFontFamily",
+      state.header.subtitleFontFamily || "Plus Jakarta Sans",
+      "Plus Jakarta Sans"
+    );
+    setSelectValueWithFallback(
+      "subtitleFontStyle",
+      state.header.subtitleFontStyle || "600",
+      "600"
+    );
+    document.getElementById("subtitleFontSize").value = state.header.subtitleFontSize ?? 16;
+    document.getElementById("subtitleFontSizeVal").textContent = state.header.subtitleFontSize ?? 16;
+    const subGap = state.header.subtitleGap ?? state.header.gapY ?? 6;
+    document.getElementById("headerSubtitleGap").value = subGap;
+    document.getElementById("headerSubtitleGapVal").textContent = subGap;
     document.getElementById("headerGapX").value = state.header.gapX ?? 16;
     document.getElementById("headerGapXVal").textContent = state.header.gapX ?? 16;
     document.getElementById("headerGapY").value = state.header.gapY ?? 6;
@@ -1316,6 +1347,7 @@
     document.getElementById("scheduleDateText").value = "";
   });
   bindInput("scheduleDateText", "input", (el) => { state.header.dateText = el.value; });
+  bindInput("headerFontFamily", "change", (el) => { state.header.fontFamily = el.value; });
   bindInput("headerFontSize", "input", (el) => {
     state.header.fontSize = Number(el.value);
     document.getElementById("headerFontSizeVal").textContent = el.value;
@@ -1323,6 +1355,16 @@
   bindInput("headerLetterSpacing", "input", (el) => {
     state.header.letterSpacing = Number(el.value);
     document.getElementById("headerLetterSpacingVal").textContent = el.value;
+  });
+  bindInput("subtitleFontFamily", "change", (el) => { state.header.subtitleFontFamily = el.value; });
+  bindInput("subtitleFontStyle", "change", (el) => { state.header.subtitleFontStyle = el.value; });
+  bindInput("subtitleFontSize", "input", (el) => {
+    state.header.subtitleFontSize = Number(el.value);
+    document.getElementById("subtitleFontSizeVal").textContent = el.value;
+  });
+  bindInput("headerSubtitleGap", "input", (el) => {
+    state.header.subtitleGap = Number(el.value);
+    document.getElementById("headerSubtitleGapVal").textContent = el.value;
   });
   bindInput("headerGapX", "input", (el) => {
     state.header.gapX = Number(el.value);
@@ -1608,7 +1650,7 @@
       loadBtn.className = "btn btn-secondary btn-xs";
       loadBtn.textContent = "Load";
       loadBtn.addEventListener("click", () => {
-        state = deepMerge(defaultState(), preset.data);
+        state = mergePresetState(preset.data);
         populateFormFromState();
         renderMoviesList();
         scheduleRender();
@@ -1661,9 +1703,24 @@
     }
   });
 
+  function mergePresetState(rawPreset) {
+    const merged = deepMerge(defaultState(), rawPreset || {});
+    if (!rawPreset?.header?.fontFamily && rawPreset?.design?.fontFamily) {
+      const headerFontSelect = document.getElementById("headerFontFamily");
+      const hasOption = Array.from(headerFontSelect.options).some((opt) => opt.value === rawPreset.design.fontFamily);
+      if (hasOption) {
+        merged.header.fontFamily = rawPreset.design.fontFamily;
+      }
+    }
+    if (rawPreset?.header?.subtitleGap === undefined && rawPreset?.header?.gapY !== undefined) {
+      merged.header.subtitleGap = rawPreset.header.gapY;
+    }
+    return merged;
+  }
+
   // --- Template Folder (template/*.json) Management ---
   function applyTemplateData(rawPreset) {
-    state = deepMerge(defaultState(), rawPreset);
+    state = mergePresetState(rawPreset);
     if (Array.isArray(state.movies)) {
       state.movies = state.movies.map((m) => ({
         ...m,

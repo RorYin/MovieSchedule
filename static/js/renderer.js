@@ -441,15 +441,70 @@ window.CineRenderer = (() => {
     return lines;
   }
 
-  function getDisplayFont(fontName, size, weight = 700) {
-    const condensed = fontName === "Bebas Neue" || fontName === "Oswald" || fontName === "Anton";
-    const serif = fontName === "Cinzel" || fontName === "Playfair Display" || fontName === "Cormorant Garamond";
+  const HEADER_FONT_META = {
+    "Anton": { weight: 400, condensed: true, serif: false },
+    "Bebas Neue": { weight: 400, condensed: true, serif: false },
+    "Oswald": { weight: 700, condensed: true, serif: false },
+    "Barlow Condensed": { weight: 800, condensed: true, serif: false },
+    "Big Shoulders Display": { weight: 800, condensed: true, serif: false },
+    "Passion One": { weight: 900, condensed: true, serif: false },
+    "Teko": { weight: 700, condensed: true, serif: false },
+    "Staatliches": { weight: 400, condensed: true, serif: false },
+    "Archivo Black": { weight: 400, condensed: false, serif: false },
+    "Montserrat": { weight: 900, condensed: false, serif: false },
+    "Poppins": { weight: 800, condensed: false, serif: false },
+    "Kanit": { weight: 800, condensed: false, serif: false },
+    "Rubik": { weight: 800, condensed: false, serif: false },
+    "Unbounded": { weight: 800, condensed: false, serif: false },
+    "Syne": { weight: 800, condensed: false, serif: false },
+    "Russo One": { weight: 400, condensed: false, serif: false },
+    "Black Ops One": { weight: 400, condensed: false, serif: false },
+    "Bungee": { weight: 400, condensed: false, serif: false },
+    "Cinzel": { weight: 800, condensed: false, serif: true },
+    "Alfa Slab One": { weight: 400, condensed: false, serif: true },
+  };
+
+  function resolveHeaderFontName(header, design) {
+    return header?.fontFamily || design?.fontFamily || "Cinzel";
+  }
+
+  function isCondensedFont(fontName) {
+    const meta = HEADER_FONT_META[fontName];
+    if (meta) return meta.condensed;
+    return fontName === "Bebas Neue" || fontName === "Oswald" || fontName === "Anton";
+  }
+
+  function getDisplayFont(fontName, size, weight = 700, style = "normal") {
+    const meta = HEADER_FONT_META[fontName];
+    const condensed = isCondensedFont(fontName);
+    const serif = meta ? meta.serif : (fontName === "Cinzel" || fontName === "Playfair Display" || fontName === "Cormorant Garamond");
     const fallback = condensed
       ? "Impact, sans-serif"
       : serif
         ? 'Georgia, "Times New Roman", serif'
         : '"Plus Jakarta Sans", "Inter", sans-serif';
-    return `${weight} ${size}px "${fontName}", ${fallback}`;
+    const stylePrefix = style === "italic" ? `italic ${weight}` : `${weight}`;
+    return `${stylePrefix} ${size}px "${fontName}", ${fallback}`;
+  }
+
+  function getHeaderFont(fontName, size) {
+    const meta = HEADER_FONT_META[fontName];
+    const weight = meta ? meta.weight : 800;
+    return getDisplayFont(fontName, size, weight);
+  }
+
+  function getSubtitleSize(header) {
+    return Math.max(10, Math.min(40, Number(header?.subtitleFontSize) || 16));
+  }
+
+  function getSubtitleFont(header) {
+    const fontName = header?.subtitleFontFamily || "Plus Jakarta Sans";
+    const rawStyle = String(header?.subtitleFontStyle || "600").trim();
+    const isItalic = rawStyle.startsWith("italic");
+    const weightMatch = rawStyle.match(/(400|500|600|700|800)/);
+    const weight = weightMatch ? Number(weightMatch[1]) : 600;
+    const size = getSubtitleSize(header);
+    return getDisplayFont(fontName, size, weight, isItalic ? "italic" : "normal");
   }
 
   function measureSpacedTextWidth(ctx, text, letterSpacing = 0) {
@@ -805,7 +860,7 @@ window.CineRenderer = (() => {
   }
 
   function getEffectiveHeaderFontSize(header, design) {
-    const isCondensed = design?.fontFamily === "Bebas Neue" || design?.fontFamily === "Oswald" || design?.fontFamily === "Anton";
+    const isCondensed = isCondensedFont(resolveHeaderFontName(header, design));
     const base = Number(header?.fontSize) || 42;
     return isCondensed ? Math.round(base * 1.18) : base;
   }
@@ -837,7 +892,12 @@ window.CineRenderer = (() => {
       const letterSpacing = Number(header.letterSpacing ?? 1);
       const gapX = Math.max(0, Number(header.gapX ?? 16));
       const gapY = Math.max(0, Number(header.gapY ?? 6));
-      const isCondensed = design.fontFamily === "Bebas Neue" || design.fontFamily === "Oswald" || design.fontFamily === "Anton";
+      const subtitleGap = header.subtitleGap !== undefined && header.subtitleGap !== ""
+        ? Number(header.subtitleGap)
+        : gapY;
+      const subtitleSize = getSubtitleSize(header);
+      const subtitleFont = getSubtitleFont(header);
+      const headerFontName = resolveHeaderFontName(header, design);
 
       if (align === "center" || align === "center_stacked") {
         let curY = align === "center_stacked" ? 26 : 32;
@@ -853,15 +913,15 @@ window.CineRenderer = (() => {
           if (theaterName) {
             ctx.save();
             ctx.fillStyle = palette.text;
-            ctx.font = getDisplayFont(design.fontFamily, fontSize, 700);
+            ctx.font = getHeaderFont(headerFontName, fontSize);
             ctx.textBaseline = "top";
             drawSpacedText(ctx, theaterName, BASE_WIDTH / 2, curY, letterSpacing, BASE_WIDTH - padX * 2, "center");
             ctx.restore();
-            curY += fontSize + 4 + gapY;
+            curY += fontSize + 4 + (subtitle ? subtitleGap : gapY);
           }
         } else {
           ctx.save();
-          ctx.font = getDisplayFont(design.fontFamily, fontSize, 700);
+          ctx.font = getHeaderFont(headerFontName, fontSize);
           const rawTitleW = measureSpacedTextWidth(ctx, theaterName, letterSpacing);
           const titleMaxW = 780;
           const titleW = Math.min(titleMaxW, rawTitleW);
@@ -882,17 +942,17 @@ window.CineRenderer = (() => {
           }
           ctx.restore();
 
-          curY += Math.max(logoH ? logoH : 0, fontSize + 4) + gapY;
+          curY += Math.max(logoH ? logoH : 0, fontSize + 4) + (subtitle ? subtitleGap : gapY);
         }
 
         if (subtitle) {
           ctx.save();
           ctx.fillStyle = palette.muted;
-          ctx.font = '600 15.5px "Plus Jakarta Sans", "Inter", sans-serif';
+          ctx.font = subtitleFont;
           ctx.textBaseline = "top";
           drawSpacedText(ctx, subtitle, BASE_WIDTH / 2, curY, Math.max(0, letterSpacing * 0.35), BASE_WIDTH - padX * 2, "center");
           ctx.restore();
-          curY += 20 + gapY;
+          curY += Math.round(subtitleSize * 1.25) + gapY;
         }
 
         if (dateText) {
@@ -970,18 +1030,21 @@ window.CineRenderer = (() => {
         ctx.save();
         ctx.fillStyle = palette.text;
         const fontSize = getEffectiveHeaderFontSize(header, design);
-        ctx.font = getDisplayFont(design.fontFamily, fontSize, 700);
+        ctx.font = getHeaderFont(headerFontName, fontSize);
         ctx.textBaseline = "top";
         drawSpacedText(ctx, theaterName, textX, topY, letterSpacing, Math.max(200, titleMaxW), "left");
 
+        const titleVisualBottom = topY + Math.round(fontSize * 0.96);
+        let subtitleY = titleVisualBottom;
         if (subtitle) {
+          subtitleY = titleVisualBottom + subtitleGap;
           ctx.fillStyle = palette.muted;
-          ctx.font = '600 16px "Plus Jakarta Sans", "Inter", sans-serif';
+          ctx.font = subtitleFont;
           drawSpacedText(
             ctx,
             subtitle,
             textX,
-            topY + (isCondensed ? 48 : 40) + gapY,
+            subtitleY,
             Math.max(0, letterSpacing * 0.35),
             BASE_WIDTH - padX - textX,
             "left"
@@ -989,7 +1052,11 @@ window.CineRenderer = (() => {
         }
         ctx.restore();
 
-        const lineY = topY + 76 + gapY;
+        const contentBottomY = subtitle
+          ? subtitleY + Math.round(subtitleSize * 1.25)
+          : titleVisualBottom;
+        const logoBottomY = logoImg ? topY + 70 : topY;
+        const lineY = Math.max(logoBottomY, contentBottomY) + 10 + gapY;
         ctx.save();
         ctx.strokeStyle = palette.divider;
         ctx.lineWidth = 1.5;
@@ -2228,9 +2295,25 @@ window.CineRenderer = (() => {
       canvas.height = targetH;
     }
 
-    if (document.fonts && document.fonts.ready) {
+    if (document.fonts) {
       try {
-        await document.fonts.ready;
+        if (typeof document.fonts.load === "function") {
+          const headerFontName = resolveHeaderFontName(state.header, state.design);
+          const headerFontSpec = getHeaderFont(headerFontName, getEffectiveHeaderFontSize(state.header, state.design));
+          const subtitleFontSpec = getSubtitleFont(state.header);
+          const titleFontSpec = getDisplayFont(state.design?.fontFamily || "Cinzel", 32, 700);
+          await Promise.race([
+            Promise.allSettled([
+              document.fonts.load(headerFontSpec, state.header?.theaterName || "THEATER"),
+              document.fonts.load(subtitleFontSpec, state.header?.subtitle || "SUBTITLE"),
+              document.fonts.load(titleFontSpec, "MOVIE"),
+            ]),
+            new Promise((resolve) => setTimeout(resolve, 1500)),
+          ]);
+        }
+        if (document.fonts.ready) {
+          await document.fonts.ready;
+        }
       } catch (_) {
         // Ignore font check errors
       }
