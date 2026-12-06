@@ -160,6 +160,32 @@
             <div id="tmdbResults" class="tmdb-results hidden"></div>
           </div>
 
+          <div class="panel-card">
+            <div class="panel-card-header">
+              <h2>Schedule Dates</h2>
+              <div class="inline-actions">
+                <button id="btnTodayDate" class="btn btn-ghost btn-xs" type="button">Today</button>
+                <button id="btnClearEndDate" class="btn btn-ghost btn-xs" type="button">Clear End</button>
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="field-row-2">
+                <label class="field">
+                  <span>From Date</span>
+                  <input id="scheduleFromDate" class="input" type="date" />
+                </label>
+                <label class="field">
+                  <span>End Date (Optional)</span>
+                  <input id="scheduleToDate" class="input" type="date" />
+                </label>
+              </div>
+              <label class="field">
+                <span>Custom Date Override (Optional)</span>
+                <input id="scheduleDateText" class="input" type="text" placeholder="Auto-formatted from dates above" />
+              </label>
+            </div>
+          </div>
+
           <div class="panel-section-title">
             <span>Scheduled Movies (<span id="movieCountBadge">0</span>)</span>
             <button id="btnClearMovies" class="btn-link danger" type="button">Clear all</button>
@@ -312,29 +338,6 @@
                   <span>Logo ↔ Title Gap (<span id="headerGapXVal">16</span>px)</span>
                   <input id="headerGapX" type="range" min="0" max="48" value="16" />
                 </label>
-              </div>
-
-              <!-- Group 4: Schedule Dates -->
-              <div class="config-group">
-                <div class="config-group-title">Schedule Dates</div>
-                <div class="field-row-2">
-                  <label class="field">
-                    <span>From Date</span>
-                    <input id="scheduleFromDate" class="input" type="date" />
-                  </label>
-                  <label class="field">
-                    <span>End Date (Optional)</span>
-                    <input id="scheduleToDate" class="input" type="date" />
-                  </label>
-                </div>
-                <div class="field-row">
-                  <label class="field flex-1">
-                    <span>Custom Date Override (Optional)</span>
-                    <input id="scheduleDateText" class="input" type="text" placeholder="Auto-formatted from dates above" />
-                  </label>
-                  <button id="btnTodayDate" class="btn btn-ghost btn-xs align-end" type="button">Today</button>
-                  <button id="btnClearEndDate" class="btn btn-ghost btn-xs align-end" type="button">Clear End</button>
-                </div>
               </div>
             </div>
 
