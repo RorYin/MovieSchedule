@@ -845,7 +845,7 @@
 
       const formatSelect = document.createElement("select");
       formatSelect.className = "select select-xs";
-      const formatOptions = ["2D", "3D", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D", "DOLBY ATMOS"];
+      const formatOptions = ["2D", "3D", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D"];
       const currentFormat = movie.format || "2D";
       if (!formatOptions.includes(currentFormat)) {
         formatOptions.unshift(currentFormat);
