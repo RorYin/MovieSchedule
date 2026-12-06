@@ -272,28 +272,61 @@ window.CineRenderer = (() => {
     ctx.restore();
   }
 
-  function drawFlatRatioBadge(ctx, x, y, w, h, palette) {
-    // Styled like a crisp top-right "NEW" tag overlay on the poster
-    const label = "FLAT RATIO";
-    const fontSize = Math.max(10.5, Math.min(16, Math.round(w * 0.056)));
-    ctx.save();
+  const POSTER_BADGE_STYLES = {
+    premiere: {
+      label: "PREMIERE SHOW",
+      topColor: "#ef1818",
+      bottomColor: "#b80000",
+      glowColor: "rgba(239, 24, 24, 0.55)",
+      textColor: "#ffffff",
+      borderWidth: 1.5,
+      borderColor: "rgba(255, 255, 255, 0.85)",
+    },
+    flatRatio: {
+      label: "FLAT RATIO",
+      topColor: "#fff033",
+      bottomColor: "#ffca00",
+      glowColor: "rgba(255, 224, 0, 0.55)",
+      textColor: "#111111",
+      borderWidth: 1.6,
+      borderColor: "rgba(255, 255, 255, 0.88)",
+    },
+    threeD: {
+      label: "3D",
+      topColor: "#0ea5e9",
+      bottomColor: "#0369a1",
+      glowColor: "rgba(14, 165, 233, 0.55)",
+      textColor: "#ffffff",
+      borderWidth: 1.6,
+      borderColor: "rgba(255, 255, 255, 0.88)",
+    },
+  };
+
+  function isMovie3D(movie) {
+    return /\b3D\b/i.test(String(movie?.format || ""));
+  }
+
+  function measurePosterBadge(ctx, label, fontSize) {
     ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", "Inter", sans-serif`;
     const textW = ctx.measureText(label).width;
     const padX = Math.max(8, Math.round(fontSize * 0.72));
-    const badgeW = textW + padX * 2;
-    const badgeH = Math.round(fontSize * 1.75);
-    const margin = Math.max(7, Math.round(w * 0.038));
+    return {
+      width: textW + padX * 2,
+      height: Math.round(fontSize * 1.75),
+    };
+  }
 
-    const bx = x + w - badgeW - margin;
-    const by = y + margin;
+  function drawPosterBadgeAt(ctx, bx, by, badgeW, badgeH, style, fontSize) {
+    ctx.save();
+    ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", "Inter", sans-serif`;
 
-    ctx.shadowColor = "rgba(255, 224, 0, 0.55)";
+    ctx.shadowColor = style.glowColor;
     ctx.shadowBlur = 14;
     ctx.shadowOffsetY = 2;
 
     const badgeGrad = ctx.createLinearGradient(bx, by, bx, by + badgeH);
-    badgeGrad.addColorStop(0, "#fff033");
-    badgeGrad.addColorStop(1, "#ffca00");
+    badgeGrad.addColorStop(0, style.topColor);
+    badgeGrad.addColorStop(1, style.bottomColor);
 
     roundedRectPath(ctx, bx, by, badgeW, badgeH, Math.min(8, badgeH * 0.35));
     ctx.fillStyle = badgeGrad;
@@ -302,57 +335,86 @@ window.CineRenderer = (() => {
     ctx.shadowColor = "rgba(0, 0, 0, 0.5)";
     ctx.shadowBlur = 6;
     ctx.shadowOffsetY = 2;
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.88)";
+    ctx.lineWidth = style.borderWidth;
+    ctx.strokeStyle = style.borderColor;
     ctx.stroke();
 
     ctx.shadowColor = "transparent";
-    ctx.fillStyle = "#111111";
+    ctx.fillStyle = style.textColor;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(label, bx + badgeW / 2, by + badgeH / 2 + 0.5);
+    ctx.fillText(style.label, bx + badgeW / 2, by + badgeH / 2 + 0.5);
     ctx.restore();
   }
 
   function drawPremiereShowBadge(ctx, x, y, w, h) {
-    const label = "PREMIERE SHOW";
+    const style = POSTER_BADGE_STYLES.premiere;
     const fontSize = Math.max(10, Math.min(15.5, Math.round(w * 0.052)));
-    ctx.save();
-    ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", "Inter", sans-serif`;
-    const textW = ctx.measureText(label).width;
-    const padX = Math.max(8, Math.round(fontSize * 0.72));
-    const badgeW = textW + padX * 2;
-    const badgeH = Math.round(fontSize * 1.75);
     const margin = Math.max(7, Math.round(w * 0.038));
+
+    ctx.save();
+    const { width: badgeW, height: badgeH } = measurePosterBadge(ctx, style.label, fontSize);
+    ctx.restore();
 
     const bx = x + margin;
     const by = y + margin;
+    drawPosterBadgeAt(ctx, bx, by, badgeW, badgeH, style, fontSize);
+    return { rightX: bx + badgeW, bottomY: by + badgeH };
+  }
 
-    ctx.shadowColor = "rgba(239, 24, 24, 0.55)";
-    ctx.shadowBlur = 14;
-    ctx.shadowOffsetY = 2;
+  function drawTopRightPosterBadges(ctx, movie, x, y, w, h, leftOccupied = null) {
+    const styles = [];
+    if (isMovie3D(movie)) {
+      styles.push(POSTER_BADGE_STYLES.threeD);
+    }
+    if (movie.isDciFlat || movie.isFlatRatio) {
+      styles.push(POSTER_BADGE_STYLES.flatRatio);
+    }
+    if (!styles.length) return;
 
-    const badgeGrad = ctx.createLinearGradient(bx, by, bx, by + badgeH);
-    badgeGrad.addColorStop(0, "#ef1818");
-    badgeGrad.addColorStop(1, "#b80000");
+    const fontSize = Math.max(10.5, Math.min(16, Math.round(w * 0.056)));
+    const margin = Math.max(7, Math.round(w * 0.038));
+    const gap = Math.max(5, Math.round(fontSize * 0.4));
 
-    roundedRectPath(ctx, bx, by, badgeW, badgeH, Math.min(8, badgeH * 0.35));
-    ctx.fillStyle = badgeGrad;
-    ctx.fill();
-
-    ctx.shadowColor = "rgba(0, 0, 0, 0.5)";
-    ctx.shadowBlur = 6;
-    ctx.shadowOffsetY = 2;
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
-    ctx.stroke();
-
-    ctx.shadowColor = "transparent";
-    ctx.fillStyle = "#ffffff";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(label, bx + badgeW / 2, by + badgeH / 2 + 0.5);
+    ctx.save();
+    const measured = styles.map((style) => ({
+      style,
+      ...measurePosterBadge(ctx, style.label, fontSize),
+    }));
     ctx.restore();
+
+    const totalRowW = measured.reduce((sum, item) => sum + item.width, 0) + gap * (measured.length - 1);
+    const maxRowW = Math.max(0, w - margin * 2);
+    let rowY = y + margin;
+
+    if (leftOccupied && x + w - margin - totalRowW < leftOccupied.rightX + gap) {
+      rowY = leftOccupied.bottomY + gap;
+    }
+
+    if (totalRowW <= maxRowW || measured.length === 1) {
+      let curRight = x + w - margin;
+      for (let i = measured.length - 1; i >= 0; i -= 1) {
+        const item = measured[i];
+        const bx = curRight - item.width;
+        drawPosterBadgeAt(ctx, bx, rowY, item.width, item.height, item.style, fontSize);
+        curRight = bx - gap;
+      }
+      return;
+    }
+
+    // Fallback for ultra-narrow posters: stack right-aligned so badges never clip outside poster bounds
+    let curY = rowY;
+    for (let i = measured.length - 1; i >= 0; i -= 1) {
+      const item = measured[i];
+      const bx = x + w - margin - item.width;
+      drawPosterBadgeAt(ctx, bx, curY, item.width, item.height, item.style, fontSize);
+      curY += item.height + gap;
+    }
+  }
+
+  function drawPosterCornerBadges(ctx, movie, x, y, w, h) {
+    const leftOccupied = movie.isPremiereShow ? drawPremiereShowBadge(ctx, x, y, w, h) : null;
+    drawTopRightPosterBadges(ctx, movie, x, y, w, h, leftOccupied);
   }
 
   function drawMoviePoster(ctx, img, movie, x, y, w, h, radius, state, palette) {
@@ -385,13 +447,7 @@ window.CineRenderer = (() => {
       ctx.restore();
     }
 
-    if (movie.isPremiereShow) {
-      drawPremiereShowBadge(ctx, x, y, w, h);
-    }
-
-    if (movie.isDciFlat) {
-      drawFlatRatioBadge(ctx, x, y, w, h, palette);
-    }
+    drawPosterCornerBadges(ctx, movie, x, y, w, h);
   }
 
   function drawCardBackdrop(ctx, img, cardX, cardY, cardW, cardH, radius, palette) {
@@ -2063,9 +2119,7 @@ window.CineRenderer = (() => {
       if (movie.isPremiereShow) {
         drawPremiereShowBadge(ctx, cardX + 4, curY + 4, Math.min(250, posterZoneW * 0.65), cardH);
       }
-      if (movie.isDciFlat || movie.isFlatRatio) {
-        drawFlatRatioBadge(ctx, cardX + cardW - 224, curY + 4, 220, cardH, fadePalette);
-      }
+      drawTopRightPosterBadges(ctx, movie, cardX + cardW - 224, curY + 4, 220, cardH);
       ctx.restore();
 
       // Clean perimeter stroke
@@ -2219,12 +2273,7 @@ window.CineRenderer = (() => {
       ctx.fillStyle = fadeGrad;
       ctx.fillRect(cardX, cardY, cardW, cardH);
 
-      if (movie.isPremiereShow) {
-        drawPremiereShowBadge(ctx, cardX + 4, cardY + 4, cardW - 8, posterZoneH);
-      }
-      if (movie.isDciFlat || movie.isFlatRatio) {
-        drawFlatRatioBadge(ctx, cardX + 4, cardY + 4, cardW - 8, posterZoneH, fadePalette);
-      }
+      drawPosterCornerBadges(ctx, movie, cardX + 4, cardY + 4, cardW - 8, posterZoneH);
       ctx.restore();
 
       ctx.save();
