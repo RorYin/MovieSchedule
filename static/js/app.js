@@ -1667,7 +1667,7 @@
   }
 
   function getSelectedPresetKey() {
-    return document.getElementById("topTemplateSelect")?.value || localStorage.getItem(ACTIVE_TEMPLATE_KEY) || "__default__";
+    return document.getElementById("topTemplateSelect")?.value || localStorage.getItem(ACTIVE_TEMPLATE_KEY) || "";
   }
 
   function updateSaveChangesButtonState() {
@@ -1808,10 +1808,16 @@
       delBtn.addEventListener("click", async () => {
         const resp = await fetch(`/api/presets/${encodeURIComponent(preset.id)}`, { method: "DELETE" });
         const data = await resp.json();
-        if (localStorage.getItem(ACTIVE_TEMPLATE_KEY) === presetKey) {
-          localStorage.removeItem(ACTIVE_TEMPLATE_KEY);
-        }
         presetsCache = data.presets || [];
+        if (localStorage.getItem(ACTIVE_TEMPLATE_KEY) === presetKey) {
+          const fallbackKey = templatesCache[0]?.filename || (presetsCache[0]?.id ? `preset:${presetsCache[0].id}` : "");
+          if (fallbackKey) {
+            localStorage.setItem(ACTIVE_TEMPLATE_KEY, fallbackKey);
+            await selectAndLoadTemplate(fallbackKey, { silent: true });
+          } else {
+            localStorage.removeItem(ACTIVE_TEMPLATE_KEY);
+          }
+        }
         populateTopTemplateSelect(templatesCache, presetsCache, localStorage.getItem(ACTIVE_TEMPLATE_KEY));
         renderPresetsList(presetsCache);
       });
@@ -1963,28 +1969,21 @@
         sel.appendChild(presetGroup);
       }
 
-      const defOpt = document.createElement("option");
-      defOpt.value = "__user_default__";
-      defOpt.textContent = "Default Template (Built-in)";
-      sel.appendChild(defOpt);
-
       const matchesTemplate = activeFilename && templatesCache.some((t) => t.filename === activeFilename);
       const matchesPreset = activeFilename && activeFilename.startsWith("preset:") && presetsCache.some((p) => `preset:${p.id}` === activeFilename);
       if (matchesTemplate || matchesPreset) {
         sel.value = activeFilename;
-      } else if (activeFilename === "__user_default__") {
-        sel.value = "__user_default__";
       } else if (hasTemplates) {
         sel.value = templatesCache[0].filename;
-      } else {
-        sel.value = "__user_default__";
+      } else if (hasPresets) {
+        sel.value = `preset:${presetsCache[0].id}`;
       }
     } else {
-      const defOpt = document.createElement("option");
-      defOpt.value = "__default__";
-      defOpt.textContent = "Default Template";
-      sel.appendChild(defOpt);
-      sel.value = "__default__";
+      const emptyOpt = document.createElement("option");
+      emptyOpt.value = "";
+      emptyOpt.textContent = "No templates yet";
+      sel.appendChild(emptyOpt);
+      sel.value = "";
     }
     updateSaveChangesButtonState();
   }
@@ -1995,7 +1994,7 @@
     if (!listEl) return;
     listEl.innerHTML = "";
     if (!templatesCache.length) {
-      listEl.innerHTML = `<p class="muted small">No <code>.json</code> files found in <code>template/</code>. Currently using the built-in default template.</p>`;
+      listEl.innerHTML = `<p class="muted small">No <code>.json</code> files found in <code>template/</code>.</p>`;
       return;
     }
     const active = getSelectedPresetKey();
@@ -2043,8 +2042,15 @@
         const resp = await fetch(`/api/templates/${encodeURIComponent(tpl.filename)}`, { method: "DELETE" });
         const data = await resp.json();
         const remaining = data.templates || [];
+        templatesCache = remaining;
         if (localStorage.getItem(ACTIVE_TEMPLATE_KEY) === tpl.filename) {
-          localStorage.removeItem(ACTIVE_TEMPLATE_KEY);
+          const fallbackKey = remaining[0]?.filename || (presetsCache[0]?.id ? `preset:${presetsCache[0].id}` : "");
+          if (fallbackKey) {
+            localStorage.setItem(ACTIVE_TEMPLATE_KEY, fallbackKey);
+            await selectAndLoadTemplate(fallbackKey, { silent: true });
+          } else {
+            localStorage.removeItem(ACTIVE_TEMPLATE_KEY);
+          }
         }
         populateTopTemplateSelect(remaining, presetsCache, localStorage.getItem(ACTIVE_TEMPLATE_KEY));
         renderTemplatesFolderList(remaining);
@@ -2070,14 +2076,9 @@
     }
   }
 
-  async function selectAndLoadTemplate(filename) {
-    if (filename === "__default__" || filename === "__user_default__") {
-      localStorage.setItem(ACTIVE_TEMPLATE_KEY, filename);
-      const fresh = defaultState();
-      fresh.movies = createSampleMovies();
-      applyTemplateData(fresh);
+  async function selectAndLoadTemplate(filename, { silent = false } = {}) {
+    if (isDefaultSelectionKey(filename)) {
       updateSaveChangesButtonState();
-      showToast("Loaded built-in default template");
       return;
     }
     if (filename.startsWith("preset:")) {
@@ -2092,14 +2093,14 @@
         } catch (_) {}
       }
       if (!preset) {
-        showToast("Preset not found");
+        if (!silent) showToast("Preset not found");
         return;
       }
       localStorage.setItem(ACTIVE_TEMPLATE_KEY, filename);
       applyTemplateData(preset.data);
       document.getElementById("topTemplateSelect").value = filename;
       updateSaveChangesButtonState();
-      showToast(`Loaded preset "${preset.name}"`);
+      if (!silent) showToast(`Loaded preset "${preset.name}"`);
       return;
     }
     try {
@@ -2110,9 +2111,9 @@
       applyTemplateData(data.data);
       document.getElementById("topTemplateSelect").value = data.filename;
       updateSaveChangesButtonState();
-      showToast(`Loaded template "${data.filename}"`);
+      if (!silent) showToast(`Loaded template "${data.filename}"`);
     } catch (err) {
-      showToast(err.message);
+      if (!silent) showToast(err.message);
     }
   }
 
@@ -2131,29 +2132,31 @@
       const storedActive = localStorage.getItem(ACTIVE_TEMPLATE_KEY);
 
       if (!templates.length && !presets.length) {
-        populateTopTemplateSelect([], [], "__default__");
+        localStorage.removeItem(ACTIVE_TEMPLATE_KEY);
+        populateTopTemplateSelect([], [], "");
         return;
       }
 
       const storedTemplateMatch = storedActive && templates.some((t) => t.filename === storedActive);
       const storedPresetMatch = storedActive && storedActive.startsWith("preset:") && presets.some((p) => `preset:${p.id}` === storedActive);
-      const userChoseDefault = storedActive === "__user_default__";
 
       if (storedTemplateMatch || storedPresetMatch) {
         populateTopTemplateSelect(templates, presets, storedActive);
-        if (!localStorage.getItem(STORAGE_KEY)) {
-          await selectAndLoadTemplate(storedActive);
-        }
-      } else if (userChoseDefault) {
-        populateTopTemplateSelect(templates, presets, "__user_default__");
+        await selectAndLoadTemplate(storedActive, { silent: true });
       } else if (data.firstTemplate?.data) {
         // Default: select and load the first template.json in template/ folder
         const firstFile = data.firstTemplate.filename;
         localStorage.setItem(ACTIVE_TEMPLATE_KEY, firstFile);
         populateTopTemplateSelect(templates, presets, firstFile);
         applyTemplateData(data.firstTemplate.data);
+      } else if (presets.length) {
+        const firstPresetKey = `preset:${presets[0].id}`;
+        localStorage.setItem(ACTIVE_TEMPLATE_KEY, firstPresetKey);
+        populateTopTemplateSelect(templates, presets, firstPresetKey);
+        applyTemplateData(presets[0].data);
       } else {
-        populateTopTemplateSelect(templates, presets, "__user_default__");
+        localStorage.removeItem(ACTIVE_TEMPLATE_KEY);
+        populateTopTemplateSelect(templates, presets, "");
       }
     } catch (_) {
       // Keep built-in default on network error
