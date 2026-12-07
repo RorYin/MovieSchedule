@@ -1658,45 +1658,147 @@
   document.getElementById("btnQuickExportJpg").addEventListener("click", () => exportScheduleImage("jpeg"));
   document.getElementById("btnExportMain").addEventListener("click", () => exportScheduleImage());
 
-  // --- Presets Modal ---
+  // --- Presets & Templates Management ---
+  let templatesCache = [];
+  let presetsCache = [];
+
+  function isDefaultSelectionKey(val) {
+    return !val || val === "__default__" || val === "__user_default__";
+  }
+
+  function getSelectedPresetKey() {
+    return document.getElementById("topTemplateSelect")?.value || localStorage.getItem(ACTIVE_TEMPLATE_KEY) || "__default__";
+  }
+
+  function updateSaveChangesButtonState() {
+    const btn = document.getElementById("btnSaveChanges");
+    const sel = document.getElementById("topTemplateSelect");
+    if (!btn || !sel) return;
+    const selectedOpt = sel.options[sel.selectedIndex];
+    if (!isDefaultSelectionKey(sel.value) && selectedOpt) {
+      btn.title = `Save changes to "${selectedOpt.textContent}"`;
+    } else {
+      btn.title = "Save current setup as a new preset or template";
+    }
+  }
+
+  async function saveStateToTarget(targetKey) {
+    const uploadPayload = await compactStateImagesForUpload(state);
+
+    if (targetKey.startsWith("preset:")) {
+      const presetId = targetKey.slice("preset:".length);
+      const preset = presetsCache.find((p) => p.id === presetId);
+      if (!preset) {
+        throw new Error("Selected preset could not be found");
+      }
+      const resp = await fetch("/api/presets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: preset.id, name: preset.name, data: uploadPayload }),
+      });
+      if (resp.status === 401) {
+        showLockGate();
+        showToast("Session locked — enter password to save preset");
+        return false;
+      }
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Could not save preset");
+      presetsCache = data.presets || [];
+      localStorage.setItem(ACTIVE_TEMPLATE_KEY, targetKey);
+      populateTopTemplateSelect(templatesCache, presetsCache, targetKey);
+      renderPresetsList(presetsCache);
+      showToast(`Saved changes to "${preset.name}"`);
+      return true;
+    }
+
+    if (!isDefaultSelectionKey(targetKey)) {
+      const resp = await fetch("/api/templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename: targetKey, data: uploadPayload }),
+      });
+      if (resp.status === 401) {
+        showLockGate();
+        showToast("Session locked — enter password to save template");
+        return false;
+      }
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Could not save template");
+      templatesCache = data.templates || [];
+      const saved = data.template;
+      localStorage.setItem(ACTIVE_TEMPLATE_KEY, saved.filename);
+      populateTopTemplateSelect(templatesCache, presetsCache, saved.filename);
+      renderTemplatesFolderList(templatesCache);
+      showToast(`Saved changes to "${saved.name || saved.filename}"`);
+      return true;
+    }
+
+    return false;
+  }
+
   async function loadPresetsList() {
     const listEl = document.getElementById("presetsList");
     listEl.innerHTML = `<p class="muted small">Loading presets...</p>`;
     try {
       const resp = await fetch("/api/presets");
       const data = await resp.json();
-      renderPresetsList(data.presets || []);
+      presetsCache = data.presets || [];
+      renderPresetsList(presetsCache);
+      populateTopTemplateSelect(templatesCache, presetsCache, getSelectedPresetKey());
     } catch (_) {
       listEl.innerHTML = `<p class="muted small">Could not load presets.</p>`;
     }
   }
 
   function renderPresetsList(presets) {
+    presetsCache = presets || [];
     const listEl = document.getElementById("presetsList");
     listEl.innerHTML = "";
-    if (!presets.length) {
+    if (!presetsCache.length) {
       listEl.innerHTML = `<p class="muted small">No saved presets yet. Save your theater header, footer, and schedule above.</p>`;
       return;
     }
-    for (const preset of presets) {
+    const activeKey = getSelectedPresetKey();
+    for (const preset of presetsCache) {
+      const presetKey = `preset:${preset.id}`;
+      const isActive = activeKey === presetKey;
       const row = document.createElement("div");
       row.className = "preset-row";
+      const labelWrap = document.createElement("div");
       const label = document.createElement("strong");
       label.textContent = preset.name;
+      labelWrap.appendChild(label);
+      if (isActive) {
+        const sub = document.createElement("div");
+        sub.className = "muted small";
+        sub.textContent = "Active preset";
+        labelWrap.appendChild(sub);
+      }
       const btns = document.createElement("div");
       btns.className = "inline-actions";
 
       const loadBtn = document.createElement("button");
       loadBtn.type = "button";
       loadBtn.className = "btn btn-secondary btn-xs";
-      loadBtn.textContent = "Load";
+      loadBtn.textContent = isActive ? "Reload" : "Load";
       loadBtn.addEventListener("click", () => {
-        state = mergePresetState(preset.data);
-        populateFormFromState();
-        renderMoviesList();
-        scheduleRender();
+        localStorage.setItem(ACTIVE_TEMPLATE_KEY, presetKey);
+        applyTemplateData(preset.data);
+        populateTopTemplateSelect(templatesCache, presetsCache, presetKey);
         closeModal("presetsModal");
         showToast(`Loaded preset "${preset.name}"`);
+      });
+
+      const saveHereBtn = document.createElement("button");
+      saveHereBtn.type = "button";
+      saveHereBtn.className = "btn btn-primary btn-xs";
+      saveHereBtn.textContent = "Save Here";
+      saveHereBtn.addEventListener("click", async () => {
+        try {
+          await saveStateToTarget(presetKey);
+        } catch (err) {
+          showToast(err.message);
+        }
       });
 
       const delBtn = document.createElement("button");
@@ -1706,11 +1808,16 @@
       delBtn.addEventListener("click", async () => {
         const resp = await fetch(`/api/presets/${encodeURIComponent(preset.id)}`, { method: "DELETE" });
         const data = await resp.json();
-        renderPresetsList(data.presets || []);
+        if (localStorage.getItem(ACTIVE_TEMPLATE_KEY) === presetKey) {
+          localStorage.removeItem(ACTIVE_TEMPLATE_KEY);
+        }
+        presetsCache = data.presets || [];
+        populateTopTemplateSelect(templatesCache, presetsCache, localStorage.getItem(ACTIVE_TEMPLATE_KEY));
+        renderPresetsList(presetsCache);
       });
 
-      btns.append(loadBtn, delBtn);
-      row.append(label, btns);
+      btns.append(loadBtn, saveHereBtn, delBtn);
+      row.append(labelWrap, btns);
       listEl.appendChild(row);
     }
   }
@@ -1721,6 +1828,36 @@
     openModal("presetsModal");
   });
 
+  document.getElementById("btnSaveChanges").addEventListener("click", async () => {
+    const selectedKey = getSelectedPresetKey();
+    if (isDefaultSelectionKey(selectedKey)) {
+      loadPresetsList();
+      refreshTemplatesFolderUI();
+      openModal("presetsModal");
+      const nameInput = document.getElementById("presetNameInput");
+      if (nameInput && !nameInput.value.trim() && state.header?.theaterName) {
+        nameInput.value = state.header.theaterName.trim();
+      }
+      setTimeout(() => nameInput?.focus(), 40);
+      showToast("Enter a preset name to save your changes");
+      return;
+    }
+
+    const btn = document.getElementById("btnSaveChanges");
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Saving...";
+    try {
+      await saveStateToTarget(selectedKey);
+    } catch (err) {
+      showToast(err.message || "Could not save changes");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
+      updateSaveChangesButtonState();
+    }
+  });
+
   document.getElementById("btnSavePreset").addEventListener("click", async () => {
     const nameInput = document.getElementById("presetNameInput");
     const name = nameInput.value.trim();
@@ -1729,15 +1866,27 @@
       return;
     }
     try {
+      const uploadPayload = await compactStateImagesForUpload(state);
       const resp = await fetch("/api/presets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, data: state }),
+        body: JSON.stringify({ name, data: uploadPayload }),
       });
+      if (resp.status === 401) {
+        showLockGate();
+        showToast("Session locked — enter password to save preset");
+        return;
+      }
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || "Could not save preset");
       nameInput.value = "";
-      renderPresetsList(data.presets || []);
+      presetsCache = data.presets || [];
+      const newKey = data.preset?.id ? `preset:${data.preset.id}` : getSelectedPresetKey();
+      if (data.preset?.id) {
+        localStorage.setItem(ACTIVE_TEMPLATE_KEY, newKey);
+      }
+      populateTopTemplateSelect(templatesCache, presetsCache, newKey);
+      renderPresetsList(presetsCache);
       showToast(`Saved preset "${name}"`);
     } catch (err) {
       showToast(err.message);
@@ -1780,25 +1929,56 @@
     scheduleRender();
   }
 
-  function populateTopTemplateSelect(templates, activeFilename) {
+  function populateTopTemplateSelect(templates = templatesCache, presets = presetsCache, activeFilename = localStorage.getItem(ACTIVE_TEMPLATE_KEY)) {
+    templatesCache = templates || [];
+    presetsCache = presets || [];
     const sel = document.getElementById("topTemplateSelect");
     sel.innerHTML = "";
-    if (templates.length) {
-      for (const tpl of templates) {
-        const opt = document.createElement("option");
-        opt.value = tpl.filename;
-        opt.textContent = tpl.name || tpl.filename;
-        sel.appendChild(opt);
+
+    const hasTemplates = templatesCache.length > 0;
+    const hasPresets = presetsCache.length > 0;
+
+    if (hasTemplates || hasPresets) {
+      if (hasTemplates) {
+        const tplContainer = hasPresets ? document.createElement("optgroup") : sel;
+        if (hasPresets) tplContainer.label = "Templates (template/)";
+        for (const tpl of templatesCache) {
+          const opt = document.createElement("option");
+          opt.value = tpl.filename;
+          opt.textContent = tpl.name || tpl.filename;
+          tplContainer.appendChild(opt);
+        }
+        if (hasPresets) sel.appendChild(tplContainer);
       }
+
+      if (hasPresets) {
+        const presetGroup = document.createElement("optgroup");
+        presetGroup.label = "Saved Presets";
+        for (const preset of presetsCache) {
+          const opt = document.createElement("option");
+          opt.value = `preset:${preset.id}`;
+          opt.textContent = preset.name;
+          presetGroup.appendChild(opt);
+        }
+        sel.appendChild(presetGroup);
+      }
+
       const defOpt = document.createElement("option");
       defOpt.value = "__user_default__";
       defOpt.textContent = "Default Template (Built-in)";
       sel.appendChild(defOpt);
-      sel.value = activeFilename && templates.some((t) => t.filename === activeFilename)
-        ? activeFilename
-        : activeFilename === "__user_default__"
-          ? "__user_default__"
-          : templates[0].filename;
+
+      const matchesTemplate = activeFilename && templatesCache.some((t) => t.filename === activeFilename);
+      const matchesPreset = activeFilename && activeFilename.startsWith("preset:") && presetsCache.some((p) => `preset:${p.id}` === activeFilename);
+      if (matchesTemplate || matchesPreset) {
+        sel.value = activeFilename;
+      } else if (activeFilename === "__user_default__") {
+        sel.value = "__user_default__";
+      } else if (hasTemplates) {
+        sel.value = templatesCache[0].filename;
+      } else {
+        sel.value = "__user_default__";
+      }
     } else {
       const defOpt = document.createElement("option");
       defOpt.value = "__default__";
@@ -1806,18 +1986,21 @@
       sel.appendChild(defOpt);
       sel.value = "__default__";
     }
+    updateSaveChangesButtonState();
   }
 
   function renderTemplatesFolderList(templates) {
+    templatesCache = templates || [];
     const listEl = document.getElementById("templatesFolderList");
     if (!listEl) return;
     listEl.innerHTML = "";
-    if (!templates.length) {
+    if (!templatesCache.length) {
       listEl.innerHTML = `<p class="muted small">No <code>.json</code> files found in <code>template/</code>. Currently using the built-in default template.</p>`;
       return;
     }
-    const active = localStorage.getItem(ACTIVE_TEMPLATE_KEY) || templates[0].filename;
-    for (const tpl of templates) {
+    const active = getSelectedPresetKey();
+    for (const tpl of templatesCache) {
+      const isActive = tpl.filename === active;
       const row = document.createElement("div");
       row.className = "preset-row";
       const labelWrap = document.createElement("div");
@@ -1825,7 +2008,7 @@
       strong.textContent = tpl.name || tpl.filename;
       const sub = document.createElement("div");
       sub.className = "muted small";
-      sub.textContent = `template/${tpl.filename}${tpl.filename === active ? " • Active" : ""}`;
+      sub.textContent = `template/${tpl.filename}${isActive ? " • Active" : ""}`;
       labelWrap.append(strong, sub);
 
       const btns = document.createElement("div");
@@ -1834,10 +2017,22 @@
       const useBtn = document.createElement("button");
       useBtn.type = "button";
       useBtn.className = "btn btn-secondary btn-xs";
-      useBtn.textContent = tpl.filename === active ? "Reload" : "Use";
+      useBtn.textContent = isActive ? "Reload" : "Use";
       useBtn.addEventListener("click", async () => {
         await selectAndLoadTemplate(tpl.filename);
         closeModal("presetsModal");
+      });
+
+      const saveHereBtn = document.createElement("button");
+      saveHereBtn.type = "button";
+      saveHereBtn.className = "btn btn-primary btn-xs";
+      saveHereBtn.textContent = "Save Here";
+      saveHereBtn.addEventListener("click", async () => {
+        try {
+          await saveStateToTarget(tpl.filename);
+        } catch (err) {
+          showToast(err.message);
+        }
       });
 
       const delBtn = document.createElement("button");
@@ -1851,12 +2046,12 @@
         if (localStorage.getItem(ACTIVE_TEMPLATE_KEY) === tpl.filename) {
           localStorage.removeItem(ACTIVE_TEMPLATE_KEY);
         }
-        populateTopTemplateSelect(remaining, localStorage.getItem(ACTIVE_TEMPLATE_KEY));
+        populateTopTemplateSelect(remaining, presetsCache, localStorage.getItem(ACTIVE_TEMPLATE_KEY));
         renderTemplatesFolderList(remaining);
         showToast(`Deleted "${tpl.filename}"`);
       });
 
-      btns.append(useBtn, delBtn);
+      btns.append(useBtn, saveHereBtn, delBtn);
       row.append(labelWrap, btns);
       listEl.appendChild(row);
     }
@@ -1867,7 +2062,7 @@
       const resp = await fetch("/api/templates");
       const data = await resp.json();
       const templates = data.templates || [];
-      populateTopTemplateSelect(templates, localStorage.getItem(ACTIVE_TEMPLATE_KEY));
+      populateTopTemplateSelect(templates, presetsCache, localStorage.getItem(ACTIVE_TEMPLATE_KEY));
       renderTemplatesFolderList(templates);
       return data;
     } catch (_) {
@@ -1881,7 +2076,30 @@
       const fresh = defaultState();
       fresh.movies = createSampleMovies();
       applyTemplateData(fresh);
+      updateSaveChangesButtonState();
       showToast("Loaded built-in default template");
+      return;
+    }
+    if (filename.startsWith("preset:")) {
+      const presetId = filename.slice("preset:".length);
+      let preset = presetsCache.find((p) => p.id === presetId);
+      if (!preset) {
+        try {
+          const resp = await fetch("/api/presets");
+          const data = await resp.json();
+          presetsCache = data.presets || [];
+          preset = presetsCache.find((p) => p.id === presetId);
+        } catch (_) {}
+      }
+      if (!preset) {
+        showToast("Preset not found");
+        return;
+      }
+      localStorage.setItem(ACTIVE_TEMPLATE_KEY, filename);
+      applyTemplateData(preset.data);
+      document.getElementById("topTemplateSelect").value = filename;
+      updateSaveChangesButtonState();
+      showToast(`Loaded preset "${preset.name}"`);
       return;
     }
     try {
@@ -1891,6 +2109,7 @@
       localStorage.setItem(ACTIVE_TEMPLATE_KEY, data.filename);
       applyTemplateData(data.data);
       document.getElementById("topTemplateSelect").value = data.filename;
+      updateSaveChangesButtonState();
       showToast(`Loaded template "${data.filename}"`);
     } catch (err) {
       showToast(err.message);
@@ -1899,33 +2118,42 @@
 
   async function initTemplatesFromServer() {
     try {
-      const resp = await fetch("/api/templates");
-      const data = await resp.json();
+      const [tplRes, presetRes] = await Promise.allSettled([
+        fetch("/api/templates").then((r) => r.json()),
+        fetch("/api/presets").then((r) => r.json()),
+      ]);
+      const data = tplRes.status === "fulfilled" ? tplRes.value : { templates: [], firstTemplate: null };
+      const presetData = presetRes.status === "fulfilled" ? presetRes.value : { presets: [] };
       const templates = data.templates || [];
+      const presets = presetData.presets || [];
+      templatesCache = templates;
+      presetsCache = presets;
       const storedActive = localStorage.getItem(ACTIVE_TEMPLATE_KEY);
 
-      if (!templates.length) {
-        populateTopTemplateSelect([], "__default__");
+      if (!templates.length && !presets.length) {
+        populateTopTemplateSelect([], [], "__default__");
         return;
       }
 
-      const storedMatches = storedActive && templates.some((t) => t.filename === storedActive);
+      const storedTemplateMatch = storedActive && templates.some((t) => t.filename === storedActive);
+      const storedPresetMatch = storedActive && storedActive.startsWith("preset:") && presets.some((p) => `preset:${p.id}` === storedActive);
       const userChoseDefault = storedActive === "__user_default__";
 
-      if (storedMatches) {
-        populateTopTemplateSelect(templates, storedActive);
-        // If no local edited state exists yet, load the stored template from server
+      if (storedTemplateMatch || storedPresetMatch) {
+        populateTopTemplateSelect(templates, presets, storedActive);
         if (!localStorage.getItem(STORAGE_KEY)) {
           await selectAndLoadTemplate(storedActive);
         }
       } else if (userChoseDefault) {
-        populateTopTemplateSelect(templates, "__user_default__");
+        populateTopTemplateSelect(templates, presets, "__user_default__");
       } else if (data.firstTemplate?.data) {
         // Default: select and load the first template.json in template/ folder
         const firstFile = data.firstTemplate.filename;
         localStorage.setItem(ACTIVE_TEMPLATE_KEY, firstFile);
-        populateTopTemplateSelect(templates, firstFile);
+        populateTopTemplateSelect(templates, presets, firstFile);
         applyTemplateData(data.firstTemplate.data);
+      } else {
+        populateTopTemplateSelect(templates, presets, "__user_default__");
       }
     } catch (_) {
       // Keep built-in default on network error
@@ -2037,7 +2265,7 @@
       const saved = data.template;
       const templates = data.templates || [];
       localStorage.setItem(ACTIVE_TEMPLATE_KEY, saved.filename);
-      populateTopTemplateSelect(templates, saved.filename);
+      populateTopTemplateSelect(templates, presetsCache, saved.filename);
       renderTemplatesFolderList(templates);
       applyTemplateData(saved.data);
       closeModal("presetsModal");
@@ -2082,7 +2310,7 @@
       const saved = data.template;
       const templates = data.templates || [];
       localStorage.setItem(ACTIVE_TEMPLATE_KEY, saved.filename);
-      populateTopTemplateSelect(templates, saved.filename);
+      populateTopTemplateSelect(templates, presetsCache, saved.filename);
       renderTemplatesFolderList(templates);
       showToast(`Saved to template/${saved.filename}`);
     } catch (err) {

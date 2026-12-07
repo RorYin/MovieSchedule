@@ -148,10 +148,22 @@ code {
   margin: 0 2px;
 }
 
+.top-template-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .top-template-select {
   max-width: 210px;
   background: var(--surface-2);
   border-color: var(--border-strong);
+}
+
+.btn-save-changes {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* Dropdown Menus */
@@ -1396,8 +1408,14 @@ input[type="range"] {
     align-items: center;
   }
 
-  .top-template-select {
+  .top-template-group {
     width: 100%;
+    min-width: 0;
+  }
+
+  .top-template-select {
+    flex: 1;
+    width: auto;
     max-width: none;
     min-width: 0;
     font-size: 12.5px;

@@ -26,9 +26,14 @@
       </div>
 
       <div class="topbar-actions">
-        <select id="topTemplateSelect" class="select select-sm top-template-select" title="Select template from template/ folder">
-          <option value="__default__">Default Template</option>
-        </select>
+        <div class="top-template-group">
+          <select id="topTemplateSelect" class="select select-sm top-template-select" title="Select preset or template">
+            <option value="__default__">Default Template</option>
+          </select>
+          <button id="btnSaveChanges" class="btn btn-secondary btn-sm btn-save-changes" type="button" title="Save changes to the selected preset or template">
+            Save Changes
+          </button>
+        </div>
 
         <div class="dropdown" id="topMenuDropdown">
           <button id="btnTopMenu" class="btn btn-ghost btn-sm" type="button" aria-expanded="false">
