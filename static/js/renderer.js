@@ -954,6 +954,10 @@ window.CineRenderer = (() => {
       const subtitleSize = getSubtitleSize(header);
       const subtitleFont = getSubtitleFont(header);
       const headerFontName = resolveHeaderFontName(header, design);
+      const rawLogoZoom = Number(header.logoZoom);
+      const logoZoom = Number.isFinite(rawLogoZoom) ? Math.max(0.5, Math.min(2.5, rawLogoZoom / 100)) : 1;
+      const logoOffsetX = Number.isFinite(Number(header.logoOffsetX)) ? Number(header.logoOffsetX) : 0;
+      const logoOffsetY = Number.isFinite(Number(header.logoOffsetY)) ? Number(header.logoOffsetY) : 0;
 
       if (align === "center" || align === "center_stacked") {
         let curY = align === "center_stacked" ? 26 : 32;
@@ -961,9 +965,17 @@ window.CineRenderer = (() => {
 
         if (align === "center_stacked") {
           if (logoImg) {
-            const logoH = 74;
-            const logoW = Math.min(280, Math.round(logoH * (logoImg.width / Math.max(1, logoImg.height))));
-            drawImageContain(ctx, logoImg, (BASE_WIDTH - logoW) / 2, curY, logoW, logoH);
+            const logoH = Math.round(74 * logoZoom);
+            const maxLogoW = Math.min(BASE_WIDTH - padX * 2, Math.round(280 * logoZoom));
+            const logoW = Math.min(maxLogoW, Math.round(logoH * (logoImg.width / Math.max(1, logoImg.height))));
+            drawImageContain(
+              ctx,
+              logoImg,
+              (BASE_WIDTH - logoW) / 2 + logoOffsetX,
+              curY + logoOffsetY,
+              logoW,
+              logoH
+            );
             curY += logoH + gapY;
           }
           if (theaterName) {
@@ -979,26 +991,29 @@ window.CineRenderer = (() => {
           ctx.save();
           ctx.font = getHeaderFont(headerFontName, fontSize);
           const rawTitleW = measureSpacedTextWidth(ctx, theaterName, letterSpacing);
-          const titleMaxW = 780;
-          const titleW = Math.min(titleMaxW, rawTitleW);
-          const logoH = logoImg ? 58 : 0;
-          const logoW = logoImg ? Math.min(96, Math.round(logoH * (logoImg.width / Math.max(1, logoImg.height)))) : 0;
+          const logoH = logoImg ? Math.round(58 * logoZoom) : 0;
+          const maxLogoW = Math.round(96 * logoZoom);
+          const logoW = logoImg ? Math.min(maxLogoW, Math.round(logoH * (logoImg.width / Math.max(1, logoImg.height)))) : 0;
           const logoGap = logoImg && theaterName ? gapX : 0;
+          const titleMaxW = Math.max(240, Math.min(780, BASE_WIDTH - padX * 2 - logoW - logoGap));
+          const titleW = Math.min(titleMaxW, rawTitleW);
           const groupW = logoW + logoGap + titleW;
           const groupStartX = (BASE_WIDTH - groupW) / 2;
+          const rowH = Math.max(logoH, fontSize + 4);
 
           if (logoImg) {
-            drawImageContain(ctx, logoImg, groupStartX, curY - 2, logoW, logoH);
+            const logoY = curY - 2 + (rowH - logoH) / 2 + logoOffsetY;
+            drawImageContain(ctx, logoImg, groupStartX + logoOffsetX, logoY, logoW, logoH);
           }
           if (theaterName) {
             ctx.fillStyle = palette.text;
             ctx.textBaseline = "middle";
-            const titleMidY = curY + (logoImg ? logoH / 2 - 2 : fontSize * 0.52);
+            const titleMidY = curY + (logoImg ? rowH / 2 - 2 : fontSize * 0.52);
             drawSpacedText(ctx, theaterName, groupStartX + logoW + logoGap, titleMidY, letterSpacing, titleMaxW, "left");
           }
           ctx.restore();
 
-          curY += Math.max(logoH ? logoH : 0, fontSize + 4) + (subtitle ? subtitleGap : gapY);
+          curY += rowH + (subtitle ? subtitleGap : gapY);
         }
 
         if (subtitle) {
@@ -1054,9 +1069,9 @@ window.CineRenderer = (() => {
       } else {
         const topY = 38;
         let textX = padX;
+        const logoSize = logoImg ? Math.round(70 * logoZoom) : 0;
         if (logoImg) {
-          const logoSize = 70;
-          drawImageContain(ctx, logoImg, padX, topY, logoSize, logoSize);
+          drawImageContain(ctx, logoImg, padX + logoOffsetX, topY + logoOffsetY, logoSize, logoSize);
           textX += logoSize + gapX;
         }
 
@@ -1111,7 +1126,7 @@ window.CineRenderer = (() => {
         const contentBottomY = subtitle
           ? subtitleY + Math.round(subtitleSize * 1.25)
           : titleVisualBottom;
-        const logoBottomY = logoImg ? topY + 70 : topY;
+        const logoBottomY = logoImg ? topY + logoSize : topY;
         const lineY = Math.max(logoBottomY, contentBottomY) + 10 + gapY;
         ctx.save();
         ctx.strokeStyle = palette.divider;

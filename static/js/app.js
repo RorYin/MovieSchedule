@@ -63,6 +63,9 @@
         gapY: 6,
         logoDataUrl: "",
         logoName: "",
+        logoZoom: 100,
+        logoOffsetX: 0,
+        logoOffsetY: 0,
         pngDataUrl: "",
         pngName: "",
         pngHeight: 160,
@@ -1210,6 +1213,7 @@
     document.getElementById("jpgQualityField").classList.toggle("hidden", state.exportOptions.format !== "jpeg");
 
     document.getElementById("btnClearHeaderLogo").classList.toggle("hidden", !state.header.logoDataUrl);
+    document.getElementById("headerLogoControls").classList.toggle("hidden", !state.header.logoDataUrl);
     document.getElementById("headerLogoName").textContent = state.header.logoName || "No logo";
 
     document.getElementById("btnClearHeaderPng").classList.toggle("hidden", !state.header.pngDataUrl);
@@ -1230,6 +1234,18 @@
     const sel = document.getElementById(selectId);
     const hasOpt = Array.from(sel.options).some((opt) => opt.value === desiredValue);
     sel.value = hasOpt ? desiredValue : fallbackValue;
+  }
+
+  function syncHeaderLogoControls() {
+    const logoZoom = Number.isFinite(Number(state.header.logoZoom)) ? Number(state.header.logoZoom) : 100;
+    const logoOffsetX = Number.isFinite(Number(state.header.logoOffsetX)) ? Number(state.header.logoOffsetX) : 0;
+    const logoOffsetY = Number.isFinite(Number(state.header.logoOffsetY)) ? Number(state.header.logoOffsetY) : 0;
+    document.getElementById("headerLogoZoom").value = logoZoom;
+    document.getElementById("headerLogoZoomVal").textContent = `${logoZoom}%`;
+    document.getElementById("headerLogoOffsetX").value = logoOffsetX;
+    document.getElementById("headerLogoOffsetXVal").textContent = `${logoOffsetX}px`;
+    document.getElementById("headerLogoOffsetY").value = logoOffsetY;
+    document.getElementById("headerLogoOffsetYVal").textContent = `${logoOffsetY}px`;
   }
 
   function populateFormFromState() {
@@ -1272,6 +1288,7 @@
     document.getElementById("headerPngHeightVal").textContent = state.header.pngHeight;
     document.getElementById("headerPngOpacity").value = state.header.pngOpacity;
     document.getElementById("headerPngOpacityVal").textContent = state.header.pngOpacity;
+    syncHeaderLogoControls();
 
     document.getElementById("footerMode").value = state.footer.mode;
     document.getElementById("showBookMyShow").checked = state.footer.showBookMyShow !== false;
@@ -1381,6 +1398,26 @@
   bindInput("headerPngOpacity", "input", (el) => {
     state.header.pngOpacity = Number(el.value);
     document.getElementById("headerPngOpacityVal").textContent = el.value;
+  });
+  bindInput("headerLogoZoom", "input", (el) => {
+    state.header.logoZoom = Number(el.value);
+    document.getElementById("headerLogoZoomVal").textContent = `${el.value}%`;
+  });
+  bindInput("headerLogoOffsetX", "input", (el) => {
+    state.header.logoOffsetX = Number(el.value);
+    document.getElementById("headerLogoOffsetXVal").textContent = `${el.value}px`;
+  });
+  bindInput("headerLogoOffsetY", "input", (el) => {
+    state.header.logoOffsetY = Number(el.value);
+    document.getElementById("headerLogoOffsetYVal").textContent = `${el.value}px`;
+  });
+
+  document.getElementById("btnResetHeaderLogo").addEventListener("click", () => {
+    state.header.logoZoom = 100;
+    state.header.logoOffsetX = 0;
+    state.header.logoOffsetY = 0;
+    syncHeaderLogoControls();
+    scheduleRender();
   });
 
   document.getElementById("btnTodayDate").addEventListener("click", () => {
@@ -1510,6 +1547,10 @@
     () => {
       state.header.logoDataUrl = "";
       state.header.logoName = "";
+      state.header.logoZoom = 100;
+      state.header.logoOffsetX = 0;
+      state.header.logoOffsetY = 0;
+      syncHeaderLogoControls();
     }
   );
 

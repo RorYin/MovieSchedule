@@ -274,6 +274,26 @@
                     <button id="btnClearHeaderLogo" class="btn btn-ghost btn-xs hidden" type="button">Remove</button>
                     <span id="headerLogoName" class="file-label muted">No logo</span>
                   </div>
+                  <div id="headerLogoControls" class="fade-focus-box hidden">
+                    <div class="fade-focus-header">
+                      <span>Logo Zoom &amp; Position</span>
+                      <button id="btnResetHeaderLogo" class="btn-link" type="button">Reset</button>
+                    </div>
+                    <div class="fade-focus-sliders">
+                      <label class="fade-mini-slider">
+                        <span>Zoom <strong id="headerLogoZoomVal">100%</strong></span>
+                        <input id="headerLogoZoom" type="range" min="50" max="250" step="2" value="100" />
+                      </label>
+                      <label class="fade-mini-slider">
+                        <span>Pos X <strong id="headerLogoOffsetXVal">0px</strong></span>
+                        <input id="headerLogoOffsetX" type="range" min="-160" max="160" step="1" value="0" />
+                      </label>
+                      <label class="fade-mini-slider">
+                        <span>Pos Y <strong id="headerLogoOffsetYVal">0px</strong></span>
+                        <input id="headerLogoOffsetY" type="range" min="-80" max="80" step="1" value="0" />
+                      </label>
+                    </div>
+                  </div>
                 </div>
               </div>
 
