@@ -1672,13 +1672,16 @@
 
   function updateSaveChangesButtonState() {
     const btn = document.getElementById("btnSaveChanges");
+    const refreshBtn = document.getElementById("btnRefreshPreset");
     const sel = document.getElementById("topTemplateSelect");
     if (!btn || !sel) return;
     const selectedOpt = sel.options[sel.selectedIndex];
     if (!isDefaultSelectionKey(sel.value) && selectedOpt) {
       btn.title = `Save changes to "${selectedOpt.textContent}"`;
+      if (refreshBtn) refreshBtn.title = `Reload "${selectedOpt.textContent}" from server`;
     } else {
       btn.title = "Save current setup as a new preset or template";
+      if (refreshBtn) refreshBtn.title = "Reload presets and templates from server";
     }
   }
 
@@ -1833,6 +1836,82 @@
     refreshTemplatesFolderUI();
     openModal("presetsModal");
   });
+
+  async function refreshSelectedPresetFromServer() {
+    const btn = document.getElementById("btnRefreshPreset");
+    const origText = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "↻ ...";
+    }
+    try {
+      const currentKey = getSelectedPresetKey();
+      const [tplResp, presetResp] = await Promise.all([
+        fetch("/api/templates", { cache: "no-store" }),
+        fetch("/api/presets", { cache: "no-store" }),
+      ]);
+      if (tplResp.status === 401 || presetResp.status === 401) {
+        showLockGate();
+        showToast("Session locked — enter password to refresh");
+        return;
+      }
+      if (!tplResp.ok || !presetResp.ok) {
+        throw new Error("Could not fetch latest preset from server");
+      }
+
+      const tplData = await tplResp.json();
+      const presetData = await presetResp.json();
+      templatesCache = tplData.templates || [];
+      presetsCache = presetData.presets || [];
+
+      const matchesTemplate = currentKey && templatesCache.some((t) => t.filename === currentKey);
+      const matchesPreset = currentKey && currentKey.startsWith("preset:") && presetsCache.some((p) => `preset:${p.id}` === currentKey);
+
+      let targetKey = "";
+      if (matchesTemplate || matchesPreset) {
+        targetKey = currentKey;
+      } else if (templatesCache.length) {
+        targetKey = templatesCache[0].filename;
+      } else if (presetsCache.length) {
+        targetKey = `preset:${presetsCache[0].id}`;
+      }
+
+      if (!targetKey) {
+        localStorage.removeItem(ACTIVE_TEMPLATE_KEY);
+        populateTopTemplateSelect(templatesCache, presetsCache, "");
+        showToast("No saved templates or presets found on server");
+        return;
+      }
+
+      localStorage.setItem(ACTIVE_TEMPLATE_KEY, targetKey);
+      populateTopTemplateSelect(templatesCache, presetsCache, targetKey);
+
+      if (targetKey.startsWith("preset:")) {
+        const presetId = targetKey.slice("preset:".length);
+        const freshPreset = presetsCache.find((p) => p.id === presetId);
+        if (freshPreset) {
+          applyTemplateData(freshPreset.data);
+          showToast(`Refreshed "${freshPreset.name}" from server`);
+        }
+      } else {
+        const resp = await fetch(`/api/templates/${encodeURIComponent(targetKey)}`, { cache: "no-store" });
+        const loaded = await resp.json();
+        if (!resp.ok) throw new Error(loaded.error || "Could not load template");
+        applyTemplateData(loaded.data);
+        showToast(`Refreshed "${loaded.name || loaded.filename}" from server`);
+      }
+    } catch (err) {
+      showToast(err.message || "Could not refresh preset");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+      updateSaveChangesButtonState();
+    }
+  }
+
+  document.getElementById("btnRefreshPreset").addEventListener("click", refreshSelectedPresetFromServer);
 
   document.getElementById("btnSaveChanges").addEventListener("click", async () => {
     const selectedKey = getSelectedPresetKey();
@@ -2076,17 +2155,21 @@
     }
   }
 
-  async function selectAndLoadTemplate(filename, { silent = false } = {}) {
+  async function selectAndLoadTemplate(filename, { silent = false, forceFetch = false } = {}) {
     if (isDefaultSelectionKey(filename)) {
       updateSaveChangesButtonState();
       return;
     }
     if (filename.startsWith("preset:")) {
       const presetId = filename.slice("preset:".length);
-      let preset = presetsCache.find((p) => p.id === presetId);
+      let preset = forceFetch ? null : presetsCache.find((p) => p.id === presetId);
       if (!preset) {
         try {
-          const resp = await fetch("/api/presets");
+          const resp = await fetch("/api/presets", { cache: "no-store" });
+          if (resp.status === 401) {
+            showLockGate();
+            return;
+          }
           const data = await resp.json();
           presetsCache = data.presets || [];
           preset = presetsCache.find((p) => p.id === presetId);
@@ -2104,14 +2187,18 @@
       return;
     }
     try {
-      const resp = await fetch(`/api/templates/${encodeURIComponent(filename)}`);
+      const resp = await fetch(`/api/templates/${encodeURIComponent(filename)}`, { cache: "no-store" });
+      if (resp.status === 401) {
+        showLockGate();
+        return;
+      }
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || "Could not load template");
       localStorage.setItem(ACTIVE_TEMPLATE_KEY, data.filename);
       applyTemplateData(data.data);
       document.getElementById("topTemplateSelect").value = data.filename;
       updateSaveChangesButtonState();
-      if (!silent) showToast(`Loaded template "${data.filename}"`);
+      if (!silent) showToast(`Loaded template "${data.name || data.filename}"`);
     } catch (err) {
       if (!silent) showToast(err.message);
     }
@@ -2283,7 +2370,7 @@
   }
 
   document.getElementById("topTemplateSelect").addEventListener("change", (e) => {
-    selectAndLoadTemplate(e.target.value);
+    selectAndLoadTemplate(e.target.value, { forceFetch: true });
   });
 
   document.getElementById("btnTopUploadTemplate").addEventListener("click", () => {

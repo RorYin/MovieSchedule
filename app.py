@@ -378,8 +378,7 @@ def _sanitize_template_filename(raw_name: str) -> str:
 
 def _template_display_name(filename: str, payload: dict[str, Any]) -> str:
     theater = str((payload.get("header") or {}).get("theaterName") or "").strip()
-    base = Path(filename).stem
-    return f"{base} ({theater})" if theater else base
+    return theater or Path(filename).stem
 
 
 def list_templates() -> list[dict[str, Any]]:

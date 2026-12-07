@@ -156,11 +156,12 @@ code {
 }
 
 .top-template-select {
-  max-width: 210px;
+  max-width: 250px;
   background: var(--surface-2);
   border-color: var(--border-strong);
 }
 
+.btn-refresh-preset,
 .btn-save-changes {
   white-space: nowrap;
   flex-shrink: 0;
@@ -1403,12 +1404,13 @@ input[type="range"] {
   .topbar-actions {
     width: 100%;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: 1fr auto auto;
     gap: 6px;
     align-items: center;
   }
 
   .top-template-group {
+    grid-column: 1 / -1;
     width: 100%;
     min-width: 0;
   }

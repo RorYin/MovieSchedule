@@ -231,6 +231,7 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         listed = json.loads(body)
         self.assertEqual([t["filename"] for t in listed["templates"]], ["template.json", "alpha.json"])
+        self.assertEqual([t["name"] for t in listed["templates"]], ["Main Template Theater", "Alpha Cinema"])
         self.assertEqual(listed["firstTemplate"]["filename"], "template.json")
         self.assertEqual(listed["firstTemplate"]["data"]["header"]["theaterName"], "Main Template Theater")
 
