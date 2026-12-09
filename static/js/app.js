@@ -507,12 +507,14 @@
     const formatEl = document.getElementById("defaultFormat");
     const langEl = document.getElementById("defaultLanguage");
     const flatEl = document.getElementById("defaultDciFlat");
-    const premiereEl = document.getElementById("defaultPremiereShow");
+    const showTagEl = document.getElementById("defaultShowTag");
+    const showTag = showTagEl ? showTagEl.value : "";
     return {
       format: formatEl ? formatEl.value : "2D",
       languageChoice: langEl ? langEl.value : "auto",
       isDciFlat: flatEl ? flatEl.checked : false,
-      isPremiereShow: premiereEl ? premiereEl.checked : false,
+      showTag,
+      isPremiereShow: showTag === "premiere",
     };
   }
 
@@ -533,6 +535,7 @@
       title: details?.title || summary.title,
       format: defaults.format || "2D",
       isDciFlat: defaults.isDciFlat,
+      showTag: defaults.showTag,
       isPremiereShow: defaults.isPremiereShow,
       certification: details?.certification || "",
       language,
@@ -585,6 +588,7 @@
       title: "New Movie Title",
       format: defaults.format || "2D",
       isDciFlat: defaults.isDciFlat,
+      showTag: defaults.showTag,
       isPremiereShow: defaults.isPremiereShow,
       certification: "",
       language: defaults.languageChoice === "auto" ? "Tamil" : defaults.languageChoice,
@@ -897,7 +901,7 @@
       metaRow.append(formatSelect, certInput, langInput, langDatalist);
       fields.appendChild(metaRow);
 
-      // DCI-FLAT Ratio & PREMIERE SHOW toggle row
+      // DCI-FLAT Ratio & Show Tag (Premiere / Special / Fans) toggle row
       const flagsRow = document.createElement("div");
       flagsRow.className = "movie-flags-row";
 
@@ -914,20 +918,31 @@
       flatText.textContent = "FLAT RATIO";
       flatLabel.append(flatCheckbox, flatText);
 
-      const premiereLabel = document.createElement("label");
-      premiereLabel.className = "flat-toggle";
-      const premiereCheckbox = document.createElement("input");
-      premiereCheckbox.type = "checkbox";
-      premiereCheckbox.checked = Boolean(movie.isPremiereShow);
-      premiereCheckbox.addEventListener("change", (e) => {
-        movie.isPremiereShow = e.target.checked;
+      const currentShowTag = window.CineRenderer.resolveMovieShowTag(movie);
+      const showTagSelect = document.createElement("select");
+      showTagSelect.className = `select select-xs show-tag-select${currentShowTag ? " is-active" : ""}`;
+      showTagSelect.title = "Select optional show badge (Premiere, Special, or Fans Show)";
+      for (const [val, label] of [
+        ["", "Show Tag: None"],
+        ["premiere", "PREMIERE SHOW"],
+        ["special", "SPECIAL SHOW"],
+        ["fans", "FANS SHOW"],
+      ]) {
+        const opt = document.createElement("option");
+        opt.value = val;
+        opt.textContent = label;
+        showTagSelect.appendChild(opt);
+      }
+      showTagSelect.value = currentShowTag;
+      showTagSelect.addEventListener("change", (e) => {
+        const nextTag = e.target.value;
+        movie.showTag = nextTag;
+        movie.isPremiereShow = nextTag === "premiere";
+        showTagSelect.classList.toggle("is-active", Boolean(nextTag));
         scheduleRender();
       });
-      const premiereText = document.createElement("span");
-      premiereText.textContent = "PREMIERE SHOW";
-      premiereLabel.append(premiereCheckbox, premiereText);
 
-      flagsRow.append(flatLabel, premiereLabel);
+      flagsRow.append(flatLabel, showTagSelect);
       fields.appendChild(flagsRow);
 
       // Poster actions row
@@ -1997,17 +2012,21 @@
   function applyTemplateData(rawPreset) {
     state = mergePresetState(rawPreset);
     if (Array.isArray(state.movies)) {
-      state.movies = state.movies.map((m) => ({
-        ...m,
-        uid: m.uid || cryptoRandomId(),
-        language: window.CineRenderer.formatLanguageFull(m.language || ""),
-        isDciFlat: Boolean(m.isDciFlat),
-        isPremiereShow: Boolean(m.isPremiereShow),
-        posterRatioMode: m.posterRatioMode || "poster",
-        posterFocusX: m.posterFocusX,
-        posterFocusY: m.posterFocusY,
-        posterZoom: m.posterZoom,
-      }));
+      state.movies = state.movies.map((m) => {
+        const showTag = window.CineRenderer.resolveMovieShowTag(m);
+        return {
+          ...m,
+          uid: m.uid || cryptoRandomId(),
+          language: window.CineRenderer.formatLanguageFull(m.language || ""),
+          isDciFlat: Boolean(m.isDciFlat),
+          showTag,
+          isPremiereShow: showTag === "premiere",
+          posterRatioMode: m.posterRatioMode || "poster",
+          posterFocusX: m.posterFocusX,
+          posterFocusY: m.posterFocusY,
+          posterZoom: m.posterZoom,
+        };
+      });
     }
     populateFormFromState();
     renderMoviesList();

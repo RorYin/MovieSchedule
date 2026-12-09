@@ -661,6 +661,19 @@ input[type="range"] {
   padding-top: 2px;
 }
 
+.inline-select-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.inline-select-label .select-xs {
+  width: auto;
+  min-width: 128px;
+}
+
 .mini-field {
   display: flex;
   flex-direction: column;
@@ -865,6 +878,23 @@ input[type="range"] {
 
 .flat-toggle input {
   accent-color: var(--accent);
+}
+
+.show-tag-select {
+  width: auto;
+  min-width: 136px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.show-tag-select.is-active {
+  border-color: rgba(232, 184, 90, 0.55);
+  color: var(--text);
 }
 
 .movie-poster-actions {

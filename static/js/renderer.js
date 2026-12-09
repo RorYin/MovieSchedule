@@ -282,6 +282,24 @@ window.CineRenderer = (() => {
       borderWidth: 1.5,
       borderColor: "rgba(255, 255, 255, 0.85)",
     },
+    special: {
+      label: "SPECIAL SHOW",
+      topColor: "#9333ea",
+      bottomColor: "#6b21a8",
+      glowColor: "rgba(147, 51, 234, 0.55)",
+      textColor: "#ffffff",
+      borderWidth: 1.5,
+      borderColor: "rgba(255, 255, 255, 0.85)",
+    },
+    fans: {
+      label: "FANS SHOW",
+      topColor: "#ff6b00",
+      bottomColor: "#c83200",
+      glowColor: "rgba(255, 107, 0, 0.55)",
+      textColor: "#ffffff",
+      borderWidth: 1.5,
+      borderColor: "rgba(255, 255, 255, 0.85)",
+    },
     flatRatio: {
       label: "FLAT RATIO",
       topColor: "#fff033",
@@ -301,6 +319,14 @@ window.CineRenderer = (() => {
       borderColor: "rgba(255, 255, 255, 0.88)",
     },
   };
+
+  function resolveMovieShowTag(movie) {
+    const tag = String(movie?.showTag || "").trim().toLowerCase();
+    if (tag === "premiere" || tag === "special" || tag === "fans") {
+      return tag;
+    }
+    return movie?.isPremiereShow ? "premiere" : "";
+  }
 
   function isMovie3D(movie) {
     return /\b3D\b/i.test(String(movie?.format || ""));
@@ -347,8 +373,10 @@ window.CineRenderer = (() => {
     ctx.restore();
   }
 
-  function drawPremiereShowBadge(ctx, x, y, w, h) {
-    const style = POSTER_BADGE_STYLES.premiere;
+  function drawShowTagBadge(ctx, movie, x, y, w, h) {
+    const tag = resolveMovieShowTag(movie);
+    const style = tag ? POSTER_BADGE_STYLES[tag] : null;
+    if (!style) return null;
     const fontSize = Math.max(10, Math.min(15.5, Math.round(w * 0.052)));
     const margin = Math.max(7, Math.round(w * 0.038));
 
@@ -413,7 +441,7 @@ window.CineRenderer = (() => {
   }
 
   function drawPosterCornerBadges(ctx, movie, x, y, w, h) {
-    const leftOccupied = movie.isPremiereShow ? drawPremiereShowBadge(ctx, x, y, w, h) : null;
+    const leftOccupied = drawShowTagBadge(ctx, movie, x, y, w, h);
     drawTopRightPosterBadges(ctx, movie, x, y, w, h, leftOccupied);
   }
 
@@ -2131,9 +2159,7 @@ window.CineRenderer = (() => {
       ctx.fillStyle = bFade;
       ctx.fillRect(cardX, curY + cardH * 0.55, cardW, cardH * 0.45);
 
-      if (movie.isPremiereShow) {
-        drawPremiereShowBadge(ctx, cardX + 4, curY + 4, Math.min(250, posterZoneW * 0.65), cardH);
-      }
+      drawShowTagBadge(ctx, movie, cardX + 4, curY + 4, Math.min(250, posterZoneW * 0.65), cardH);
       drawTopRightPosterBadges(ctx, movie, cardX + cardW - 224, curY + 4, 220, cardH);
       ctx.restore();
 
@@ -2477,6 +2503,7 @@ window.CineRenderer = (() => {
     BASE_WIDTH,
     BASE_HEIGHT,
     formatLanguageFull,
+    resolveMovieShowTag,
     renderScheduleCanvas,
     getFadePosterZones: () => lastFadePosterZones.slice(),
   };
