@@ -3627,6 +3627,156 @@ window.CineRenderer = (() => {
     }
   }
 
+  function drawAppleFrostedGlassDock(ctx, dockX, dockY, dockW, dockH, dockR, cardSeed = 0) {
+    // 1. Subtle floating shadow separating the glass panel from the poster behind it
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.42)";
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 5;
+    roundedRectPath(ctx, dockX, dockY, dockW, dockH, dockR);
+    ctx.fillStyle = "rgba(10, 14, 24, 0.28)";
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    roundedRectPath(ctx, dockX, dockY, dockW, dockH, dockR);
+    ctx.clip();
+
+    // 2. Capture and blur the exact poster pixels behind this dock (Apple UIBlurEffect vibrancy)
+    try {
+      const mat = typeof ctx.getTransform === "function" ? ctx.getTransform() : null;
+      const scaleX = mat && mat.a > 0 ? mat.a : 1;
+      const scaleY = mat && mat.d > 0 ? mat.d : scaleX;
+      const cw = ctx.canvas?.width || 0;
+      const ch = ctx.canvas?.height || 0;
+      if (cw > 0 && ch > 0 && dockW > 4 && dockH > 4) {
+        const padPxX = Math.round(20 * scaleX);
+        const padPxY = Math.round(20 * scaleY);
+        const pxX = dockX * scaleX;
+        const pxY = dockY * scaleY;
+        const pxW = dockW * scaleX;
+        const pxH = dockH * scaleY;
+
+        const srcX = Math.max(0, Math.floor(pxX - padPxX));
+        const srcY = Math.max(0, Math.floor(pxY - padPxY));
+        const srcX2 = Math.min(cw, Math.ceil(pxX + pxW + padPxX));
+        const srcY2 = Math.min(ch, Math.ceil(pxY + pxH + padPxY));
+        const srcW = Math.max(4, srcX2 - srcX);
+        const srcH = Math.max(4, srcY2 - srcY);
+
+        const step1 = document.createElement("canvas");
+        step1.width = Math.max(24, Math.round(srcW * 0.22));
+        step1.height = Math.max(16, Math.round(srcH * 0.22));
+        const s1 = step1.getContext("2d");
+        if (s1) {
+          s1.imageSmoothingEnabled = true;
+          s1.imageSmoothingQuality = "high";
+          s1.drawImage(ctx.canvas, srcX, srcY, srcW, srcH, 0, 0, step1.width, step1.height);
+        }
+
+        const step2 = document.createElement("canvas");
+        step2.width = Math.max(14, Math.round(srcW * 0.11));
+        step2.height = Math.max(10, Math.round(srcH * 0.11));
+        const s2 = step2.getContext("2d");
+        if (s2) {
+          s2.imageSmoothingEnabled = true;
+          s2.imageSmoothingQuality = "high";
+          if ("filter" in s2) {
+            s2.filter = "blur(2.5px) saturate(170%)";
+          }
+          s2.drawImage(step1, 0, 0, step2.width, step2.height);
+          if ("filter" in s2) {
+            s2.filter = "none";
+          }
+        }
+
+        const blurOut = document.createElement("canvas");
+        blurOut.width = srcW;
+        blurOut.height = srcH;
+        const bo = blurOut.getContext("2d");
+        if (bo) {
+          bo.imageSmoothingEnabled = true;
+          bo.imageSmoothingQuality = "high";
+          if ("filter" in bo) {
+            bo.filter = "blur(10px) saturate(165%)";
+          }
+          bo.drawImage(step2, 0, 0, srcW, srcH);
+          if ("filter" in bo) {
+            bo.filter = "none";
+          }
+          ctx.drawImage(
+            blurOut,
+            0,
+            0,
+            srcW,
+            srcH,
+            srcX / scaleX,
+            srcY / scaleY,
+            srcW / scaleX,
+            srcH / scaleY
+          );
+        }
+      }
+    } catch (_) {
+      // Fallback safely to translucent glass tint below if canvas sampling fails
+    }
+
+    // 3. Translucent smoked frosted tint so white text remains crisp while poster colors glow through
+    const tintGrad = ctx.createLinearGradient(dockX, dockY, dockX, dockY + dockH);
+    tintGrad.addColorStop(0, "rgba(26, 32, 48, 0.44)");
+    tintGrad.addColorStop(0.45, "rgba(15, 19, 30, 0.54)");
+    tintGrad.addColorStop(1, "rgba(10, 12, 20, 0.66)");
+    ctx.fillStyle = tintGrad;
+    ctx.fillRect(dockX, dockY, dockW, dockH);
+
+    // 4. Apple diagonal specular glass sheen + top inner edge glow
+    const sheenGrad = ctx.createLinearGradient(dockX, dockY, dockX + dockW * 0.72, dockY + dockH);
+    sheenGrad.addColorStop(0, "rgba(255, 255, 255, 0.24)");
+    sheenGrad.addColorStop(0.36, "rgba(255, 255, 255, 0.07)");
+    sheenGrad.addColorStop(0.68, "rgba(255, 255, 255, 0.01)");
+    sheenGrad.addColorStop(1, "rgba(255, 255, 255, 0.08)");
+    ctx.fillStyle = sheenGrad;
+    ctx.fillRect(dockX, dockY, dockW, dockH);
+
+    const topLipH = Math.min(18, dockH * 0.28);
+    const lipGrad = ctx.createLinearGradient(dockX, dockY, dockX, dockY + topLipH);
+    lipGrad.addColorStop(0, "rgba(255, 255, 255, 0.20)");
+    lipGrad.addColorStop(1, "rgba(255, 255, 255, 0.0)");
+    ctx.fillStyle = lipGrad;
+    ctx.fillRect(dockX, dockY, dockW, topLipH);
+
+    // 5. Fine deterministic crystalline frost micro-speckle for tactile frosted surface
+    ctx.fillStyle = "rgba(255, 255, 255, 0.032)";
+    const dots = Math.min(55, Math.max(18, Math.round((dockW * dockH) / 550)));
+    for (let k = 0; k < dots; k += 1) {
+      const rx = ((Math.sin((k + 1) * 78.233 + cardSeed * 19.1) * 43758.5453) % 1 + 1) % 1;
+      const ry = ((Math.sin((k + 1) * 12.9898 + cardSeed * 41.7) * 28471.1357) % 1 + 1) % 1;
+      ctx.fillRect(dockX + rx * dockW, dockY + ry * dockH, 1.2, 1.2);
+    }
+
+    ctx.restore();
+
+    // 6. Crisp luminous outer Apple glass border & subtle inner rim
+    ctx.save();
+    const borderGrad = ctx.createLinearGradient(dockX, dockY, dockX, dockY + dockH);
+    borderGrad.addColorStop(0, "rgba(255, 255, 255, 0.56)");
+    borderGrad.addColorStop(0.28, "rgba(255, 255, 255, 0.24)");
+    borderGrad.addColorStop(0.76, "rgba(255, 255, 255, 0.14)");
+    borderGrad.addColorStop(1, "rgba(255, 255, 255, 0.28)");
+    roundedRectPath(ctx, dockX, dockY, dockW, dockH, dockR);
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = borderGrad;
+    ctx.stroke();
+
+    if (dockW > 10 && dockH > 10) {
+      roundedRectPath(ctx, dockX + 1, dockY + 1, dockW - 2, dockH - 2, Math.max(4, dockR - 1));
+      ctx.lineWidth = 0.75;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function renderMarqueePosterWallLayout(ctx, movies, area, state, palette, posterImgs) {
     const list = movies.slice(0, 16);
     const cols = list.length <= 2 ? list.length : list.length <= 4 ? 2 : list.length <= 9 ? 3 : 4;
@@ -3637,9 +3787,13 @@ window.CineRenderer = (() => {
 
     const rawRadius = Number(state.design?.posterRadius);
     const radius = Number.isFinite(rawRadius) ? rawRadius : 14;
-    const cardRadius = Math.min(20, Math.max(8, radius + 2));
+    const cardRadius = Math.min(22, Math.max(10, radius + 3));
     const showMeta = state.design.showMetaBadges !== false;
-    const glassPalette = buildFadeCardPalette(palette);
+    const glassPalette = {
+      ...buildFadeCardPalette(palette),
+      pillSoftBg: "rgba(255, 255, 255, 0.15)",
+      pillSoftBorder: "rgba(255, 255, 255, 0.36)",
+    };
     const timingDesign = cols >= 4
       ? { ...state.design, timingScale: Math.min(Number(state.design?.timingScale) || 105, 82) }
       : state.design;
@@ -3675,9 +3829,9 @@ window.CineRenderer = (() => {
       drawTopRightPosterBadges(ctx, movie, cardX + cardW - 140, cardY + 5, 134, cardH);
 
       // Measure exact info & timings height so the frosted dock tightly hugs content with no wasted space
-      const dockInset = cols >= 4 ? 6 : 9;
+      const dockInset = cols >= 4 ? 7 : 10;
       const dockW = cardW - dockInset * 2;
-      const dockR = Math.max(8, cardRadius - 4);
+      const dockR = Math.max(10, cardRadius - 4);
       const padX = cols >= 4 ? 7 : 10;
       const padTop = cols >= 4 ? 7 : 10;
       const padBottom = cols >= 4 ? 7 : 10;
@@ -3712,23 +3866,25 @@ window.CineRenderer = (() => {
       const dockX = cardX + dockInset;
       const dockY = cardY + cardH - dockInset - dockH;
 
-      roundedRectPath(ctx, dockX, dockY, dockW, dockH, dockR);
-      ctx.fillStyle = "rgba(9, 12, 22, 0.86)";
-      ctx.fill();
-      ctx.lineWidth = 1.1;
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
-      ctx.stroke();
+      drawAppleFrostedGlassDock(ctx, dockX, dockY, dockW, dockH, dockR, i + 1);
       ctx.restore();
 
       ctx.save();
+      const outerGlassBorder = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH);
+      outerGlassBorder.addColorStop(0, "rgba(255, 255, 255, 0.32)");
+      outerGlassBorder.addColorStop(0.5, "rgba(255, 255, 255, 0.14)");
+      outerGlassBorder.addColorStop(1, "rgba(255, 255, 255, 0.22)");
       roundedRectPath(ctx, cardX, cardY, cardW, cardH, cardRadius);
       ctx.lineWidth = 1.2;
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+      ctx.strokeStyle = outerGlassBorder;
       ctx.stroke();
       ctx.restore();
 
       let cursorY = dockY + padTop;
       ctx.save();
+      ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+      ctx.shadowBlur = 5;
+      ctx.shadowOffsetY = 1;
       ctx.fillStyle = "#ffffff";
       ctx.font = getDisplayFont(state.design.fontFamily, titleSize, 700);
       ctx.textAlign = "center";
@@ -3749,6 +3905,10 @@ window.CineRenderer = (() => {
       ctx.restore();
 
       const availH = Math.max(20, dockY + dockH - padBottom - cursorY);
+      ctx.save();
+      ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetY = 1;
       drawMovieShowtimeGroups(
         ctx,
         movie,
@@ -3760,6 +3920,7 @@ window.CineRenderer = (() => {
         timingDesign,
         glassPalette
       );
+      ctx.restore();
     }
   }
 
