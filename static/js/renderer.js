@@ -3670,28 +3670,18 @@ window.CineRenderer = (() => {
         const srcH = Math.max(4, srcY2 - srcY);
 
         const step1 = document.createElement("canvas");
-        step1.width = Math.max(24, Math.round(srcW * 0.22));
-        step1.height = Math.max(16, Math.round(srcH * 0.22));
+        step1.width = Math.max(32, Math.round(srcW * 0.45));
+        step1.height = Math.max(24, Math.round(srcH * 0.45));
         const s1 = step1.getContext("2d");
         if (s1) {
           s1.imageSmoothingEnabled = true;
           s1.imageSmoothingQuality = "high";
-          s1.drawImage(ctx.canvas, srcX, srcY, srcW, srcH, 0, 0, step1.width, step1.height);
-        }
-
-        const step2 = document.createElement("canvas");
-        step2.width = Math.max(14, Math.round(srcW * 0.11));
-        step2.height = Math.max(10, Math.round(srcH * 0.11));
-        const s2 = step2.getContext("2d");
-        if (s2) {
-          s2.imageSmoothingEnabled = true;
-          s2.imageSmoothingQuality = "high";
-          if ("filter" in s2) {
-            s2.filter = "blur(2.5px) saturate(170%)";
+          if ("filter" in s1) {
+            s1.filter = "blur(1.8px) saturate(160%)";
           }
-          s2.drawImage(step1, 0, 0, step2.width, step2.height);
-          if ("filter" in s2) {
-            s2.filter = "none";
+          s1.drawImage(ctx.canvas, srcX, srcY, srcW, srcH, 0, 0, step1.width, step1.height);
+          if ("filter" in s1) {
+            s1.filter = "none";
           }
         }
 
@@ -3703,9 +3693,9 @@ window.CineRenderer = (() => {
           bo.imageSmoothingEnabled = true;
           bo.imageSmoothingQuality = "high";
           if ("filter" in bo) {
-            bo.filter = "blur(10px) saturate(165%)";
+            bo.filter = "blur(4.5px) saturate(165%)";
           }
-          bo.drawImage(step2, 0, 0, srcW, srcH);
+          bo.drawImage(step1, 0, 0, srcW, srcH);
           if ("filter" in bo) {
             bo.filter = "none";
           }
@@ -3726,26 +3716,26 @@ window.CineRenderer = (() => {
       // Fallback safely to translucent glass tint below if canvas sampling fails
     }
 
-    // 3. Translucent smoked frosted tint so white text remains crisp while poster colors glow through
+    // 3. Lighter translucent frosted tint so blurred poster artwork shows clearly through the glass
     const tintGrad = ctx.createLinearGradient(dockX, dockY, dockX, dockY + dockH);
-    tintGrad.addColorStop(0, "rgba(26, 32, 48, 0.44)");
-    tintGrad.addColorStop(0.45, "rgba(15, 19, 30, 0.54)");
-    tintGrad.addColorStop(1, "rgba(10, 12, 20, 0.66)");
+    tintGrad.addColorStop(0, "rgba(24, 30, 46, 0.22)");
+    tintGrad.addColorStop(0.5, "rgba(14, 18, 30, 0.30)");
+    tintGrad.addColorStop(1, "rgba(10, 12, 22, 0.38)");
     ctx.fillStyle = tintGrad;
     ctx.fillRect(dockX, dockY, dockW, dockH);
 
-    // 4. Apple diagonal specular glass sheen + top inner edge glow
+    // 4. Apple diagonal specular glass sheen + subtle top inner edge glow
     const sheenGrad = ctx.createLinearGradient(dockX, dockY, dockX + dockW * 0.72, dockY + dockH);
-    sheenGrad.addColorStop(0, "rgba(255, 255, 255, 0.24)");
-    sheenGrad.addColorStop(0.36, "rgba(255, 255, 255, 0.07)");
-    sheenGrad.addColorStop(0.68, "rgba(255, 255, 255, 0.01)");
-    sheenGrad.addColorStop(1, "rgba(255, 255, 255, 0.08)");
+    sheenGrad.addColorStop(0, "rgba(255, 255, 255, 0.16)");
+    sheenGrad.addColorStop(0.36, "rgba(255, 255, 255, 0.04)");
+    sheenGrad.addColorStop(0.68, "rgba(255, 255, 255, 0.0)");
+    sheenGrad.addColorStop(1, "rgba(255, 255, 255, 0.05)");
     ctx.fillStyle = sheenGrad;
     ctx.fillRect(dockX, dockY, dockW, dockH);
 
-    const topLipH = Math.min(18, dockH * 0.28);
+    const topLipH = Math.min(16, dockH * 0.24);
     const lipGrad = ctx.createLinearGradient(dockX, dockY, dockX, dockY + topLipH);
-    lipGrad.addColorStop(0, "rgba(255, 255, 255, 0.20)");
+    lipGrad.addColorStop(0, "rgba(255, 255, 255, 0.13)");
     lipGrad.addColorStop(1, "rgba(255, 255, 255, 0.0)");
     ctx.fillStyle = lipGrad;
     ctx.fillRect(dockX, dockY, dockW, topLipH);
@@ -3887,8 +3877,8 @@ window.CineRenderer = (() => {
 
       let cursorY = dockY + padTop;
       ctx.save();
-      ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
-      ctx.shadowBlur = 5;
+      ctx.shadowColor = "rgba(0, 0, 0, 0.72)";
+      ctx.shadowBlur = 7;
       ctx.shadowOffsetY = 1;
       ctx.fillStyle = "#ffffff";
       ctx.font = getDisplayFont(state.design.fontFamily, titleSize, 700);
@@ -3911,8 +3901,8 @@ window.CineRenderer = (() => {
 
       const availH = Math.max(20, dockY + dockH - padBottom - cursorY);
       ctx.save();
-      ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
-      ctx.shadowBlur = 4;
+      ctx.shadowColor = "rgba(0, 0, 0, 0.68)";
+      ctx.shadowBlur = 6;
       ctx.shadowOffsetY = 1;
       drawMovieShowtimeGroups(
         ctx,
