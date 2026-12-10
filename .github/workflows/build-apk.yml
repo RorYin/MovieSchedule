@@ -10,6 +10,7 @@ on:
       - "app.py"
       - "static/**"
       - "template/**"
+      - "presets/**"
       - ".github/workflows/build-apk.yml"
 
 jobs:
@@ -42,7 +43,7 @@ jobs:
           cp app.py android/app/src/main/python/app.py
           rm -rf android/app/src/main/assets/webapp
           mkdir -p android/app/src/main/assets/webapp
-          cp -r static template android/app/src/main/assets/webapp/
+          cp -r static template presets android/app/src/main/assets/webapp/
           cp .env.example android/app/src/main/assets/webapp/.env.default
           python3 - <<'EOF'
           import os

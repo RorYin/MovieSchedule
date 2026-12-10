@@ -541,19 +541,27 @@ public class MainActivity extends AppCompatActivity {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         long extractedVersion = prefs.getLong(KEY_EXTRACTED_VERSION, -1L);
         File staticDir = new File(webappRoot, "static");
+        File presetsDir = new File(webappRoot, "presets");
         File envFile = new File(webappRoot, ".env");
 
+        boolean versionUpgraded = (extractedVersion != currentVersion);
         AssetManager assets = getAssets();
-        if (extractedVersion != currentVersion || !staticDir.exists()) {
+        if (versionUpgraded || !staticDir.exists() || !presetsDir.exists()) {
             copyAssetTree(assets, "webapp/static", staticDir, true);
-            copyAssetTree(assets, "webapp/template", new File(webappRoot, "template"), false);
+            copyAssetTree(assets, "webapp/template", new File(webappRoot, "template"), true);
+            copyAssetTree(assets, "webapp/presets", presetsDir, true);
+            File seedMarker = new File(dataDir, ".seed_presets_pending");
+            if (!seedMarker.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                seedMarker.createNewFile();
+            }
             prefs.edit().putLong(KEY_EXTRACTED_VERSION, currentVersion).apply();
         }
-        syncDefaultEnvFile(assets, envFile);
+        syncDefaultEnvFile(assets, envFile, versionUpgraded);
         return webappRoot;
     }
 
-    private void syncDefaultEnvFile(AssetManager assets, File destEnv) {
+    private void syncDefaultEnvFile(AssetManager assets, File destEnv, boolean versionUpgraded) {
         try (InputStream in = assets.open("webapp/.env.default")) {
             String defaultText = readStreamUtf8(in);
             if (!destEnv.exists()) {
@@ -569,21 +577,26 @@ public class MainActivity extends AppCompatActivity {
             Map<String, String> existingPairs = parseEnvPairs(existingText);
             Map<String, String> defaultPairs = parseEnvPairs(defaultText);
 
-            StringBuilder merged = new StringBuilder(existingText);
-            if (existingText.length() > 0 && !existingText.endsWith("\n")) {
-                merged.append('\n');
-            }
             boolean changed = false;
             for (Map.Entry<String, String> entry : defaultPairs.entrySet()) {
-                String val = existingPairs.get(entry.getKey());
-                if ((val == null || val.isEmpty()) && entry.getValue() != null && !entry.getValue().isEmpty()) {
-                    merged.append(entry.getKey()).append('=').append(entry.getValue()).append('\n');
+                String k = entry.getKey();
+                String defVal = entry.getValue();
+                if (defVal == null || defVal.isEmpty()) {
+                    continue;
+                }
+                String curVal = existingPairs.get(k);
+                if (curVal == null || curVal.isEmpty() || (versionUpgraded && !defVal.equals(curVal))) {
+                    existingPairs.put(k, defVal);
                     changed = true;
                 }
             }
             if (changed) {
+                StringBuilder outBuf = new StringBuilder();
+                for (Map.Entry<String, String> entry : existingPairs.entrySet()) {
+                    outBuf.append(entry.getKey()).append('=').append(entry.getValue()).append('\n');
+                }
                 try (FileOutputStream out = new FileOutputStream(destEnv)) {
-                    out.write(merged.toString().getBytes(StandardCharsets.UTF_8));
+                    out.write(outBuf.toString().getBytes(StandardCharsets.UTF_8));
                 }
             }
         } catch (IOException ignored) {

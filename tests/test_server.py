@@ -19,6 +19,7 @@ class MovieScheduleServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls._orig_presets_path = app.PRESETS_PATH
+        cls._orig_default_presets_path = app.DEFAULT_PRESETS_PATH
         cls._orig_data_dir = app.DATA_DIR
         cls._orig_template_dir = app.TEMPLATE_DIR
         cls._orig_cinemas_path = app.CINEMAS_PATH
@@ -29,6 +30,7 @@ class MovieScheduleServerTests(unittest.TestCase):
         cls._tmpdir = tempfile.TemporaryDirectory()
         app.DATA_DIR = Path(cls._tmpdir.name) / "data"
         app.PRESETS_PATH = app.DATA_DIR / "presets.json"
+        app.DEFAULT_PRESETS_PATH = Path(cls._tmpdir.name) / "seed" / "presets.json"
         app.CINEMAS_PATH = app.DATA_DIR / "cinemas.json"
         app.TEMPLATE_DIR = Path(cls._tmpdir.name) / "template"
 
@@ -47,6 +49,7 @@ class MovieScheduleServerTests(unittest.TestCase):
         cls.server.server_close()
         app.DATA_DIR = cls._orig_data_dir
         app.PRESETS_PATH = cls._orig_presets_path
+        app.DEFAULT_PRESETS_PATH = cls._orig_default_presets_path
         app.CINEMAS_PATH = cls._orig_cinemas_path
         app.TEMPLATE_DIR = cls._orig_template_dir
         for k, val in cls._orig_env.items():
@@ -1012,6 +1015,36 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertIsNone(indie["tmdbId"])
         self.assertIn("/api/ticketnew/image?url=", indie["posterUrl"])
         self.assertIn("indie.jpg", indie["posterUrl"])
+
+    def test_shipped_presets_seed_and_merge_without_clobbering_custom(self) -> None:
+        shipped_file = self._orig_default_presets_path
+        self.assertTrue(shipped_file.is_file())
+        shipped_list = json.loads(shipped_file.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(shipped_list), 7)
+
+        tmp_presets = Path(self._tmpdir.name) / "seed_test_presets.json"
+        with (
+            patch.object(app, "PRESETS_PATH", tmp_presets),
+            patch.object(app, "DEFAULT_PRESETS_PATH", shipped_file),
+        ):
+            # Initial read seeds all shipped presets cleanly
+            seeded = app.read_presets_store()
+            self.assertEqual(len(seeded), len(shipped_list))
+            grand_visible = app.filter_presets_for_scope(seeded, "grand-cinemas")
+            self.assertGreaterEqual(len(grand_visible), 6)
+            rag_visible = app.filter_presets_for_scope(seeded, "raghavendra-cinemas")
+            self.assertEqual([p["id"] for p in rag_visible], ["raghavendra-cinemas"])
+
+            # Existing custom preset stays intact when merging missing shipped presets
+            custom_only = [{"id": "custom-grand", "name": "Custom", "owner": "grand-cinemas", "data": {}}]
+            app.write_presets_store(custom_only)
+            added = app.merge_missing_default_presets()
+            self.assertEqual(added, len(shipped_list))
+            merged = app.read_presets_store()
+            ids = [p["id"] for p in merged]
+            self.assertIn("custom-grand", ids)
+            self.assertIn("grand-cinemas-4col-fade", ids)
+            self.assertIn("raghavendra-cinemas", ids)
 
 
 if __name__ == "__main__":

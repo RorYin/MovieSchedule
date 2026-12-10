@@ -32,11 +32,24 @@ def start_server(webapp_dir: str, preferred_port: int = 8000) -> int:
         os.environ["MOVIESCHEDULE_STATIC_DIR"] = str(root / "static")
         os.environ["MOVIESCHEDULE_TEMPLATE_DIR"] = str(root / "template")
         os.environ["MOVIESCHEDULE_DATA_DIR"] = str(root / "data")
+        os.environ["MOVIESCHEDULE_DEFAULT_PRESETS_PATH"] = str(root / "presets" / "presets.json")
         os.environ["MOVIESCHEDULE_ENV_PATH"] = str(root / ".env")
 
         import app
 
         app.load_dotenv(app.ENV_PATH)
+
+        seed_marker = root / "data" / ".seed_presets_pending"
+        if seed_marker.is_file() or not app.PRESETS_PATH.is_file():
+            try:
+                app.merge_missing_default_presets()
+            except Exception:
+                pass
+            if seed_marker.is_file():
+                try:
+                    seed_marker.unlink()
+                except OSError:
+                    pass
 
         server = None
         for port_candidate in (preferred_port, 0):

@@ -33,6 +33,9 @@ STATIC_DIR = Path(os.environ.get("MOVIESCHEDULE_STATIC_DIR") or (BASE_DIR / "sta
 ENV_PATH = Path(os.environ.get("MOVIESCHEDULE_ENV_PATH") or (BASE_DIR / ".env"))
 DATA_DIR = Path(os.environ.get("MOVIESCHEDULE_DATA_DIR") or (BASE_DIR / "data"))
 PRESETS_PATH = DATA_DIR / "presets.json"
+DEFAULT_PRESETS_PATH = Path(
+    os.environ.get("MOVIESCHEDULE_DEFAULT_PRESETS_PATH") or (BASE_DIR / "presets" / "presets.json")
+)
 TEMPLATE_DIR = Path(os.environ.get("MOVIESCHEDULE_TEMPLATE_DIR") or (BASE_DIR / "template"))
 TEMPLATE_FILENAME_RE = re.compile(r"^[a-zA-Z0-9._-]+\.json$")
 
@@ -1224,15 +1227,53 @@ def filter_presets_for_scope(presets: list[dict[str, Any]], scope: str | None) -
     return [p for p in presets if get_preset_owner(p) == scope]
 
 
-def read_presets_store() -> list[dict[str, Any]]:
-    """Read saved theater/schedule presets from disk."""
-    if not PRESETS_PATH.is_file():
+def read_default_presets() -> list[dict[str, Any]]:
+    """Read repository-shipped saved presets JSON if present."""
+    if not DEFAULT_PRESETS_PATH.is_file():
         return []
     try:
-        data = json.loads(PRESETS_PATH.read_text(encoding="utf-8"))
-        return data if isinstance(data, list) else []
+        data = json.loads(DEFAULT_PRESETS_PATH.read_text(encoding="utf-8"))
+        return [p for p in data if isinstance(p, dict)] if isinstance(data, list) else []
     except (json.JSONDecodeError, OSError):
         return []
+
+
+def read_presets_store() -> list[dict[str, Any]]:
+    """Read saved theater/schedule presets from disk, seeding shipped presets on first run."""
+    if PRESETS_PATH.is_file():
+        try:
+            data = json.loads(PRESETS_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return data
+        except (json.JSONDecodeError, OSError):
+            return []
+    defaults = read_default_presets()
+    if defaults:
+        try:
+            write_presets_store(defaults)
+        except OSError:
+            pass
+        return defaults
+    return []
+
+
+def merge_missing_default_presets() -> int:
+    """Append any newly shipped presets into PRESETS_PATH without overwriting existing presets."""
+    defaults = read_default_presets()
+    if not defaults:
+        return 0
+    existing = read_presets_store()
+    existing_ids = {str(p.get("id") or "").strip() for p in existing if isinstance(p, dict)}
+    added = 0
+    for item in defaults:
+        pid = str(item.get("id") or "").strip()
+        if pid and pid not in existing_ids:
+            existing.append(item)
+            existing_ids.add(pid)
+            added += 1
+    if added or not PRESETS_PATH.is_file():
+        write_presets_store(existing)
+    return added
 
 
 def write_presets_store(presets: list[dict[str, Any]]) -> None:
