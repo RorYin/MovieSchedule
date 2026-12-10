@@ -1237,7 +1237,7 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertEqual(len(deduped_state["movies"]), 1)
         self.assertEqual(deduped_state["movies"][0]["title"], "Jailer 2")
         self.assertEqual(deduped_state["movies"][0]["language"], "Tamil")
-        self.assertEqual(deduped_state["movies"][0]["timings"], ["06:00 PM", "09:30 PM", "11:15 AM"])
+        self.assertEqual(deduped_state["movies"][0]["timings"], ["11:15 AM", "06:00 PM", "09:30 PM"])
 
         dup_text = "\n".join(
             [

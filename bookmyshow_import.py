@@ -455,7 +455,7 @@ def _parse_meta_only_line(line: str) -> tuple[str, str, str] | None:
     cleaned = re.sub(r"\s+", " ", (line or "").strip())
     if not cleaned or len(cleaned) > 65 or SHOWTIME_RE.search(cleaned):
         return None
-    tokens = [t.strip(" ()[]") for t in re.split(r"[,•|/\-]+", cleaned) if t.strip(" ()[]")]
+    tokens = [t.strip(" ()[]") for t in re.split(r"(?:[,•|\-]+|(?<!U)/)", cleaned) if t.strip(" ()[]")]
     if not tokens:
         return None
 
@@ -476,7 +476,7 @@ def _parse_meta_only_line(line: str) -> tuple[str, str, str] | None:
         elif re.match(r"^(U/A\s*\d*\+?|UA\s*\d*\+?|U|A)$", tok, re.I):
             cert = re.sub(r"\s+", "", up)
             matched_tokens += 1
-    if matched_tokens > 0 and matched_tokens >= len(tokens) - 1:
+    if matched_tokens > 0 and matched_tokens == len(tokens):
         return cert, lang, fmt
     return None
 
@@ -679,6 +679,18 @@ def _deduplicate_bms_movies(raw_movies: list[dict[str, Any]]) -> list[dict[str, 
         clean_entry["language"] = final_lang
         by_tlf[tlf] = clean_entry
         merged_list.append(clean_entry)
+
+    def _time_sort_key(tok: str) -> tuple[int, int]:
+        m = SHOWTIME_RE.search(tok or "")
+        if not m:
+            return (99, 99)
+        hr = int(m.group(1)) % 12
+        if m.group(3).upper() == "PM":
+            hr += 12
+        return (hr, int(m.group(2)))
+
+    for entry in merged_list:
+        entry["timings"].sort(key=_time_sort_key)
 
     return merged_list
 
