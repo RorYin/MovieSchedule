@@ -283,6 +283,9 @@
   function scheduleRender() {
     saveStateToLocal();
     updatePreviewSummary();
+    if (els.canvas) {
+      els.canvas.classList.toggle("fade-draggable", isFadeLayoutMode(state.design?.layoutMode));
+    }
     if (renderRafId) cancelAnimationFrame(renderRafId);
     renderRafId = requestAnimationFrame(async () => {
       await window.CineRenderer.renderScheduleCanvas(els.canvas, state, { scale: 1 });
@@ -2954,7 +2957,7 @@
     await uploadJsonFileToTemplateFolder(file);
   });
 
-  // --- Direct Mouse Drag inside Fade Poster Frames on Canvas Preview ---
+  // --- Direct Mouse & Touch Drag inside Fade Poster Frames on Canvas Preview ---
   (() => {
     let activeDrag = null;
 
@@ -2982,7 +2985,8 @@
     }
 
     els.canvas.addEventListener("pointerdown", (e) => {
-      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (activeDrag) return;
       const pt = toLogicalPoint(e.clientX, e.clientY);
       if (!pt) return;
       const zone = findFadeZoneAt(pt);
@@ -2993,6 +2997,7 @@
       const curX = Number.isFinite(Number(movie.posterFocusX)) ? Number(movie.posterFocusX) : 50;
       const curY = Number.isFinite(Number(movie.posterFocusY)) ? Number(movie.posterFocusY) : zone.defaultY;
       activeDrag = {
+        pointerId: e.pointerId,
         movie,
         zone,
         startClientX: e.clientX,
@@ -3008,12 +3013,16 @@
     });
 
     els.canvas.addEventListener("pointermove", (e) => {
-      if (e.pointerType !== "mouse") return;
       if (!activeDrag) {
-        const pt = toLogicalPoint(e.clientX, e.clientY);
-        els.canvas.style.cursor = pt && findFadeZoneAt(pt) ? "grab" : "";
+        if (e.pointerType === "mouse") {
+          const pt = toLogicalPoint(e.clientX, e.clientY);
+          els.canvas.style.cursor = pt && findFadeZoneAt(pt) ? "grab" : "";
+        }
         return;
       }
+      if (e.pointerId !== activeDrag.pointerId) return;
+      e.preventDefault();
+
       const rect = els.canvas.getBoundingClientRect();
       const scaleX = rect.width ? window.CineRenderer.BASE_WIDTH / rect.width : 1;
       const scaleY = rect.height ? window.CineRenderer.BASE_HEIGHT / rect.height : 1;
@@ -3031,12 +3040,24 @@
       scheduleRender();
     });
 
+    els.canvas.addEventListener("touchstart", (e) => {
+      if (e.touches && e.touches.length === 1) {
+        const t = e.touches[0];
+        const pt = toLogicalPoint(t.clientX, t.clientY);
+        if (pt && findFadeZoneAt(pt)) {
+          e.preventDefault();
+        }
+      }
+    }, { passive: false });
+
     function endCanvasDrag(e) {
       if (!activeDrag) return;
+      if (e && typeof e.pointerId === "number" && e.pointerId !== activeDrag.pointerId) return;
+      const capturedId = activeDrag.pointerId;
       activeDrag = null;
       els.canvas.style.cursor = "";
       if (els.canvas.releasePointerCapture) {
-        try { els.canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+        try { els.canvas.releasePointerCapture(capturedId); } catch (_) {}
       }
       renderMoviesList();
       scheduleRender();
