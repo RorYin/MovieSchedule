@@ -1204,6 +1204,58 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertEqual(parsed_state["movies"][0]["timings"], ["10:15 AM", "06:45 PM"])
         self.assertIn("/api/ticketnew/image?url=", parsed_state["movies"][0]["posterUrl"])
 
+        # 3. Duplicate "Jailer 2" + "Jailer 2 - Tamil" collapses into ONE movie ("Jailer 2", language "Tamil")
+        dup_state = {
+            "showtimesByEvent": {
+                "selectedDate": "20261211",
+                "events": [
+                    {
+                        "EventTitle": "Jailer 2",
+                        "EventCensor": "UA16+",
+                        "ShowTimes": [{"ShowTimeDisplay": "06:00 PM"}],
+                        "ChildEvents": [
+                            {
+                                "EventTitle": "Jailer 2 - Tamil",
+                                "EventLanguage": "Tamil",
+                                "EventDimension": "2D",
+                                "ShowTimes": [{"ShowTimeDisplay": "06:00 PM"}, {"ShowTimeDisplay": "09:30 PM"}],
+                            }
+                        ],
+                    },
+                    {
+                        "EventTitle": "Jailer 2 - Tamil",
+                        "EventDimension": "2D",
+                        "ShowTimes": [{"ShowTimeDisplay": "11:15 AM"}],
+                    },
+                ],
+            }
+        }
+        deduped_state = bookmyshow_import.parse_bookmyshow_payload(
+            initial_state=dup_state,
+            requested_date="2026-12-11",
+        )
+        self.assertEqual(len(deduped_state["movies"]), 1)
+        self.assertEqual(deduped_state["movies"][0]["title"], "Jailer 2")
+        self.assertEqual(deduped_state["movies"][0]["language"], "Tamil")
+        self.assertEqual(deduped_state["movies"][0]["timings"], ["06:00 PM", "09:30 PM", "11:15 AM"])
+
+        dup_text = "\n".join(
+            [
+                "Jailer 2",
+                "06:00 PM",
+                "Jailer 2 - Tamil",
+                "09:30 PM",
+            ]
+        )
+        deduped_text = bookmyshow_import.parse_bookmyshow_payload(
+            page_text=dup_text,
+            requested_date="2026-12-11",
+        )
+        self.assertEqual(len(deduped_text["movies"]), 1)
+        self.assertEqual(deduped_text["movies"][0]["title"], "Jailer 2")
+        self.assertEqual(deduped_text["movies"][0]["language"], "Tamil")
+        self.assertEqual(deduped_text["movies"][0]["timings"], ["06:00 PM", "09:30 PM"])
+
 
 if __name__ == "__main__":
     unittest.main()

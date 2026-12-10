@@ -229,19 +229,24 @@ def _walk_initial_state_movies(state: Any) -> tuple[list[dict[str, Any]], list[s
         timings: list[str],
         poster_raw: str,
     ) -> None:
-        t_clean = re.sub(r"\s+", " ", (title or "").strip())
+        clean_t, t_cert, t_lang, t_fmt = _strip_meta_from_title_line(title)
+        t_clean = re.sub(r"\s+", " ", (clean_t or "").strip())
         if not t_clean or not timings:
             return
-        lang_clean = _normalize_language(language) or "Tamil"
-        fmt_clean = (fmt or "2D").strip().upper() or "2D"
-        key = (t_clean.lower(), lang_clean.lower(), fmt_clean.lower())
+        raw_lang = (language or "").strip() or t_lang
+        lang_norm = _normalize_language(raw_lang)
+        lang_explicit = bool(lang_norm)
+        fmt_clean = (fmt or t_fmt or "2D").strip().upper() or "2D"
+        cert_clean = (cert or t_cert or "").strip()
+        key = (t_clean.lower(), lang_norm.lower(), fmt_clean.lower())
         entry = found.get(key)
         if entry is None:
             entry = {
                 "title": t_clean,
-                "language": lang_clean,
+                "language": lang_norm,
+                "_langExplicit": lang_explicit,
                 "format": fmt_clean,
-                "certification": cert.strip(),
+                "certification": cert_clean,
                 "runtime": runtime.strip(),
                 "posterUrl": _proxy_bms_poster_url(poster_raw),
                 "rawPosterUrl": poster_raw,
@@ -257,8 +262,8 @@ def _walk_initial_state_movies(state: Any) -> tuple[list[dict[str, Any]], list[s
             if t not in seen:
                 seen.add(t)
                 entry["timings"].append(t)
-        if cert and not entry["certification"]:
-            entry["certification"] = cert.strip()
+        if cert_clean and not entry["certification"]:
+            entry["certification"] = cert_clean
         if runtime and not entry["runtime"]:
             entry["runtime"] = runtime.strip()
         if poster_raw and not entry["posterUrl"]:
@@ -331,16 +336,11 @@ def _walk_initial_state_movies(state: Any) -> tuple[list[dict[str, Any]], list[s
                     poster = node[pk].strip()
                     break
 
-            direct_timings: list[str] = []
-            for sk in ("ShowTimes", "showTimes", "showtimes", "sessions", "Sessions", "timings"):
-                if sk in node:
-                    direct_timings.extend(_extract_timings_from_list(node.get(sk)))
-            if direct_timings:
-                _add_movie_entry(title, lang, fmt, cert, runtime, direct_timings, poster)
-
-            # BookMyShow ChildEvents structure: EventGroup holds ChildEvents with per-language ShowTimes
+            # BookMyShow ChildEvents structure: EventGroup holds ChildEvents with per-language ShowTimes.
+            # Prefer ChildEvents cleanly so the outer EventGroup doesn't emit a duplicate un-suffixed card.
             child_events = node.get("ChildEvents") or node.get("childEvents")
-            if isinstance(child_events, list):
+            handled_child_events = False
+            if isinstance(child_events, list) and child_events:
                 for ce in child_events:
                     if not isinstance(ce, dict):
                         continue
@@ -353,8 +353,9 @@ def _walk_initial_state_movies(state: Any) -> tuple[list[dict[str, Any]], list[s
                         if sk in ce:
                             ce_times.extend(_extract_timings_from_list(ce.get(sk)))
                     if ce_times:
+                        handled_child_events = True
                         _add_movie_entry(
-                            str(ce.get("EventTitle") or title),
+                            str(ce.get("EventTitle") or ce.get("EventName") or title),
                             ce_lang,
                             ce_fmt,
                             ce_cert,
@@ -363,7 +364,17 @@ def _walk_initial_state_movies(state: Any) -> tuple[list[dict[str, Any]], list[s
                             ce_poster,
                         )
 
-        for child in node.values():
+            if not handled_child_events:
+                direct_timings: list[str] = []
+                for sk in ("ShowTimes", "showTimes", "showtimes", "sessions", "Sessions", "timings"):
+                    if sk in node:
+                        direct_timings.extend(_extract_timings_from_list(node.get(sk)))
+                if direct_timings:
+                    _add_movie_entry(title, lang, fmt, cert, runtime, direct_timings, poster)
+
+        for k, child in node.items():
+            if k in ("ChildEvents", "childEvents"):
+                continue
             if isinstance(child, (dict, list)):
                 _visit(child)
 
@@ -377,33 +388,65 @@ def _strip_meta_from_title_line(line: str) -> tuple[str, str, str, str]:
     cert = ""
     lang = ""
     fmt = ""
+    lang_alt = "|".join(KNOWN_LANGUAGES)
 
-    # Leading censor like "(UA16+) Title" or trailing "Title (U/A 13+)" / "Title (UA)"
-    m_cert = re.search(r"\b(U/A\s*16\+|U/A\s*13\+|U/A\s*7\+|UA16\+|UA13\+|UA7\+|U/A|UA|U|A)\b(?:\s*\))?$", text, re.I)
-    if m_cert:
-        cert = re.sub(r"\s+", "", m_cert.group(1).upper())
-        text = text[: m_cert.start()].strip()
-        text = re.sub(r"[\(\[\|\-•:,]+$", "", text).strip()
+    for _ in range(5):
+        prev = text
+        # Leading/trailing censor like "Title (U/A 13+)" / "Title (UA16+)"
+        m_cert = re.search(
+            r"(?:\(\s*)?\b(U/A\s*16\+|U/A\s*13\+|U/A\s*7\+|UA16\+|UA13\+|UA7\+|U/A|UA|U|A)\s*\)?\s*$",
+            text,
+            re.I,
+        )
+        if m_cert:
+            cert = cert or re.sub(r"\s+", "", m_cert.group(1).upper())
+            text = text[: m_cert.start()].strip()
+            text = re.sub(r"[\(\[\|\-•:,]+$", "", text).strip()
 
-    # Check inline "(Tamil 2D)" / "(Tamil, 3D)" etc.
-    for paren in re.findall(r"\(([^)]+)\)", text):
-        parts = [p.strip() for p in re.split(r"[,•|/]+", paren) if p.strip()]
-        found_meta = False
-        for part in parts:
-            norm_l = _normalize_language(part)
-            if norm_l in KNOWN_LANGUAGES:
-                lang = lang or norm_l
-                found_meta = True
-            elif part.upper() in FORMAT_TOKENS or re.match(r"^(2D|3D|4K|IMAX)$", part, re.I):
-                fmt = fmt or part.upper()
-                found_meta = True
-            elif re.match(r"^(U/A\s*\d*\+?|UA\s*\d*\+?|U|A)$", part, re.I):
-                cert = cert or re.sub(r"\s+", "", part.upper())
-                found_meta = True
-        if found_meta:
-            text = text.replace(f"({paren})", " ")
+        # Trailing or inline parenthetical metadata: "(Tamil)", "(Tamil, 3D)", "(2D)", etc.
+        for paren in re.findall(r"\(([^)]+)\)", text):
+            parts = [p.strip() for p in re.split(r"[,•|/]+", paren) if p.strip()]
+            found_meta = False
+            for part in parts:
+                norm_l = _normalize_language(part)
+                if norm_l in KNOWN_LANGUAGES:
+                    lang = lang or norm_l
+                    found_meta = True
+                elif part.upper() in FORMAT_TOKENS or re.match(r"^(2D|3D|4K|IMAX)$", part, re.I):
+                    fmt = fmt or part.upper()
+                    found_meta = True
+                elif re.match(r"^(U/A\s*\d*\+?|UA\s*\d*\+?|U|A)$", part, re.I):
+                    cert = cert or re.sub(r"\s+", "", part.upper())
+                    found_meta = True
+            if found_meta:
+                text = text.replace(f"({paren})", " ")
 
-    text = re.sub(r"\s+", " ", text).strip(" -|•,:")
+        # Trailing dash/pipe language suffix like "Jailer 2 - Tamil" or "Jailer 2 - Tamil 3D"
+        m_dash_lang = re.search(
+            rf"\s*[-–—|•]\s*({lang_alt})(?:\s+(IMAX\s*3D|IMAX\s*2D|IMAX|4DX|3D|2D|4K|ATMOS))?\s*$",
+            text,
+            re.I,
+        )
+        if m_dash_lang:
+            lang = lang or _normalize_language(m_dash_lang.group(1))
+            if m_dash_lang.group(2):
+                fmt = fmt or m_dash_lang.group(2).upper()
+            text = text[: m_dash_lang.start()].strip()
+
+        # Trailing dash format suffix like "Jailer 2 - 3D" / "Jailer 2 - 2D"
+        m_dash_fmt = re.search(
+            r"\s*[-–—|•]\s*(IMAX\s*3D|IMAX\s*2D|IMAX|4DX|3D|2D|4K|ATMOS)\s*$",
+            text,
+            re.I,
+        )
+        if m_dash_fmt:
+            fmt = fmt or m_dash_fmt.group(1).upper()
+            text = text[: m_dash_fmt.start()].strip()
+
+        text = re.sub(r"\s+", " ", text).strip(" -–—|•,:")
+        if text == prev:
+            break
+
     return text, cert, lang, fmt
 
 
@@ -528,7 +571,8 @@ def _parse_visible_text_movies(raw_text: str) -> tuple[list[dict[str, Any]], lis
                 if title:
                     cur_block = {
                         "title": title,
-                        "language": lang or "Tamil",
+                        "language": lang,
+                        "_langExplicit": bool(lang),
                         "format": fmt or "2D",
                         "certification": cert,
                         "runtime": "",
@@ -560,17 +604,83 @@ def _parse_visible_text_movies(raw_text: str) -> tuple[list[dict[str, Any]], lis
     _flush_block()
 
     # Combine identical (title, language, format) blocks cleanly
-    merged: dict[tuple[str, str, str], dict[str, Any]] = {}
-    for blk in blocks:
-        key = (blk["title"].lower(), blk["language"].lower(), blk["format"].lower())
-        existing = merged.get(key)
-        if existing is None:
-            merged[key] = blk
-        else:
-            for t in blk["timings"]:
-                if t not in existing["timings"]:
-                    existing["timings"].append(t)
-    return list(merged.values()), dates_found
+    return _deduplicate_bms_movies(blocks), dates_found
+
+
+def _deduplicate_bms_movies(raw_movies: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapse duplicate BookMyShow entries (e.g. 'Jailer 2' + 'Jailer 2 - Tamil') cleanly."""
+    normalized: list[dict[str, Any]] = []
+    for raw in raw_movies:
+        clean_t, t_cert, t_lang, t_fmt = _strip_meta_from_title_line(str(raw.get("title") or ""))
+        title = re.sub(r"\s+", " ", clean_t).strip()
+        if not title:
+            continue
+        raw_lang = str(raw.get("language") or "").strip() or t_lang
+        lang_norm = _normalize_language(raw_lang)
+        lang_explicit = bool(raw.get("_langExplicit")) or bool(lang_norm)
+        fmt = str(raw.get("format") or t_fmt or "2D").strip().upper() or "2D"
+        cert = str(raw.get("certification") or t_cert or "").strip()
+
+        item = dict(raw)
+        item["title"] = title
+        item["language"] = lang_norm
+        item["_langExplicit"] = lang_explicit
+        item["format"] = fmt
+        item["certification"] = cert
+        item["timings"] = list(raw.get("timings") or [])
+        normalized.append(item)
+
+    merged_list: list[dict[str, Any]] = []
+    by_tlf: dict[tuple[str, str, str], dict[str, Any]] = {}
+    by_tf: dict[tuple[str, str], list[dict[str, Any]]] = {}
+
+    def _merge_into(target: dict[str, Any], src: dict[str, Any]) -> None:
+        seen = set(target["timings"])
+        for t in src.get("timings") or []:
+            if t not in seen:
+                seen.add(t)
+                target["timings"].append(t)
+        for field in ("certification", "runtime", "posterUrl", "rawPosterUrl"):
+            if src.get(field) and not target.get(field):
+                target[field] = src[field]
+
+    # Pass 1: register all explicit-language entries first so unlabelled parent entries can merge into them in any order
+    unlabelled: list[dict[str, Any]] = []
+    for m in normalized:
+        if not m["language"]:
+            unlabelled.append(m)
+            continue
+        tf = (m["title"].lower(), m["format"].lower())
+        tlf = (m["title"].lower(), m["language"].lower(), m["format"].lower())
+        existing = by_tlf.get(tlf)
+        if existing is not None:
+            _merge_into(existing, m)
+            continue
+        clean_entry = dict(m)
+        clean_entry.pop("_langExplicit", None)
+        by_tlf[tlf] = clean_entry
+        by_tf.setdefault(tf, []).append(clean_entry)
+        merged_list.append(clean_entry)
+
+    # Pass 2: fold unlabelled entries into matching explicit-language entries, otherwise default to Tamil
+    for m in unlabelled:
+        tf = (m["title"].lower(), m["format"].lower())
+        if tf in by_tf:
+            _merge_into(by_tf[tf][0], m)
+            continue
+        final_lang = "Tamil"
+        tlf = (m["title"].lower(), final_lang.lower(), m["format"].lower())
+        existing = by_tlf.get(tlf)
+        if existing is not None:
+            _merge_into(existing, m)
+            continue
+        clean_entry = dict(m)
+        clean_entry.pop("_langExplicit", None)
+        clean_entry["language"] = final_lang
+        by_tlf[tlf] = clean_entry
+        merged_list.append(clean_entry)
+
+    return merged_list
 
 
 def parse_bookmyshow_payload(
@@ -617,7 +727,7 @@ def parse_bookmyshow_payload(
 
     if parsed_state:
         st_movies, st_dates = _walk_initial_state_movies(parsed_state)
-        movies.extend(st_movies)
+        movies.extend(_deduplicate_bms_movies(st_movies))
         for d in st_dates:
             if d not in dates_found:
                 dates_found.append(d)
