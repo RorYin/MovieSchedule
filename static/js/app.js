@@ -8,6 +8,9 @@
   const scopeSuffix = cinemaCtx?.id ? `_${cinemaCtx.id}` : "";
   const STORAGE_KEY = `cineschedule_state_v1${scopeSuffix}`;
   const TMDB_LOCAL_KEY = "cineschedule_tmdb_key";
+  const TICKETNEW_WORKER_KEY = "cineschedule_ticketnew_worker_url";
+  const GRAND_TICKETNEW_THEATER_URL =
+    "https://ticketnew.com/movies/bengaluru/grand-cinemas-karnur-bus-stop-hosur-c/1015289";
   const ACTIVE_TEMPLATE_KEY = `cineschedule_active_template${scopeSuffix}`;
 
   const QUICK_TIMES = ["10:00 AM", "1:15 PM", "4:30 PM", "7:30 PM", "10:15 PM"];
@@ -243,9 +246,23 @@
 
   let state = loadInitialState();
   let hasServerKey = false;
+  let serverTicketNewWorkerUrl = "";
   let activePosterModalUid = null;
   let activeReplaceModalUid = null;
   let renderRafId = null;
+
+  function getConfiguredTicketNewWorkerUrl() {
+    const localVal = (localStorage.getItem(TICKETNEW_WORKER_KEY) || "").trim();
+    return (localVal || serverTicketNewWorkerUrl || "").replace(/\/+$/, "");
+  }
+
+  function syncWorkerUrlInput() {
+    const el = document.getElementById("ticketNewWorkerUrl");
+    if (el && !el.value.trim()) {
+      const configured = getConfiguredTicketNewWorkerUrl();
+      if (configured) el.value = configured;
+    }
+  }
 
   const els = {
     canvas: document.getElementById("scheduleCanvas"),
@@ -319,6 +336,8 @@
       const resp = await apiFetch("/api/config");
       const data = await resp.json();
       hasServerKey = Boolean(data.hasServerKey);
+      serverTicketNewWorkerUrl = String(data.ticketNewWorkerUrl || "").trim();
+      syncWorkerUrlInput();
     } catch (_) {
       hasServerKey = false;
     }
@@ -2050,6 +2069,28 @@
     showToast("Sample theater schedule loaded");
   });
 
+  function saveBlobToUserDevice(blob, filename, mimeType = "application/octet-stream") {
+    if (window.AndroidBridge && typeof window.AndroidBridge.saveBase64File === "function") {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || "");
+        const commaIdx = dataUrl.indexOf(",");
+        const base64Data = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+        window.AndroidBridge.saveBase64File(filename, blob.type || mimeType, base64Data);
+      };
+      reader.readAsDataURL(blob);
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
   // --- Export 4:5 PNG / JPG ---
   async function exportScheduleImage(formatOverride = null) {
     const format = formatOverride || state.exportOptions.format || "png";
@@ -2071,14 +2112,7 @@
           showToast("Export failed — could not encode image");
           return;
         }
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `${baseName}.${ext}`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        saveBlobToUserDevice(blob, `${baseName}.${ext}`, mime);
         showToast(`Downloaded ${baseName}.${ext} (${1080 * scale}×${1350 * scale} 4:5)`);
       },
       mime,
@@ -2871,14 +2905,7 @@
       preset: state,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${theaterSlug}-preset.json`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    saveBlobToUserDevice(blob, `${theaterSlug}-preset.json`, "application/json");
     showToast(`Exported ${theaterSlug}-preset.json`);
   }
 
@@ -3121,30 +3148,42 @@
     link.href = cleaned ? `${base}?fromdate=${encodeURIComponent(cleaned)}` : base;
   }
 
-  function applySyncedTicketNewData(data, { replaceMovies = true, syncHeaderDate = true } = {}) {
+  function applySyncedTicketNewData(data, { replaceMovies = true, syncHeaderDate = true, workerBase = "" } = {}) {
     populateTicketNewDates(data.availableDates || [], data.activeDate || "");
     updateTicketNewOpenLink(data.activeDate || document.getElementById("ticketNewDateSelect")?.value || "");
 
-    const scrapedMovies = (data.movies || []).map((m) => ({
-      uid: cryptoRandomId(),
-      tmdbId: m.tmdbId || null,
-      title: m.title || "Untitled",
-      format: m.format || "2D",
-      isDciFlat: false,
-      showTag: m.showTag || (m.isNew ? "new" : ""),
-      isPremiereShow: false,
-      certification: m.certification || "",
-      language: window.CineRenderer.formatLanguageFull(m.language || ""),
-      runtime: m.runtime || "",
-      posterUrl: m.posterUrl || "",
-      customPosterDataUrl: "",
-      posters: Array.isArray(m.posters) ? m.posters : [],
-      backdrops: Array.isArray(m.backdrops) ? m.backdrops : [],
-      posterRatioMode: "poster",
-      timings: Array.isArray(m.timings) ? m.timings : [],
-      audioShows: [],
-      visible: true,
-    }));
+    const cleanWorkerBase = (workerBase || "").replace(/\/+$/, "");
+    const scrapedMovies = (data.movies || []).map((m) => {
+      let resolvedPoster = m.posterUrl || "";
+      if (
+        cleanWorkerBase &&
+        m.posterSource === "ticketnew" &&
+        m.rawPosterUrl &&
+        /^https:\/\//i.test(m.rawPosterUrl)
+      ) {
+        resolvedPoster = `${cleanWorkerBase}?image=${encodeURIComponent(m.rawPosterUrl)}`;
+      }
+      return {
+        uid: cryptoRandomId(),
+        tmdbId: m.tmdbId || null,
+        title: m.title || "Untitled",
+        format: m.format || "2D",
+        isDciFlat: false,
+        showTag: m.showTag || (m.isNew ? "new" : ""),
+        isPremiereShow: false,
+        certification: m.certification || "",
+        language: window.CineRenderer.formatLanguageFull(m.language || ""),
+        runtime: m.runtime || "",
+        posterUrl: resolvedPoster,
+        customPosterDataUrl: "",
+        posters: Array.isArray(m.posters) ? m.posters : [],
+        backdrops: Array.isArray(m.backdrops) ? m.backdrops : [],
+        posterRatioMode: "poster",
+        timings: Array.isArray(m.timings) ? m.timings : [],
+        audioShows: [],
+        visible: true,
+      };
+    });
 
     if (!scrapedMovies.length) {
       showTicketNewNotice(`No movies/showtimes found on TicketNew for ${data.activeDate || "this date"}.`, true);
@@ -3188,33 +3227,69 @@
     const replaceMovies = document.getElementById("ticketNewReplaceMovies")?.checked !== false;
     const syncHeaderDate = document.getElementById("ticketNewSyncHeaderDate")?.checked !== false;
     const targetDate = selectedDate || (dateSel ? dateSel.value : "");
+    const workerBase = getConfiguredTicketNewWorkerUrl();
     updateTicketNewOpenLink(targetDate);
 
     if (btn) {
       btn.disabled = true;
       btn.textContent = "Syncing...";
     }
-    showTicketNewNotice("Fetching live showtimes from TicketNew...");
+    showTicketNewNotice(
+      workerBase
+        ? "Fetching live showtimes via Cloudflare Worker & matching posters on TMDB..."
+        : "Fetching live showtimes from TicketNew..."
+    );
 
     try {
-      const url = targetDate
-        ? `/api/ticketnew/schedule?date=${encodeURIComponent(targetDate)}`
-        : "/api/ticketnew/schedule";
-      const resp = await apiFetch(url, { cache: "no-store" });
-      if (resp.status === 401) {
-        showLockGate();
-        return;
-      }
-      const data = await resp.json();
-      if (!resp.ok) {
-        if (data.proxyBlocked || /tunnel connection failed:\s*403|403 forbidden/i.test(data.error || "")) {
-          const fallbackBox = document.getElementById("ticketNewFallbackBox");
-          if (fallbackBox) fallbackBox.open = true;
+      let data;
+      if (workerBase) {
+        const workerUrl = new URL(workerBase);
+        workerUrl.searchParams.set("url", GRAND_TICKETNEW_THEATER_URL);
+        if (targetDate) workerUrl.searchParams.set("date", targetDate);
+
+        const workerResp = await fetch(workerUrl.toString(), { cache: "no-store" });
+        const workerJson = await workerResp.json();
+        if (!workerResp.ok || workerJson.error) {
+          throw new Error(workerJson.error || `Cloudflare Worker HTTP ${workerResp.status}`);
         }
-        throw new Error(data.error || "Could not scrape TicketNew schedule");
+
+        const enrichResp = await apiFetch("/api/ticketnew/parse", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            nextData: workerJson.nextData || null,
+            schedule: workerJson,
+            date: targetDate,
+          }),
+        });
+        if (enrichResp.status === 401) {
+          showLockGate();
+          return;
+        }
+        data = await enrichResp.json();
+        if (!enrichResp.ok) {
+          throw new Error(data.error || "Could not enrich Worker schedule via TMDB");
+        }
+      } else {
+        const url = targetDate
+          ? `/api/ticketnew/schedule?date=${encodeURIComponent(targetDate)}`
+          : "/api/ticketnew/schedule";
+        const resp = await apiFetch(url, { cache: "no-store" });
+        if (resp.status === 401) {
+          showLockGate();
+          return;
+        }
+        data = await resp.json();
+        if (!resp.ok) {
+          if (data.proxyBlocked || /tunnel connection failed:\s*403|403 forbidden/i.test(data.error || "")) {
+            const fallbackBox = document.getElementById("ticketNewFallbackBox");
+            if (fallbackBox) fallbackBox.open = true;
+          }
+          throw new Error(data.error || "Could not scrape TicketNew schedule");
+        }
       }
 
-      applySyncedTicketNewData(data, { replaceMovies, syncHeaderDate });
+      applySyncedTicketNewData(data, { replaceMovies, syncHeaderDate, workerBase });
     } catch (err) {
       if (/tunnel connection failed:\s*403|403 forbidden|proxy/i.test(err.message || "")) {
         const fallbackBox = document.getElementById("ticketNewFallbackBox");
@@ -3265,7 +3340,11 @@
         throw new Error(data.error || "Could not parse pasted TicketNew page data.");
       }
 
-      const applied = applySyncedTicketNewData(data, { replaceMovies, syncHeaderDate });
+      const applied = applySyncedTicketNewData(data, {
+        replaceMovies,
+        syncHeaderDate,
+        workerBase: getConfiguredTicketNewWorkerUrl(),
+      });
       if (applied && rawEl) {
         rawEl.value = "";
       }
@@ -3283,6 +3362,32 @@
   document.getElementById("btnTicketNewSync")?.addEventListener("click", () => {
     syncGrandCinemasFromTicketNew();
   });
+
+  document.getElementById("btnSaveTicketNewWorker")?.addEventListener("click", () => {
+    const input = document.getElementById("ticketNewWorkerUrl");
+    const rawVal = (input?.value || "").trim().replace(/\/+$/, "");
+    if (!rawVal) {
+      localStorage.removeItem(TICKETNEW_WORKER_KEY);
+      showTicketNewNotice("Cloudflare Worker URL cleared. Sync Now will use server fetch.");
+      showToast("Worker URL cleared");
+      return;
+    }
+    try {
+      const parsed = new URL(rawVal);
+      if (!/^https?:$/i.test(parsed.protocol)) {
+        throw new Error("URL must start with https://");
+      }
+    } catch (_) {
+      showTicketNewNotice("Enter a valid Cloudflare Worker URL starting with https://", true);
+      return;
+    }
+    localStorage.setItem(TICKETNEW_WORKER_KEY, rawVal);
+    if (input) input.value = rawVal;
+    showTicketNewNotice("Cloudflare Worker URL saved! Click Sync Now to fetch TicketNew showtimes.");
+    showToast("Cloudflare Worker URL saved");
+  });
+
+  syncWorkerUrlInput();
 
   document.getElementById("btnTicketNewManualImport")?.addEventListener("click", () => {
     importTicketNewManualPayload();

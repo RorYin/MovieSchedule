@@ -13,6 +13,7 @@ import json
 import mimetypes
 import os
 import re
+import ssl
 import threading
 import time
 import urllib.error
@@ -28,11 +29,11 @@ from pathlib import Path
 from typing import Any
 
 BASE_DIR = Path(__file__).resolve().parent
-STATIC_DIR = BASE_DIR / "static"
-ENV_PATH = BASE_DIR / ".env"
-DATA_DIR = BASE_DIR / "data"
+STATIC_DIR = Path(os.environ.get("MOVIESCHEDULE_STATIC_DIR") or (BASE_DIR / "static"))
+ENV_PATH = Path(os.environ.get("MOVIESCHEDULE_ENV_PATH") or (BASE_DIR / ".env"))
+DATA_DIR = Path(os.environ.get("MOVIESCHEDULE_DATA_DIR") or (BASE_DIR / "data"))
 PRESETS_PATH = DATA_DIR / "presets.json"
-TEMPLATE_DIR = BASE_DIR / "template"
+TEMPLATE_DIR = Path(os.environ.get("MOVIESCHEDULE_TEMPLATE_DIR") or (BASE_DIR / "template"))
 TEMPLATE_FILENAME_RE = re.compile(r"^[a-zA-Z0-9._-]+\.json$")
 
 TMDB_API_BASE = "https://api.themoviedb.org/3"
@@ -135,6 +136,7 @@ def save_tmdb_key_to_env(api_key: str, env_path: Path = ENV_PATH) -> None:
             new_lines.append("")
         new_lines.append(f"TMDB_API_KEY={api_key}")
 
+    env_path.parent.mkdir(parents=True, exist_ok=True)
     env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
 
 
@@ -405,6 +407,15 @@ def _session_cookie_header(value: str, max_age: int, cookie_name: str = SESSION_
     )
 
 
+def _urlopen(req: urllib.request.Request, timeout: float):
+    """Open an HTTP/HTTPS URL, using SSL_CERT_FILE (e.g. Android certifi) when configured."""
+    ca_file = (os.environ.get("SSL_CERT_FILE") or "").strip()
+    if ca_file:
+        ctx = ssl.create_default_context(cafile=ca_file)
+        return urllib.request.urlopen(req, timeout=timeout, context=ctx)
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
 def tmdb_request(
     endpoint: str,
     api_key: str,
@@ -438,7 +449,7 @@ def tmdb_request(
 
     req = urllib.request.Request(url, headers=headers, method="GET")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8")
             return json.loads(raw)
     except urllib.error.HTTPError as exc:
@@ -472,7 +483,7 @@ def fetch_tmdb_image(path: str, size: str = "w780", timeout: float = 12.0) -> tu
         method="GET",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _urlopen(req, timeout=timeout) as resp:
             content_type = resp.headers.get("Content-Type", "image/jpeg")
             data = resp.read()
             IMAGE_CACHE.set(cache_key, (data, content_type))
@@ -505,7 +516,7 @@ def fetch_ticketnew_image(img_url: str, timeout: float = 12.0) -> tuple[bytes, s
         method="GET",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _urlopen(req, timeout=timeout) as resp:
             content_type = resp.headers.get("Content-Type", "image/jpeg")
             data = resp.read()
             IMAGE_CACHE.set(cache_key, (data, content_type))
@@ -1013,7 +1024,7 @@ def scrape_grand_ticketnew_schedule(
         method="GET",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _urlopen(req, timeout=timeout) as resp:
             html = resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         if exc.code == 403 and (os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY")):
@@ -1458,6 +1469,7 @@ def dispatch_request(
                 {
                     "hasServerKey": bool(server_key.strip()),
                     "keySource": "env" if server_key.strip() else "none",
+                    "ticketNewWorkerUrl": (os.environ.get("TICKETNEW_WORKER_URL") or "").strip(),
                 }
             )
 
@@ -1679,14 +1691,24 @@ def dispatch_request(
                 )
             try:
                 body = _parse_json_body(raw_body)
-                raw_payload = str(body.get("raw") or "")
                 date_param = str(body.get("date") or "").strip() or None
+                if date_param and not re.match(r"^\d{4}-\d{2}-\d{2}$", date_param):
+                    return _json_response({"error": "Invalid date format. Expected YYYY-MM-DD."}, HTTPStatus.BAD_REQUEST)
                 tmdb_key = get_effective_tmdb_key(_get_header(req_headers, "X-TMDB-Key"))
-                schedule = parse_ticketnew_raw_payload(
-                    raw_payload,
-                    requested_date=date_param,
-                    tmdb_api_key=tmdb_key,
-                )
+                raw_next_data = body.get("nextData")
+                raw_schedule = body.get("schedule")
+                if isinstance(raw_next_data, dict):
+                    parsed = parse_ticketnew_next_data(raw_next_data, requested_date=date_param)
+                    schedule = enrich_ticketnew_schedule_with_tmdb(parsed, tmdb_key)
+                elif isinstance(raw_schedule, dict) and isinstance(raw_schedule.get("movies"), list):
+                    schedule = enrich_ticketnew_schedule_with_tmdb(raw_schedule, tmdb_key)
+                else:
+                    raw_payload = str(body.get("raw") or "")
+                    schedule = parse_ticketnew_raw_payload(
+                        raw_payload,
+                        requested_date=date_param,
+                        tmdb_api_key=tmdb_key,
+                    )
                 return _json_response(schedule)
             except ValueError as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)

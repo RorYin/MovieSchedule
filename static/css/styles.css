@@ -1814,3 +1814,8 @@ input[type="range"] {
   font-size: 11.5px;
   line-height: 1.4;
 }
+
+.tn-worker-box {
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--border);
+}

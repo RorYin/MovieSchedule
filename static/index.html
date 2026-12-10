@@ -135,10 +135,19 @@
             </div>
             <div id="ticketNewNotice" class="notice hidden mt-10"></div>
             <details id="ticketNewFallbackBox" class="tn-fallback-box mt-10">
-              <summary class="tn-fallback-summary">Manual Import (PythonAnywhere Free Workaround)</summary>
+              <summary class="tn-fallback-summary">Cloudflare Worker / Manual Import (PythonAnywhere Free)</summary>
               <div class="tn-fallback-body">
+                <div class="tn-worker-box mb-8">
+                  <label class="muted small" for="ticketNewWorkerUrl">
+                    <strong>Option 1 (1-Click Sync):</strong> Cloudflare Worker URL
+                  </label>
+                  <div class="search-row mt-4">
+                    <input id="ticketNewWorkerUrl" class="input" type="url" placeholder="https://ticketnew-sync.yourname.workers.dev" />
+                    <button id="btnSaveTicketNewWorker" class="btn btn-secondary btn-xs" type="button">Save</button>
+                  </div>
+                </div>
                 <p class="muted small mb-8">
-                  If server scraping is blocked by PythonAnywhere Free's proxy (403), copy the page source in your browser and sync via TMDB:
+                  <strong>Option 2 (Manual Paste):</strong> Copy page source in your browser &amp; sync via TMDB:
                 </p>
                 <ol class="tn-fallback-steps muted small">
                   <li>

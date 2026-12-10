@@ -15,3 +15,11 @@ data/
 Thumbs.db
 .vscode/
 .idea/
+
+# Android / Gradle build outputs & synced webapp copies
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/python/app.py
+android/app/src/main/assets/webapp/

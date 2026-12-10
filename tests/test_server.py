@@ -610,6 +610,30 @@ class MovieScheduleServerTests(unittest.TestCase):
             )
             self.assertEqual(status, 400)
 
+            # Cloudflare Worker payloads: both raw nextData object and pre-parsed schedule object
+            status, _, body = self._request(
+                "/api/ticketnew/parse",
+                method="POST",
+                headers=grand_headers,
+                body={"nextData": sample_next_data, "date": "2026-12-11"},
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(len(json.loads(body)["movies"]), 2)
+
+            status, _, body = self._request(
+                "/api/ticketnew/parse",
+                method="POST",
+                headers=grand_headers,
+                body={"schedule": parsed, "date": "2026-12-11"},
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(len(json.loads(body)["movies"]), 2)
+
+            with patch.dict(os.environ, {"TICKETNEW_WORKER_URL": "https://tn-worker.example.workers.dev"}):
+                status, _, body = self._request("/api/config", headers=grand_headers)
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body).get("ticketNewWorkerUrl"), "https://tn-worker.example.workers.dev")
+
             # Image proxy blocks untrusted hosts and proxies allowed CDN hosts
             status, _, _ = self._request(
                 "/api/ticketnew/image?url=https://evil.example.com/a.jpg",
