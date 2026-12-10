@@ -971,8 +971,13 @@ window.CineRenderer = (() => {
   }
 
   function resolveAudioTrackPalette(basePalette, track, altIndex, pillStyle) {
+    const primaryAccent = basePalette?.accent || (basePalette?.isLight ? "#b8432e" : "#f5c451");
     if (!track?.isAlternate) {
-      return basePalette;
+      return {
+        ...basePalette,
+        accent: primaryAccent,
+        text: pillStyle === "filled" ? basePalette.text : primaryAccent,
+      };
     }
     const trackColor = pickAltAudioTrackColor(track.color, altIndex, basePalette);
     const trackInk = isColorLight(trackColor) ? "#0b0e17" : "#ffffff";
@@ -982,7 +987,7 @@ window.CineRenderer = (() => {
       accentInk: trackInk,
       pillSoftBg: rgba(trackColor, basePalette.isLight ? 0.14 : 0.2),
       pillSoftBorder: rgba(trackColor, basePalette.isLight ? 0.52 : 0.65),
-      text: pillStyle === "pipe_text" ? trackColor : basePalette.text,
+      text: pillStyle === "filled" ? basePalette.text : trackColor,
     };
   }
 
