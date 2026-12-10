@@ -937,6 +937,58 @@ def enrich_ticketnew_schedule_with_tmdb(schedule: dict[str, Any], api_key: str) 
     return schedule
 
 
+class TicketNewProxyBlockedError(ConnectionError):
+    """Raised when the hosting proxy (e.g. PythonAnywhere Free) blocks ticketnew.com."""
+
+
+def _is_proxy_block_error(reason: Any) -> bool:
+    text = str(reason or "").lower()
+    return (
+        "tunnel connection failed: 403" in text
+        or ("proxy" in text and "403" in text)
+        or "403 forbidden" in text
+    )
+
+
+def extract_ticketnew_next_data(raw_payload: str) -> dict[str, Any]:
+    """Extract and decode TicketNew __NEXT_DATA__ JSON from full HTML or raw JSON text."""
+    text = (raw_payload or "").strip()
+    if not text:
+        raise ValueError("Please paste TicketNew page source (HTML) or __NEXT_DATA__ JSON.")
+
+    json_text = ""
+    match = re.search(r'<script[^>]+id=["\']__NEXT_DATA__["\'][^>]*>(.*?)</script>', text, re.S | re.I)
+    if match:
+        json_text = match.group(1).strip()
+    elif text.startswith("{"):
+        json_text = text
+    else:
+        raise RuntimeError("Could not find TicketNew schedule payload (__NEXT_DATA__) in pasted input.")
+
+    try:
+        parsed = json.loads(json_text)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("Invalid JSON payload in TicketNew data.") from exc
+
+    if not isinstance(parsed, dict):
+        raise RuntimeError("Unexpected TicketNew JSON format.")
+    return parsed
+
+
+def parse_ticketnew_raw_payload(
+    raw_payload: str,
+    requested_date: str | None = None,
+    tmdb_api_key: str = "",
+) -> dict[str, Any]:
+    """Parse pasted TicketNew HTML or __NEXT_DATA__ JSON and enrich with TMDB."""
+    cleaned_date = (requested_date or "").strip() or None
+    if cleaned_date and not re.match(r"^\d{4}-\d{2}-\d{2}$", cleaned_date):
+        raise ValueError("Invalid date format. Expected YYYY-MM-DD.")
+    next_data = extract_ticketnew_next_data(raw_payload)
+    parsed = parse_ticketnew_next_data(next_data, requested_date=cleaned_date)
+    return enrich_ticketnew_schedule_with_tmdb(parsed, tmdb_api_key)
+
+
 def scrape_grand_ticketnew_schedule(
     requested_date: str | None = None,
     timeout: float = 15.0,
@@ -964,20 +1016,21 @@ def scrape_grand_ticketnew_schedule(
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             html = resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
+        if exc.code == 403 and (os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY")):
+            raise TicketNewProxyBlockedError(
+                "PythonAnywhere Free tier blocks outbound connections to ticketnew.com (HTTP 403). "
+                "Use Manual Page Import below (or upgrade PythonAnywhere)."
+            ) from exc
         raise RuntimeError(f"TicketNew HTTP {exc.code}") from exc
     except urllib.error.URLError as exc:
+        if _is_proxy_block_error(exc.reason):
+            raise TicketNewProxyBlockedError(
+                "PythonAnywhere Free tier blocks outbound access to ticketnew.com "
+                f"({exc.reason}). Use Manual Page Source Import below to parse & enrich via TMDB."
+            ) from exc
         raise ConnectionError(f"Could not reach TicketNew: {exc.reason}") from exc
 
-    match = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
-    if not match:
-        raise RuntimeError("Could not find TicketNew schedule payload on page.")
-    try:
-        next_data = json.loads(match.group(1))
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("Invalid JSON payload returned by TicketNew.") from exc
-
-    parsed = parse_ticketnew_next_data(next_data, requested_date=cleaned_date)
-    return enrich_ticketnew_schedule_with_tmdb(parsed, tmdb_api_key)
+    return parse_ticketnew_raw_payload(html, requested_date=cleaned_date, tmdb_api_key=tmdb_api_key)
 
 
 def normalize_movie_summary(item: dict[str, Any]) -> dict[str, Any]:
@@ -1495,6 +1548,8 @@ def dispatch_request(
                 return _json_response(schedule)
             except ValueError as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            except TicketNewProxyBlockedError as exc:
+                return _json_response({"error": str(exc), "proxyBlocked": True}, HTTPStatus.BAD_GATEWAY)
             except (RuntimeError, ConnectionError) as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
 
@@ -1615,6 +1670,28 @@ def dispatch_request(
                 )
             except (ValueError, json.JSONDecodeError) as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+
+        if path == "/api/ticketnew/parse":
+            if active_scope not in ("grand-cinemas", "*"):
+                return _json_response(
+                    {"error": "TicketNew sync is only enabled for Grand Cinemas."},
+                    HTTPStatus.FORBIDDEN,
+                )
+            try:
+                body = _parse_json_body(raw_body)
+                raw_payload = str(body.get("raw") or "")
+                date_param = str(body.get("date") or "").strip() or None
+                tmdb_key = get_effective_tmdb_key(_get_header(req_headers, "X-TMDB-Key"))
+                schedule = parse_ticketnew_raw_payload(
+                    raw_payload,
+                    requested_date=date_param,
+                    tmdb_api_key=tmdb_key,
+                )
+                return _json_response(schedule)
+            except ValueError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            except (RuntimeError, ConnectionError) as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
 
         return _json_response({"error": "Not found"}, HTTPStatus.NOT_FOUND)
 

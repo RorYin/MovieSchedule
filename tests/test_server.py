@@ -561,6 +561,55 @@ class MovieScheduleServerTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertEqual(len(json.loads(body)["movies"]), 2)
 
+            # Proxy 403 block (e.g. PythonAnywhere Free) raises TicketNewProxyBlockedError and returns proxyBlocked flag
+            real_urlopen = app.urllib.request.urlopen
+
+            def fake_urlopen(req_or_url, *args, **kwargs):
+                url_str = req_or_url.full_url if hasattr(req_or_url, "full_url") else str(req_or_url)
+                if "ticketnew.com" in url_str:
+                    raise app.urllib.error.URLError("Tunnel connection failed: 403 Forbidden")
+                return real_urlopen(req_or_url, *args, **kwargs)
+
+            with patch("app.urllib.request.urlopen", side_effect=fake_urlopen):
+                status, _, body = self._request("/api/ticketnew/schedule?date=2026-12-11", headers=grand_headers)
+                self.assertEqual(status, 502)
+                err_payload = json.loads(body)
+                self.assertTrue(err_payload.get("proxyBlocked"))
+                self.assertIn("PythonAnywhere", err_payload.get("error", ""))
+
+            # Manual fallback import (/api/ticketnew/parse) blocks Raghavendra and accepts HTML/JSON for Grand Cinemas
+            status, _, _ = self._request(
+                "/api/ticketnew/parse",
+                method="POST",
+                headers={"Cookie": ragha_cookie, "X-Cinema-Scope": "raghavendra-cinemas"},
+                body={"raw": json.dumps(sample_next_data)},
+            )
+            self.assertEqual(status, 403)
+
+            html_doc = (
+                "<html><body>"
+                f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(sample_next_data)}</script>'
+                "</body></html>"
+            )
+            status, _, body = self._request(
+                "/api/ticketnew/parse",
+                method="POST",
+                headers=grand_headers,
+                body={"raw": html_doc, "date": "2026-12-11"},
+            )
+            self.assertEqual(status, 200)
+            manual_payload = json.loads(body)
+            self.assertEqual(len(manual_payload["movies"]), 2)
+            self.assertEqual(manual_payload["activeDate"], "2026-12-11")
+
+            status, _, _ = self._request(
+                "/api/ticketnew/parse",
+                method="POST",
+                headers=grand_headers,
+                body={"raw": ""},
+            )
+            self.assertEqual(status, 400)
+
             # Image proxy blocks untrusted hosts and proxies allowed CDN hosts
             status, _, _ = self._request(
                 "/api/ticketnew/image?url=https://evil.example.com/a.jpg",

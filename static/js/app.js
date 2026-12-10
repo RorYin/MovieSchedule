@@ -3113,12 +3113,82 @@
     el.style.borderColor = isError ? "rgba(240, 82, 82, 0.45)" : "";
   }
 
+  function updateTicketNewOpenLink(dateStr = "") {
+    const link = document.getElementById("ticketNewOpenLink");
+    if (!link) return;
+    const base = "https://ticketnew.com/movies/bengaluru/grand-cinemas-karnur-bus-stop-hosur-c/1015289";
+    const cleaned = (dateStr || "").trim();
+    link.href = cleaned ? `${base}?fromdate=${encodeURIComponent(cleaned)}` : base;
+  }
+
+  function applySyncedTicketNewData(data, { replaceMovies = true, syncHeaderDate = true } = {}) {
+    populateTicketNewDates(data.availableDates || [], data.activeDate || "");
+    updateTicketNewOpenLink(data.activeDate || document.getElementById("ticketNewDateSelect")?.value || "");
+
+    const scrapedMovies = (data.movies || []).map((m) => ({
+      uid: cryptoRandomId(),
+      tmdbId: m.tmdbId || null,
+      title: m.title || "Untitled",
+      format: m.format || "2D",
+      isDciFlat: false,
+      showTag: m.showTag || (m.isNew ? "new" : ""),
+      isPremiereShow: false,
+      certification: m.certification || "",
+      language: window.CineRenderer.formatLanguageFull(m.language || ""),
+      runtime: m.runtime || "",
+      posterUrl: m.posterUrl || "",
+      customPosterDataUrl: "",
+      posters: Array.isArray(m.posters) ? m.posters : [],
+      backdrops: Array.isArray(m.backdrops) ? m.backdrops : [],
+      posterRatioMode: "poster",
+      timings: Array.isArray(m.timings) ? m.timings : [],
+      audioShows: [],
+      visible: true,
+    }));
+
+    if (!scrapedMovies.length) {
+      showTicketNewNotice(`No movies/showtimes found on TicketNew for ${data.activeDate || "this date"}.`, true);
+      showToast("No TicketNew showtimes found for selected date");
+      return false;
+    }
+
+    state.movies = replaceMovies ? scrapedMovies : [...state.movies, ...scrapedMovies];
+
+    if (syncHeaderDate) {
+      const range = data.scheduleRange || {};
+      const avail = Array.isArray(data.availableDates) ? data.availableDates : [];
+      const rangeFrom = range.fromDate || avail[0] || data.activeDate || "";
+      const rangeTo = range.toDate || (avail.length > 1 ? avail[avail.length - 1] : "");
+      if (rangeFrom) state.header.fromDate = rangeFrom;
+      state.header.toDate = rangeTo && rangeTo !== rangeFrom ? rangeTo : "";
+      state.header.updateDate = getTodayIso();
+      state.header.dateText = "";
+    }
+
+    populateFormFromState();
+    renderMoviesList();
+    scheduleRender();
+
+    const tmdbCount = Number(data.tmdbMatchedCount || 0);
+    const fallbackCount = Number(data.ticketNewFallbackCount || 0);
+    const sourceNote = tmdbCount
+      ? ` • ${tmdbCount} TMDB${fallbackCount ? `, ${fallbackCount} TicketNew fallback` : ""}`
+      : fallbackCount
+        ? ` • ${fallbackCount} TicketNew fallback`
+        : "";
+    const summary = `Synced ${scrapedMovies.length} movies (${data.totalShowtimes || 0} showtimes${sourceNote}) for ${formatTicketNewDateLabel(data.activeDate)}`;
+    showTicketNewNotice(summary);
+    showToast(summary);
+    return true;
+  }
+
   async function syncGrandCinemasFromTicketNew(selectedDate = "") {
     const btn = document.getElementById("btnTicketNewSync");
     const dateSel = document.getElementById("ticketNewDateSelect");
     const replaceMovies = document.getElementById("ticketNewReplaceMovies")?.checked !== false;
     const syncHeaderDate = document.getElementById("ticketNewSyncHeaderDate")?.checked !== false;
     const targetDate = selectedDate || (dateSel ? dateSel.value : "");
+    updateTicketNewOpenLink(targetDate);
 
     if (btn) {
       btn.disabled = true;
@@ -3137,66 +3207,19 @@
       }
       const data = await resp.json();
       if (!resp.ok) {
+        if (data.proxyBlocked || /tunnel connection failed:\s*403|403 forbidden/i.test(data.error || "")) {
+          const fallbackBox = document.getElementById("ticketNewFallbackBox");
+          if (fallbackBox) fallbackBox.open = true;
+        }
         throw new Error(data.error || "Could not scrape TicketNew schedule");
       }
 
-      populateTicketNewDates(data.availableDates || [], data.activeDate || "");
-
-      const scrapedMovies = (data.movies || []).map((m) => ({
-        uid: cryptoRandomId(),
-        tmdbId: m.tmdbId || null,
-        title: m.title || "Untitled",
-        format: m.format || "2D",
-        isDciFlat: false,
-        showTag: m.showTag || (m.isNew ? "new" : ""),
-        isPremiereShow: false,
-        certification: m.certification || "",
-        language: window.CineRenderer.formatLanguageFull(m.language || ""),
-        runtime: m.runtime || "",
-        posterUrl: m.posterUrl || "",
-        customPosterDataUrl: "",
-        posters: Array.isArray(m.posters) ? m.posters : [],
-        backdrops: Array.isArray(m.backdrops) ? m.backdrops : [],
-        posterRatioMode: "poster",
-        timings: Array.isArray(m.timings) ? m.timings : [],
-        audioShows: [],
-        visible: true,
-      }));
-
-      if (!scrapedMovies.length) {
-        showTicketNewNotice(`No movies/showtimes found on TicketNew for ${data.activeDate || "this date"}.`, true);
-        showToast("No TicketNew showtimes found for selected date");
-        return;
-      }
-
-      state.movies = replaceMovies ? scrapedMovies : [...state.movies, ...scrapedMovies];
-
-      if (syncHeaderDate) {
-        const range = data.scheduleRange || {};
-        const avail = Array.isArray(data.availableDates) ? data.availableDates : [];
-        const rangeFrom = range.fromDate || avail[0] || data.activeDate || "";
-        const rangeTo = range.toDate || (avail.length > 1 ? avail[avail.length - 1] : "");
-        if (rangeFrom) state.header.fromDate = rangeFrom;
-        state.header.toDate = rangeTo && rangeTo !== rangeFrom ? rangeTo : "";
-        state.header.updateDate = getTodayIso();
-        state.header.dateText = "";
-      }
-
-      populateFormFromState();
-      renderMoviesList();
-      scheduleRender();
-
-      const tmdbCount = Number(data.tmdbMatchedCount || 0);
-      const fallbackCount = Number(data.ticketNewFallbackCount || 0);
-      const sourceNote = tmdbCount
-        ? ` • ${tmdbCount} TMDB${fallbackCount ? `, ${fallbackCount} TicketNew fallback` : ""}`
-        : fallbackCount
-          ? ` • ${fallbackCount} TicketNew fallback`
-          : "";
-      const summary = `Synced ${scrapedMovies.length} movies (${data.totalShowtimes || 0} showtimes${sourceNote}) for ${formatTicketNewDateLabel(data.activeDate)}`;
-      showTicketNewNotice(summary);
-      showToast(summary);
+      applySyncedTicketNewData(data, { replaceMovies, syncHeaderDate });
     } catch (err) {
+      if (/tunnel connection failed:\s*403|403 forbidden|proxy/i.test(err.message || "")) {
+        const fallbackBox = document.getElementById("ticketNewFallbackBox");
+        if (fallbackBox) fallbackBox.open = true;
+      }
       showTicketNewNotice(err.message || "TicketNew sync failed", true);
       showToast(err.message || "TicketNew sync failed");
     } finally {
@@ -3207,11 +3230,79 @@
     }
   }
 
+  async function importTicketNewManualPayload(rawTextOverride = "") {
+    const rawEl = document.getElementById("ticketNewRawInput");
+    const btn = document.getElementById("btnTicketNewManualImport");
+    const dateSel = document.getElementById("ticketNewDateSelect");
+    const replaceMovies = document.getElementById("ticketNewReplaceMovies")?.checked !== false;
+    const syncHeaderDate = document.getElementById("ticketNewSyncHeaderDate")?.checked !== false;
+    const raw = (rawTextOverride || (rawEl ? rawEl.value : "") || "").trim();
+    const targetDate = dateSel ? dateSel.value : "";
+
+    if (!raw) {
+      showTicketNewNotice("Paste TicketNew Page Source HTML or __NEXT_DATA__ JSON first.", true);
+      return;
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Importing...";
+    }
+    showTicketNewNotice("Parsing TicketNew page data & matching posters via TMDB...");
+
+    try {
+      const resp = await apiFetch("/api/ticketnew/parse", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ raw, date: targetDate }),
+      });
+      if (resp.status === 401) {
+        showLockGate();
+        return;
+      }
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || "Could not parse pasted TicketNew page data.");
+      }
+
+      const applied = applySyncedTicketNewData(data, { replaceMovies, syncHeaderDate });
+      if (applied && rawEl) {
+        rawEl.value = "";
+      }
+    } catch (err) {
+      showTicketNewNotice(err.message || "Manual TicketNew import failed", true);
+      showToast(err.message || "Manual TicketNew import failed");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Import & Sync via TMDB";
+      }
+    }
+  }
+
   document.getElementById("btnTicketNewSync")?.addEventListener("click", () => {
     syncGrandCinemasFromTicketNew();
   });
 
+  document.getElementById("btnTicketNewManualImport")?.addEventListener("click", () => {
+    importTicketNewManualPayload();
+  });
+
+  document.getElementById("ticketNewRawFile")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const content = await file.text();
+      const rawEl = document.getElementById("ticketNewRawInput");
+      if (rawEl) rawEl.value = content;
+      await importTicketNewManualPayload(content);
+    } finally {
+      e.target.value = "";
+    }
+  });
+
   document.getElementById("ticketNewDateSelect")?.addEventListener("change", (e) => {
+    updateTicketNewOpenLink(e.target.value);
     if (e.target.value) {
       syncGrandCinemasFromTicketNew(e.target.value);
     }

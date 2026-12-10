@@ -134,6 +134,31 @@
               </label>
             </div>
             <div id="ticketNewNotice" class="notice hidden mt-10"></div>
+            <details id="ticketNewFallbackBox" class="tn-fallback-box mt-10">
+              <summary class="tn-fallback-summary">Manual Import (PythonAnywhere Free Workaround)</summary>
+              <div class="tn-fallback-body">
+                <p class="muted small mb-8">
+                  If server scraping is blocked by PythonAnywhere Free's proxy (403), copy the page source in your browser and sync via TMDB:
+                </p>
+                <ol class="tn-fallback-steps muted small">
+                  <li>
+                    Open
+                    <a id="ticketNewOpenLink" href="https://ticketnew.com/movies/bengaluru/grand-cinemas-karnur-bus-stop-hosur-c/1015289" target="_blank" rel="noopener noreferrer">Grand Cinemas on TicketNew &#8599;</a>
+                    in a new tab.
+                  </li>
+                  <li>Press <code>Ctrl+U</code> (View Source) &#8594; <code>Ctrl+A</code> &#8594; <code>Ctrl+C</code> (or save page as <code>.html</code>).</li>
+                  <li>Paste below (or upload the file) and click <strong>Import &amp; Sync</strong>.</li>
+                </ol>
+                <textarea id="ticketNewRawInput" class="input tn-raw-textarea" rows="3" placeholder="Paste TicketNew HTML source or __NEXT_DATA__ JSON here..."></textarea>
+                <div class="inline-actions mt-8">
+                  <label class="btn btn-ghost btn-xs file-btn">
+                    Upload .html / .json
+                    <input id="ticketNewRawFile" type="file" accept=".html,.htm,.json,.txt" hidden />
+                  </label>
+                  <button id="btnTicketNewManualImport" class="btn btn-secondary btn-xs" type="button">Import &amp; Sync via TMDB</button>
+                </div>
+              </div>
+            </details>
           </div>
 
           <div class="panel-card">
