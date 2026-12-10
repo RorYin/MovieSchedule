@@ -561,6 +561,7 @@ def parse_ticketnew_next_data(
     next_data: dict[str, Any],
     requested_date: str | None = None,
     cinema_id: str = GRAND_TICKETNEW_CINEMA_ID,
+    club: bool = True,
 ) -> dict[str, Any]:
     """Parse TicketNew Next.js __NEXT_DATA__ JSON into normalized Grand Cinemas schedule payload."""
     page_props = next_data.get("props", {}).get("pageProps", {})
@@ -674,7 +675,8 @@ def parse_ticketnew_next_data(
             }
         )
 
-    movies_out = _club_ticketnew_movies_by_title(movies_out)
+    if club:
+        movies_out = _club_ticketnew_movies_by_title(movies_out)
     movies_out.sort(
         key=lambda item: (
             -(len(item.get("timings") or []) + sum(len(s.get("timings") or []) for s in (item.get("audioShows") or []))),
@@ -856,9 +858,70 @@ def _score_tmdb_candidate(
     return score
 
 
+def _normalize_tmdb_keys(api_key: Any) -> list[str]:
+    if isinstance(api_key, (list, tuple)):
+        keys: list[str] = []
+        for raw in api_key:
+            cleaned = str(raw or "").strip()
+            if cleaned and cleaned not in keys:
+                keys.append(cleaned)
+        return keys
+    cleaned = str(api_key or "").strip()
+    return [cleaned] if cleaned else []
+
+
+def _tmdb_request_with_keys(
+    endpoint: str,
+    keys: list[str],
+    params: dict[str, str] | None = None,
+) -> tuple[dict[str, Any], str]:
+    last_exc: Exception | None = None
+    for idx, key in enumerate(keys):
+        try:
+            return tmdb_request(endpoint, key, params), key
+        except RuntimeError as exc:
+            last_exc = exc
+            if "TMDB HTTP 401" in str(exc) and idx + 1 < len(keys):
+                continue
+            raise
+    if last_exc is not None:
+        raise last_exc
+    raise PermissionError("TMDB API key is not configured.")
+
+
+def _build_ticketnew_tmdb_queries(title: str) -> list[tuple[str, str]]:
+    """Return ordered (search_query, score_reference_title) tuples for TicketNew titles."""
+    queries: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    def _add(q: str, ref: str) -> None:
+        q_clean = re.sub(r"\s+", " ", q).strip()
+        if not q_clean:
+            return
+        k = q_clean.lower()
+        if k not in seen:
+            seen.add(k)
+            queries.append((q_clean, ref))
+
+    _add(title, title)
+    stripped = re.sub(r"\s*[\(\[].*?[\)\]]\s*", " ", title).strip()
+    if stripped and stripped.lower() != title.lower():
+        _add(stripped, stripped)
+
+    base = stripped or title
+    for sep in (":", " - "):
+        if sep in base:
+            left, right = [part.strip() for part in base.split(sep, 1)]
+            if len(left) >= 3:
+                _add(left, title)
+            if len(right) >= 5:
+                _add(right, title)
+    return queries
+
+
 def _enrich_single_ticketnew_movie(
     movie: dict[str, Any],
-    api_key: str,
+    api_key: Any,
     active_date: str,
 ) -> dict[str, Any]:
     out = dict(movie)
@@ -867,7 +930,8 @@ def _enrich_single_ticketnew_movie(
     out.setdefault("backdrops", [])
     out["posterSource"] = "ticketnew"
 
-    if not api_key:
+    keys = _normalize_tmdb_keys(api_key)
+    if not keys:
         return out
 
     title = str(movie.get("title") or "").strip()
@@ -877,29 +941,27 @@ def _enrich_single_ticketnew_movie(
     target_lang = LANGUAGE_CODES_BY_NAME.get(str(movie.get("language") or "").strip().lower(), "")
     target_rel = str(movie.get("releaseDate") or "")
 
-    queries = [title]
-    if ":" in title:
-        left, right = [part.strip() for part in title.split(":", 1)]
-        if len(left) >= 4:
-            queries.append(left)
-        if len(right) >= 5:
-            queries.append(right)
-
+    queries = _build_ticketnew_tmdb_queries(title)
     best_cand: dict[str, Any] | None = None
     best_score = -1.0
+    working_key = keys[0]
 
-    for q in queries:
+    for q, ref_title in queries:
         try:
-            search_data = tmdb_request(
+            search_data, working_key = _tmdb_request_with_keys(
                 "/search/movie",
-                api_key,
+                keys,
                 {"query": q, "include_adult": "false", "language": "en-US"},
             )
-        except (PermissionError, RuntimeError, ConnectionError):
+        except RuntimeError as exc:
+            if "TMDB HTTP 401" in str(exc):
+                out["_tmdbAuthFailed"] = True
+            return out
+        except (PermissionError, ConnectionError):
             return out
 
         for cand in (search_data.get("results") or [])[:10]:
-            sc = _score_tmdb_candidate(cand, title, target_lang, target_rel, active_date)
+            sc = _score_tmdb_candidate(cand, ref_title, target_lang, target_rel, active_date)
             if sc > best_score:
                 best_score = sc
                 best_cand = cand
@@ -909,9 +971,22 @@ def _enrich_single_ticketnew_movie(
     if not best_cand or best_score < 60.0 or not best_cand.get("poster_path"):
         return out
 
-    try:
-        details = fetch_tmdb_movie_details_payload(best_cand["id"], api_key)
-    except (PermissionError, RuntimeError, ConnectionError):
+    ordered_keys = [working_key] + [k for k in keys if k != working_key]
+    details = None
+    for idx, k in enumerate(ordered_keys):
+        try:
+            details = fetch_tmdb_movie_details_payload(best_cand["id"], k)
+            break
+        except RuntimeError as exc:
+            if "TMDB HTTP 401" in str(exc) and idx + 1 < len(ordered_keys):
+                continue
+            if "TMDB HTTP 401" in str(exc):
+                out["_tmdbAuthFailed"] = True
+            return out
+        except (PermissionError, ConnectionError):
+            return out
+
+    if not details:
         return out
 
     posters = details.get("posters") or []
@@ -997,14 +1072,25 @@ def _club_ticketnew_movies_by_title(movies: list[dict[str, Any]]) -> list[dict[s
     return clubbed
 
 
-def enrich_ticketnew_schedule_with_tmdb(schedule: dict[str, Any], api_key: str) -> dict[str, Any]:
-    """Resolve TMDB movie posters/metadata for TicketNew titles, keeping TicketNew fallback on miss."""
+def _sort_ticketnew_movies(movies: list[dict[str, Any]]) -> None:
+    movies.sort(
+        key=lambda item: (
+            -(len(item.get("timings") or []) + sum(len(s.get("timings") or []) for s in (item.get("audioShows") or []))),
+            0 if item.get("isNew") else 1,
+            str(item.get("title") or "").lower(),
+        )
+    )
+
+
+def enrich_ticketnew_schedule_with_tmdb(schedule: dict[str, Any], api_key: Any) -> dict[str, Any]:
+    """Resolve TMDB movie posters/metadata per TicketNew title before multi-language clubbing."""
     movies = schedule.get("movies") or []
     if not movies:
         return schedule
 
     active_date = str(schedule.get("activeDate") or "")
-    if not api_key:
+    keys = _normalize_tmdb_keys(api_key)
+    if not keys:
         for m in movies:
             m.setdefault("tmdbId", None)
             m.setdefault("posters", [])
@@ -1014,23 +1100,36 @@ def enrich_ticketnew_schedule_with_tmdb(schedule: dict[str, Any], api_key: str) 
         schedule["movies"] = clubbed
         schedule["tmdbMatchedCount"] = 0
         schedule["ticketNewFallbackCount"] = len(clubbed)
+        schedule["tmdbStatus"] = "unconfigured"
+        schedule["totalShowtimes"] = sum(
+            len(m.get("timings") or [])
+            + sum(len(s.get("timings") or []) for s in (m.get("audioShows") or []))
+            for m in clubbed
+        )
         return schedule
 
     with ThreadPoolExecutor(max_workers=min(6, len(movies))) as pool:
-        enriched = list(pool.map(lambda mv: _enrich_single_ticketnew_movie(mv, api_key, active_date), movies))
+        enriched = list(pool.map(lambda mv: _enrich_single_ticketnew_movie(mv, keys, active_date), movies))
 
+    auth_failed = any(bool(m.pop("_tmdbAuthFailed", False)) for m in enriched)
     clubbed = _club_ticketnew_movies_by_title(enriched)
     tmdb_hits = sum(1 for m in clubbed if m.get("posterSource") == "tmdb")
     schedule["movies"] = clubbed
     schedule["tmdbMatchedCount"] = tmdb_hits
     schedule["ticketNewFallbackCount"] = len(clubbed) - tmdb_hits
+    schedule["tmdbStatus"] = "invalid_key" if (auth_failed and tmdb_hits == 0) else "ok"
+    schedule["totalShowtimes"] = sum(
+        len(m.get("timings") or [])
+        + sum(len(s.get("timings") or []) for s in (m.get("audioShows") or []))
+        for m in clubbed
+    )
     return schedule
 
 
 def scrape_grand_ticketnew_schedule(
     requested_date: str | None = None,
     timeout: float = 15.0,
-    tmdb_api_key: str = "",
+    tmdb_api_key: Any = "",
 ) -> dict[str, Any]:
     """Fetch and parse Grand Cinemas Hosur live showtimes from TicketNew."""
     cleaned_date = (requested_date or "").strip() or None
@@ -1066,8 +1165,10 @@ def scrape_grand_ticketnew_schedule(
     except json.JSONDecodeError as exc:
         raise RuntimeError("Invalid JSON payload returned by TicketNew.") from exc
 
-    parsed = parse_ticketnew_next_data(next_data, requested_date=cleaned_date)
-    return enrich_ticketnew_schedule_with_tmdb(parsed, tmdb_api_key)
+    parsed = parse_ticketnew_next_data(next_data, requested_date=cleaned_date, club=False)
+    enriched = enrich_ticketnew_schedule_with_tmdb(parsed, tmdb_api_key)
+    _sort_ticketnew_movies(enriched.get("movies") or [])
+    return enriched
 
 
 def normalize_movie_summary(item: dict[str, Any]) -> dict[str, Any]:
@@ -1603,9 +1704,9 @@ def dispatch_request(
                     HTTPStatus.FORBIDDEN,
                 )
             date_param = (query.get("date") or [""])[0].strip() or None
-            tmdb_key = get_effective_tmdb_key(_get_header(req_headers, "X-TMDB-Key"))
+            tmdb_keys = get_tmdb_key_candidates(_get_header(req_headers, "X-TMDB-Key"))
             try:
-                schedule = scrape_grand_ticketnew_schedule(requested_date=date_param, tmdb_api_key=tmdb_key)
+                schedule = scrape_grand_ticketnew_schedule(requested_date=date_param, tmdb_api_key=tmdb_keys)
                 return _json_response(schedule)
             except ValueError as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)

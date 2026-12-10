@@ -844,6 +844,175 @@ class MovieScheduleServerTests(unittest.TestCase):
                 self.assertEqual(status, 502)
                 self.assertEqual(json.loads(body)["code"], "INVALID_API_KEY")
 
+    def test_ticketnew_enriches_each_entry_via_tmdb_before_clubbing_and_falls_back(self) -> None:
+        multi_lang_html = (
+            '<html><body><script id="__NEXT_DATA__" type="application/json">'
+            + json.dumps(
+                {
+                    "props": {
+                        "pageProps": {
+                            "data": {
+                                "serverState": {
+                                    "cinemaSessions": {
+                                        "1015289": {
+                                            "data": {"sessionDates": ["2026-12-11"]},
+                                            "meta": {
+                                                "cinema": {"name": "Grand Cinemas, Hosur", "id": 1015289},
+                                                "movies": [
+                                                    {
+                                                        "id": "M1",
+                                                        "name": "Ramayana",
+                                                        "lang": "ta",
+                                                        "scrnFmt": "3D",
+                                                        "censor": "U",
+                                                        "duration": 195,
+                                                        "appImgPath": "https://b.zmtcdn.com/ramayana-ta.jpg",
+                                                        "releaseDate": "2026-12-10",
+                                                    },
+                                                    {
+                                                        "id": "M2",
+                                                        "name": "Ramayana",
+                                                        "lang": "hi",
+                                                        "scrnFmt": "3D",
+                                                        "censor": "U",
+                                                        "duration": 195,
+                                                        "appImgPath": "https://b.zmtcdn.com/ramayana-hi.jpg",
+                                                        "releaseDate": "2026-12-10",
+                                                    },
+                                                    {
+                                                        "id": "M3",
+                                                        "name": "Local Unlisted Indie",
+                                                        "lang": "ta",
+                                                        "scrnFmt": "2D",
+                                                        "censor": "U/A",
+                                                        "duration": 122,
+                                                        "appImgPath": "https://b.zmtcdn.com/indie.jpg",
+                                                        "releaseDate": "2026-12-11",
+                                                    },
+                                                ],
+                                                "groupedMovies": [],
+                                            },
+                                            "pageData": {
+                                                "sessions": [
+                                                    {"mid": "M1", "showTime": "2026-12-11T12:30", "audi": "AUDI 1", "scrnFmt": "3D"},
+                                                    {"mid": "M2", "showTime": "2026-12-11T05:50", "audi": "AUDI 2", "scrnFmt": "3D"},
+                                                    {"mid": "M3", "showTime": "2026-12-11T09:00", "audi": "AUDI 3", "scrnFmt": "2D"},
+                                                ]
+                                            },
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+            + "</script></body></html>"
+        ).encode("utf-8")
+
+        searched_queries: list[str] = []
+
+        class _FakeResp:
+            def __init__(self, raw: bytes):
+                self._raw = raw
+
+            def read(self) -> bytes:
+                return self._raw
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        def fake_tmdb(endpoint: str, api_key: str, params=None):
+            if api_key == "stale_bad_key":
+                raise RuntimeError("TMDB HTTP 401: Invalid API key")
+            if api_key != "valid_shared_env_key_32_characters":
+                raise AssertionError(f"Unexpected key: {api_key}")
+            if endpoint == "/search/movie":
+                q = str((params or {}).get("query") or "")
+                searched_queries.append(q)
+                if "ramayana" in q.lower():
+                    return {
+                        "results": [
+                            {
+                                "id": 777,
+                                "title": "Ramayana",
+                                "original_language": "hi",
+                                "release_date": "2026-12-10",
+                                "poster_path": "/rama_tmdb.jpg",
+                                "popularity": 90.0,
+                            }
+                        ]
+                    }
+                return {"results": []}
+            if endpoint == "/movie/777":
+                return {
+                    "id": 777,
+                    "title": "Ramayana",
+                    "runtime": 195,
+                    "release_date": "2026-12-10",
+                    "original_language": "hi",
+                    "genres": [],
+                    "images": {
+                        "posters": [{"file_path": "/rama_tmdb.jpg", "iso_639_1": "hi", "vote_average": 9.0, "width": 1000, "height": 1500}],
+                        "backdrops": [{"file_path": "/rama_bg.jpg", "iso_639_1": None, "vote_average": 8.0, "width": 1920, "height": 1080}],
+                    },
+                    "release_dates": {"results": []},
+                }
+            raise AssertionError(f"Unexpected endpoint: {endpoint}")
+
+        with patch.dict(
+            os.environ,
+            {"GRAND_PASSWORD": "grand-pw", "TMDB_API_KEY": "valid_shared_env_key_32_characters"},
+            clear=False,
+        ):
+            _, grand_headers, _ = self._request(
+                "/api/auth/login",
+                method="POST",
+                body={"password": "grand-pw", "cinema": "grand-cinemas"},
+            )
+            grand_cookie = (grand_headers.get("Set-Cookie") or "").split(";", 1)[0]
+
+            with (
+                patch("app._urlopen", return_value=_FakeResp(multi_lang_html)),
+                patch("app.tmdb_request", side_effect=fake_tmdb),
+            ):
+                status, _, body = self._request(
+                    "/api/ticketnew/schedule",
+                    headers={
+                        "Cookie": grand_cookie,
+                        "X-Cinema-Scope": "grand-cinemas",
+                        "X-TMDB-Key": "stale_bad_key",
+                    },
+                )
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        # Ramayana searched individually for both Tamil and Hindi entries before clubbing (2 + 1 indie = 3 calls)
+        self.assertEqual(searched_queries.count("Ramayana"), 2)
+        self.assertIn("Local Unlisted Indie", searched_queries)
+        self.assertEqual(payload["tmdbStatus"], "ok")
+        self.assertEqual(payload["tmdbMatchedCount"], 1)
+        self.assertEqual(payload["ticketNewFallbackCount"], 1)
+        self.assertEqual(payload["totalShowtimes"], 3)
+
+        by_title = {m["title"]: m for m in payload["movies"]}
+        rama = by_title["Ramayana"]
+        self.assertEqual(rama["posterSource"], "tmdb")
+        self.assertEqual(rama["tmdbId"], 777)
+        self.assertIn("/api/tmdb/image", rama["posterUrl"])
+        self.assertEqual(rama["audioLayout"], "same_row")
+        self.assertEqual(rama["timings"], ["06:00 PM"])
+        self.assertEqual(rama["audioShows"][0]["language"], "Hindi")
+        self.assertEqual(rama["audioShows"][0]["timings"], ["11:20 AM"])
+
+        indie = by_title["Local Unlisted Indie"]
+        self.assertEqual(indie["posterSource"], "ticketnew")
+        self.assertIsNone(indie["tmdbId"])
+        self.assertIn("/api/ticketnew/image?url=", indie["posterUrl"])
+        self.assertIn("indie.jpg", indie["posterUrl"])
+
 
 if __name__ == "__main__":
     unittest.main()

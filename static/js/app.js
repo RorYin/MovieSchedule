@@ -3260,13 +3260,19 @@
 
       const tmdbCount = Number(data.tmdbMatchedCount || 0);
       const fallbackCount = Number(data.ticketNewFallbackCount || 0);
+      const tmdbHint =
+        data.tmdbStatus === "unconfigured"
+          ? " (set TMDB key for TMDB posters)"
+          : data.tmdbStatus === "invalid_key"
+            ? " (TMDB key invalid — update TMDB Key)"
+            : "";
       const sourceNote = tmdbCount
         ? ` • ${tmdbCount} TMDB${fallbackCount ? `, ${fallbackCount} TicketNew fallback` : ""}`
         : fallbackCount
-          ? ` • ${fallbackCount} TicketNew fallback`
+          ? ` • ${fallbackCount} TicketNew fallback${tmdbHint}`
           : "";
       const summary = `Synced ${scrapedMovies.length} movies (${data.totalShowtimes || 0} showtimes${sourceNote}) for ${formatTicketNewDateLabel(data.activeDate)}`;
-      showTicketNewNotice(summary);
+      showTicketNewNotice(summary, data.tmdbStatus === "invalid_key");
       showToast(summary);
     } catch (err) {
       showTicketNewNotice(err.message || "TicketNew sync failed", true);
