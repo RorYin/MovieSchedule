@@ -648,6 +648,65 @@ class MovieScheduleServerTests(unittest.TestCase):
                 self.assertEqual(headers.get("Content-Type"), "image/jpeg")
                 self.assertEqual(raw, b"TN_IMG")
 
+        # Same movie title differing only by language is clubbed side-by-side (audioLayout='same_row')
+        multi_lang_next_data = {
+            "props": {
+                "pageProps": {
+                    "data": {
+                        "serverState": {
+                            "cinemaSessions": {
+                                "1015289": {
+                                    "data": {"sessionDates": ["2026-12-11"]},
+                                    "meta": {
+                                        "cinema": {"id": 1015289, "name": "Grand Cinemas"},
+                                        "movies": [
+                                            {
+                                                "id": "R1",
+                                                "contentId": 201,
+                                                "name": "Ramayana",
+                                                "lang": "ta",
+                                                "scrnFmt": "3D",
+                                                "censor": "U",
+                                                "duration": 195,
+                                            },
+                                            {
+                                                "id": "R2",
+                                                "contentId": 202,
+                                                "name": "Ramayana",
+                                                "lang": "kn",
+                                                "scrnFmt": "3D",
+                                                "censor": "U",
+                                                "duration": 195,
+                                            },
+                                        ],
+                                        "groupedMovies": [],
+                                    },
+                                    "pageData": {
+                                        "sessions": [
+                                            {"mid": "R1", "showTime": "2026-12-11T12:30", "audi": "SCREEN1"},
+                                            {"mid": "R2", "showTime": "2026-12-11T05:50", "audi": "SCREEN2"},
+                                        ]
+                                    },
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        clubbed = app.parse_ticketnew_next_data(multi_lang_next_data, requested_date="2026-12-11")
+        self.assertEqual(len(clubbed["movies"]), 1)
+        m0 = clubbed["movies"][0]
+        self.assertEqual(m0["title"], "Ramayana")
+        self.assertEqual(m0["language"], "Tamil")
+        self.assertEqual(m0["timings"], ["06:00 PM"])
+        self.assertEqual(m0["audioLayout"], "same_row")
+        self.assertEqual(len(m0["audioShows"]), 1)
+        self.assertEqual(m0["audioShows"][0]["language"], "Kannada")
+        self.assertEqual(m0["audioShows"][0]["format"], "3D")
+        self.assertEqual(m0["audioShows"][0]["timings"], ["11:20 AM"])
+        self.assertEqual(clubbed["totalShowtimes"], 2)
+
     def test_ticketnew_tmdb_enrichment_and_fallback(self) -> None:
         schedule = {
             "activeDate": "2026-12-11",

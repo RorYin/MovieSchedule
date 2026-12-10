@@ -600,10 +600,41 @@
       audioShows: [],
       visible: true,
     };
-    state.movies.push(movie);
-    renderMoviesList();
-    scheduleRender();
-    showToast(`Added "${movie.title}"`);
+    const normalizedTitle = String(movie.title || "").trim().toLowerCase().replace(/\s+/g, " ");
+    const normalizedLang = String(movie.language || "").trim().toLowerCase();
+    const match = normalizedTitle
+      ? state.movies.find(
+          (m) =>
+            !m.keepSeparate &&
+            String(m.title || "").trim().toLowerCase().replace(/\s+/g, " ") === normalizedTitle &&
+            normalizedLang &&
+            String(m.language || "").trim().toLowerCase() &&
+            String(m.language || "").trim().toLowerCase() !== normalizedLang
+        )
+      : null;
+
+    if (match) {
+      if (!Array.isArray(match.audioShows)) match.audioShows = [];
+      match.audioShows.push({
+        uid: cryptoRandomId(),
+        language: movie.language,
+        format: movie.format || match.format || "2D",
+        audioNote: "",
+        color: "",
+        timings: ["11:00 AM", "2:30 PM"],
+      });
+      if (!match.audioLayout || match.audioLayout === "auto") {
+        match.audioLayout = "same_row";
+      }
+      renderMoviesList();
+      scheduleRender();
+      showToast(`Clubbed ${movie.language} audio show into "${match.title}" (same row)`);
+    } else {
+      state.movies.push(movie);
+      renderMoviesList();
+      scheduleRender();
+      showToast(`Added "${movie.title}"`);
+    }
     if (triggerBtn) {
       triggerBtn.disabled = false;
       triggerBtn.textContent = "+ Add";
@@ -1387,6 +1418,7 @@
       dupCardBtn.addEventListener("click", () => {
         const clone = JSON.parse(JSON.stringify(movie));
         clone.uid = cryptoRandomId();
+        clone.keepSeparate = true;
         clone.audioShows = [];
         clone.timings = [];
         state.movies.splice(index + 1, 0, clone);
@@ -2460,6 +2492,7 @@
           posterFocusX: m.posterFocusX,
           posterFocusY: m.posterFocusY,
           posterZoom: m.posterZoom,
+          keepSeparate: Boolean(m.keepSeparate),
           audioLayout: m.audioLayout || "auto",
           audioShows: Array.isArray(m.audioShows)
             ? m.audioShows.map((s) => {
@@ -3188,7 +3221,17 @@
         backdrops: Array.isArray(m.backdrops) ? m.backdrops : [],
         posterRatioMode: "poster",
         timings: Array.isArray(m.timings) ? m.timings : [],
-        audioShows: [],
+        audioLayout: m.audioLayout || (Array.isArray(m.audioShows) && m.audioShows.length ? "same_row" : "auto"),
+        audioShows: Array.isArray(m.audioShows)
+          ? m.audioShows.map((s) => ({
+              uid: cryptoRandomId(),
+              language: window.CineRenderer.formatLanguageFull(s.language || ""),
+              format: s.format || m.format || "2D",
+              audioNote: s.audioNote || "",
+              color: s.color || "",
+              timings: Array.isArray(s.timings) ? s.timings.slice() : [],
+            }))
+          : [],
         visible: true,
       }));
 

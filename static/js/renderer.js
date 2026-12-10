@@ -3762,6 +3762,77 @@ window.CineRenderer = (() => {
     }
   }
 
+  function clubSameTitleMoviesForRender(movies) {
+    const out = [];
+    const byTitle = new Map();
+    for (const m of movies || []) {
+      const titleKey = String(m?.title || "").trim().toLowerCase().replace(/\s+/g, " ");
+      const langFull = formatLanguageFull(m?.language || "");
+      const langKey = langFull.toLowerCase();
+      const existing = titleKey && !m?.keepSeparate ? byTitle.get(titleKey) : null;
+      if (existing) {
+        const primaryLangKey = formatLanguageFull(existing.language || "").toLowerCase();
+        if (langKey && primaryLangKey && langKey !== primaryLangKey) {
+          if (!Array.isArray(existing.audioShows)) existing.audioShows = [];
+          const fmt = String(m.format || existing.format || "2D").trim() || "2D";
+          const incomingTracks = [
+            {
+              language: langFull,
+              format: fmt,
+              audioNote: "",
+              color: "",
+              timings: Array.isArray(m.timings) ? [...m.timings] : [],
+            },
+            ...(Array.isArray(m.audioShows) ? m.audioShows : []),
+          ];
+          for (const tr of incomingTracks) {
+            const trLang = formatLanguageFull(tr.language || "");
+            const trFmt = String(tr.format || fmt).trim() || "2D";
+            const match = existing.audioShows.find(
+              (s) =>
+                formatLanguageFull(s.language || "").toLowerCase() === trLang.toLowerCase() &&
+                String(s.format || "2D").trim().toLowerCase() === trFmt.toLowerCase()
+            );
+            if (match) {
+              const seen = new Set(match.timings || []);
+              for (const t of tr.timings || []) {
+                if (!seen.has(t)) {
+                  seen.add(t);
+                  match.timings.push(t);
+                }
+              }
+            } else {
+              existing.audioShows.push({
+                ...tr,
+                language: trLang,
+                format: trFmt,
+                timings: Array.isArray(tr.timings) ? [...tr.timings] : [],
+              });
+            }
+          }
+          if (!existing.audioLayout || existing.audioLayout === "auto") {
+            existing.audioLayout = "same_row";
+          }
+          continue;
+        }
+      }
+      const cloned = {
+        ...m,
+        audioShows: Array.isArray(m?.audioShows)
+          ? m.audioShows.map((s) => ({
+              ...s,
+              timings: Array.isArray(s.timings) ? [...s.timings] : [],
+            }))
+          : [],
+      };
+      out.push(cloned);
+      if (titleKey && !m?.keepSeparate && !byTitle.has(titleKey)) {
+        byTitle.set(titleKey, cloned);
+      }
+    }
+    return out;
+  }
+
   async function renderScheduleCanvas(canvas, state, options = {}) {
     lastFadePosterZones = [];
     const scale = options.scale || 1;
@@ -3797,7 +3868,9 @@ window.CineRenderer = (() => {
       }
     }
 
-    const activeMovies = (state.movies || []).filter((m) => m.visible !== false);
+    const activeMovies = clubSameTitleMoviesForRender(
+      (state.movies || []).filter((m) => m.visible !== false)
+    );
     const palette = resolvePalette(state.design || {});
 
     const bmsLogoPath = palette.isLight

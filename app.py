@@ -674,8 +674,19 @@ def parse_ticketnew_next_data(
             }
         )
 
-    movies_out.sort(key=lambda item: (-len(item["timings"]), 0 if item["isNew"] else 1, item["title"].lower()))
-    total_showtimes = sum(len(m["timings"]) for m in movies_out)
+    movies_out = _club_ticketnew_movies_by_title(movies_out)
+    movies_out.sort(
+        key=lambda item: (
+            -(len(item.get("timings") or []) + sum(len(s.get("timings") or []) for s in (item.get("audioShows") or []))),
+            0 if item.get("isNew") else 1,
+            str(item.get("title") or "").lower(),
+        )
+    )
+    total_showtimes = sum(
+        len(m.get("timings") or [])
+        + sum(len(s.get("timings") or []) for s in (m.get("audioShows") or []))
+        for m in movies_out
+    )
 
     schedule_from = available_dates[0] if available_dates else active_date
     schedule_to = available_dates[-1] if len(available_dates) > 1 else ""
@@ -921,6 +932,71 @@ def _enrich_single_ticketnew_movie(
     return out
 
 
+def _club_ticketnew_movies_by_title(movies: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge duplicate TicketNew movie cards that share the exact same title and differ in language."""
+    clubbed: list[dict[str, Any]] = []
+    by_title: dict[str, dict[str, Any]] = {}
+
+    for item in movies:
+        title_key = re.sub(r"\s+", " ", str(item.get("title") or "").strip().lower())
+        lang_val = str(item.get("language") or "").strip()
+        lang_key = lang_val.lower()
+        existing = by_title.get(title_key) if title_key else None
+
+        if existing is not None:
+            primary_lang_key = str(existing.get("language") or "").strip().lower()
+            if lang_key and primary_lang_key and lang_key != primary_lang_key:
+                audio_shows = existing.setdefault("audioShows", [])
+                fmt_val = str(item.get("format") or existing.get("format") or "2D").strip() or "2D"
+                matched_track = next(
+                    (
+                        s
+                        for s in audio_shows
+                        if str(s.get("language") or "").strip().lower() == lang_key
+                        and str(s.get("format") or "").strip().lower() == fmt_val.lower()
+                    ),
+                    None,
+                )
+                extra_timings = list(item.get("timings") or [])
+                if matched_track is not None:
+                    seen = set(matched_track.get("timings") or [])
+                    for t in extra_timings:
+                        if t not in seen:
+                            seen.add(t)
+                            matched_track.setdefault("timings", []).append(t)
+                else:
+                    audio_shows.append(
+                        {
+                            "language": lang_val,
+                            "format": fmt_val,
+                            "audioNote": "",
+                            "timings": extra_timings,
+                        }
+                    )
+                existing["audioLayout"] = "same_row"
+                if item.get("isNew"):
+                    existing["isNew"] = True
+                    existing["showTag"] = existing.get("showTag") or item.get("showTag") or "new"
+                if existing.get("posterSource") != "tmdb" and item.get("posterSource") == "tmdb":
+                    for k in ("tmdbId", "posterUrl", "posters", "backdrops", "posterSource"):
+                        if item.get(k):
+                            existing[k] = item[k]
+                if not existing.get("runtime") and item.get("runtime"):
+                    existing["runtime"] = item["runtime"]
+                if not existing.get("certification") and item.get("certification"):
+                    existing["certification"] = item["certification"]
+                continue
+
+        entry = dict(item)
+        entry["audioShows"] = [dict(s) for s in (item.get("audioShows") or [])]
+        entry.setdefault("audioLayout", "same_row" if entry["audioShows"] else "auto")
+        clubbed.append(entry)
+        if title_key and title_key not in by_title:
+            by_title[title_key] = entry
+
+    return clubbed
+
+
 def enrich_ticketnew_schedule_with_tmdb(schedule: dict[str, Any], api_key: str) -> dict[str, Any]:
     """Resolve TMDB movie posters/metadata for TicketNew titles, keeping TicketNew fallback on miss."""
     movies = schedule.get("movies") or []
@@ -934,17 +1010,20 @@ def enrich_ticketnew_schedule_with_tmdb(schedule: dict[str, Any], api_key: str) 
             m.setdefault("posters", [])
             m.setdefault("backdrops", [])
             m["posterSource"] = "ticketnew"
+        clubbed = _club_ticketnew_movies_by_title(movies)
+        schedule["movies"] = clubbed
         schedule["tmdbMatchedCount"] = 0
-        schedule["ticketNewFallbackCount"] = len(movies)
+        schedule["ticketNewFallbackCount"] = len(clubbed)
         return schedule
 
     with ThreadPoolExecutor(max_workers=min(6, len(movies))) as pool:
         enriched = list(pool.map(lambda mv: _enrich_single_ticketnew_movie(mv, api_key, active_date), movies))
 
-    tmdb_hits = sum(1 for m in enriched if m.get("posterSource") == "tmdb")
-    schedule["movies"] = enriched
+    clubbed = _club_ticketnew_movies_by_title(enriched)
+    tmdb_hits = sum(1 for m in clubbed if m.get("posterSource") == "tmdb")
+    schedule["movies"] = clubbed
     schedule["tmdbMatchedCount"] = tmdb_hits
-    schedule["ticketNewFallbackCount"] = len(enriched) - tmdb_hits
+    schedule["ticketNewFallbackCount"] = len(clubbed) - tmdb_hits
     return schedule
 
 
