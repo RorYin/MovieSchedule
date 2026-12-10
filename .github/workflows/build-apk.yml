@@ -44,11 +44,11 @@ jobs:
           rm -rf android/app/src/main/assets/webapp
           mkdir -p android/app/src/main/assets/webapp
           cp -r static template presets android/app/src/main/assets/webapp/
-          cp .env.example android/app/src/main/assets/webapp/.env.default
+          cp .env.example android/app/src/main/assets/webapp/env.default
           python3 - <<'EOF'
           import os
           from pathlib import Path
-          p = Path("android/app/src/main/assets/webapp/.env.default")
+          p = Path("android/app/src/main/assets/webapp/env.default")
           lines = p.read_text(encoding="utf-8").splitlines()
           overrides = {
               "TMDB_API_KEY": os.environ.get("SECRET_TMDB_API_KEY", "").strip(),
@@ -116,6 +116,29 @@ jobs:
         run: |
           mkdir -p dist-apk
           cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/CineScheduleStudio.apk
+          python3 - <<'EOF'
+          import zipfile
+          with zipfile.ZipFile("dist-apk/CineScheduleStudio.apk") as z:
+              names = set(z.namelist())
+              required = [
+                  "assets/webapp/env.default",
+                  "assets/webapp/presets/presets.json",
+                  "assets/webapp/template/grand-cinemas-preset.json",
+                  "assets/webapp/template/raghavendra-cinemas-preset.json",
+              ]
+              for item in required:
+                  assert item in names, f"Missing APK asset: {item}"
+              env_lines = z.read("assets/webapp/env.default").decode("utf-8").splitlines()
+              pairs = {}
+              for line in env_lines:
+                  s = line.strip()
+                  if s and not s.startswith("#") and "=" in s:
+                      k, v = s.split("=", 1)
+                      pairs[k.strip()] = v.strip()
+              for k in ("TMDB_API_KEY", "APP_PASSWORD", "RAGHAVENDRA_PASSWORD", "GRAND_PASSWORD"):
+                  assert pairs.get(k), f"Missing or empty {k} in APK env.default"
+              print("Verified APK assets and env keys:", sorted(pairs.keys()))
+          EOF
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4

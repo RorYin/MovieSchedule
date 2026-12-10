@@ -562,7 +562,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void syncDefaultEnvFile(AssetManager assets, File destEnv, boolean versionUpgraded) {
-        try (InputStream in = assets.open("webapp/.env.default")) {
+        try (InputStream in = assets.open("webapp/env.default")) {
             String defaultText = readStreamUtf8(in);
             if (!destEnv.exists()) {
                 try (FileOutputStream out = new FileOutputStream(destEnv)) {
