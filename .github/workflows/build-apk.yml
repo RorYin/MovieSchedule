@@ -63,7 +63,10 @@ jobs:
         if: failure()
         run: |
           if [ -f android/gradle-build.log ]; then
-            ERR_TAIL=$(tail -n 35 android/gradle-build.log | tr '\n' ' ')
+            ERR_TAIL=$(grep -A 25 "FAILURE:" android/gradle-build.log | head -n 30 | tr '\n' ' ')
+            if [ -z "$ERR_TAIL" ]; then
+              ERR_TAIL=$(tail -n 35 android/gradle-build.log | tr '\n' ' ')
+            fi
             echo "::error::${ERR_TAIL}"
           fi
 
