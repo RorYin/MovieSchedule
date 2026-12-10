@@ -713,7 +713,7 @@ window.CineRenderer = (() => {
 
   function computeSmartTimingLayout(ctx, timings, maxWidth, availHeight, design, maxPerRow = Infinity, maxFontOverride = Infinity) {
     const mode = design?.timingSizeMode || "auto";
-    const scaleMult = Math.max(0.75, Math.min(1.5, (Number(design?.timingScale) || 105) / 100));
+    const scaleMult = Math.max(0.5, Math.min(1.5, (Number(design?.timingScale) || 105) / 100));
 
     let maxFont = 23;
     let minFont = 13;
@@ -747,8 +747,8 @@ window.CineRenderer = (() => {
       }
     }
     if (!best) {
-      const f = Math.min(capFont, Math.max(8.5, targetMinFont - 1));
-      const pillH = Math.max(19, Math.round(f * 1.95));
+      const f = Math.min(capFont, Math.max(7, targetMinFont - 1));
+      const pillH = Math.max(15, Math.round(f * 1.95));
       best = measurePillRows(ctx, timings, maxWidth, f, pillH, 4, 4, maxPerRow);
     }
     ctx.restore();
@@ -757,7 +757,7 @@ window.CineRenderer = (() => {
 
   function computePipeTimingLayout(ctx, timings, maxWidth, availHeight, design, maxPerRow = Infinity, maxFontOverride = Infinity) {
     const mode = design?.timingSizeMode || "auto";
-    const scaleMult = Math.max(0.75, Math.min(1.5, (Number(design?.timingScale) || 105) / 100));
+    const scaleMult = Math.max(0.5, Math.min(1.5, (Number(design?.timingScale) || 105) / 100));
 
     let maxFont = 25;
     let minFont = 13;
