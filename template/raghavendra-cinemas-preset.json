@@ -1,6 +1,7 @@
 {
   "app": "CineScheduleStudio",
   "version": 1,
+  "exportedAt": "2026-12-07T05:43:44.758Z",
   "preset": {
     "header": {
       "mode": "text",
@@ -9,17 +10,13 @@
       "subtitle": "DCI-FLAT 1.85:1  | 4K LASER  | DOLBY ATMOS | PREMIUM RECLINER SEATING",
       "fromDate": "2026-12-17",
       "toDate": "2026-12-17",
-      "showUpdateDate": false,
-      "updateDate": "2026-12-10",
-      "scheduleTagLabel": "SCHEDULE",
       "dateText": "",
       "fontFamily": "Staatliches",
       "fontSize": 48,
-      "letterSpacing": 2.5,
+      "letterSpacing": 3.5,
       "subtitleFontFamily": "Plus Jakarta Sans",
       "subtitleFontStyle": "700",
       "subtitleFontSize": 13,
-      "subtitleLetterSpacing": 1,
       "subtitleGap": -4,
       "gapX": 5,
       "gapY": 12,
@@ -36,8 +33,6 @@
     "footer": {
       "mode": "text",
       "showBookMyShow": true,
-      "showDistrict": false,
-      "showTicketNew": false,
       "bookMyShowText": "Book your tickets now",
       "showInstagram": true,
       "instagramLabel": "Follow us on Instagram",
@@ -72,13 +67,13 @@
       "layoutMode": "single_hero_fill",
       "fontFamily": "Poppins",
       "timingSizeMode": "auto",
-      "timingScale": 101,
-      "movieTitleScale": 95,
+      "timingScale": 105,
+      "movieTitleScale": 100,
       "pillStyle": "soft",
       "posterRadius": 14,
       "highlightPoster": true,
       "showMetaBadges": true,
-      "showCinemaGrain": false,
+      "showCinemaGrain": true,
       "bgImageDataUrl": "",
       "bgImageName": ""
     },
@@ -99,7 +94,7 @@
         "certification": "PG-13",
         "language": "English",
         "runtime": "2h 32m",
-        "posterUrl": "/api/tmdb/image?path=/zhYu1P6AloNRVYS6O89sEEpruy1.jpg&size=w780",
+        "posterUrl": "/api/tmdb/image?path=/jzPwsojjFStf5lR5Nm07w2hH56G.jpg&size=w780",
         "customPosterDataUrl": "",
         "posters": [
           {
@@ -365,21 +360,7 @@
           "3:50PM",
           "7:00PM"
         ],
-        "visible": true,
-        "showTag": "",
-        "audioShows": [
-          {
-            "uid": "60e03869-b1bd-4eb1-b4de-ef5c396fa184",
-            "language": "Telugu",
-            "format": "2D",
-            "audioNote": "",
-            "color": "",
-            "timings": [
-              "10:15PM"
-            ]
-          }
-        ],
-        "audioLayout": "new_row"
+        "visible": true
       }
     ]
   },

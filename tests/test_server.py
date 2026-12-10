@@ -457,6 +457,78 @@ class MovieScheduleServerTests(unittest.TestCase):
         finally:
             app.write_presets_store([])
 
+    def test_cinema_scoped_templates_autoload(self) -> None:
+        env_patch = {
+            "APP_PASSWORD": "Admin@999",
+            "RAGHAVENDRA_PASSWORD": "Ragha@111",
+            "GRAND_PASSWORD": "Grand@222",
+        }
+        # Test both explicit owner and inferred owner (missing owner key) in template/
+        app.TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
+        grand_tpl = app.TEMPLATE_DIR / "grand-cinemas-preset.json"
+        ragha_tpl = app.TEMPLATE_DIR / "raghavendra-cinemas-preset.json"
+        try:
+            with patch.dict(os.environ, env_patch, clear=False):
+                grand_tpl.write_text(
+                    json.dumps({
+                        "app": "CineScheduleStudio",
+                        "version": 1,
+                        "owner": "grand-cinemas",
+                        "preset": {"header": {"theaterName": "GRAND CINEMAS"}, "movies": []},
+                    }),
+                    encoding="utf-8",
+                )
+                ragha_tpl.write_text(
+                    json.dumps({
+                        "app": "CineScheduleStudio",
+                        "version": 1,
+                        "preset": {"header": {"theaterName": "SRI Raghavendra Cinemas"}, "movies": []},
+                    }),
+                    encoding="utf-8",
+                )
+
+                _, h_grand, _ = self._request(
+                    "/api/auth/login",
+                    method="POST",
+                    body={"password": "Grand@222", "cinema": "grand-cinemas"},
+                )
+                grand_cookie = (h_grand.get("Set-Cookie") or "").split(";", 1)[0]
+                status, _, body = self._request(
+                    "/api/templates",
+                    headers={"Cookie": grand_cookie, "X-Cinema-Scope": "grand-cinemas"},
+                )
+                self.assertEqual(status, 200)
+                g_data = json.loads(body)
+                self.assertEqual([t["filename"] for t in g_data["templates"]], ["grand-cinemas-preset.json"])
+                self.assertEqual(g_data["firstTemplate"]["filename"], "grand-cinemas-preset.json")
+                self.assertEqual(g_data["firstTemplate"]["data"]["header"]["theaterName"], "GRAND CINEMAS")
+
+                _, h_ragha, _ = self._request(
+                    "/api/auth/login",
+                    method="POST",
+                    body={"password": "Ragha@111", "cinema": "raghavendra-cinemas"},
+                )
+                ragha_cookie = (h_ragha.get("Set-Cookie") or "").split(";", 1)[0]
+                status, _, body = self._request(
+                    "/api/templates",
+                    headers={"Cookie": ragha_cookie, "X-Cinema-Scope": "raghavendra-cinemas"},
+                )
+                self.assertEqual(status, 200)
+                r_data = json.loads(body)
+                self.assertEqual([t["filename"] for t in r_data["templates"]], ["raghavendra-cinemas-preset.json"])
+                self.assertEqual(r_data["firstTemplate"]["filename"], "raghavendra-cinemas-preset.json")
+                self.assertEqual(r_data["firstTemplate"]["data"]["header"]["theaterName"], "SRI Raghavendra Cinemas")
+
+                # Cross-cinema direct template access is blocked
+                status, _, _ = self._request(
+                    "/api/templates/grand-cinemas-preset.json",
+                    headers={"Cookie": ragha_cookie, "X-Cinema-Scope": "raghavendra-cinemas"},
+                )
+                self.assertEqual(status, 403)
+        finally:
+            grand_tpl.unlink(missing_ok=True)
+            ragha_tpl.unlink(missing_ok=True)
+
     def test_ticketnew_scraper_and_grand_only_guard(self) -> None:
         sample_next_data = {
             "props": {

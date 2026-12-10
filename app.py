@@ -1071,9 +1071,33 @@ def _extract_template_payload(parsed: Any) -> dict[str, Any]:
     return payload
 
 
-def _extract_template_owner(parsed: Any) -> str:
+def _extract_template_owner(
+    parsed: Any,
+    filename: str = "",
+    payload: dict[str, Any] | None = None,
+) -> str:
     if isinstance(parsed, dict):
-        return str(parsed.get("owner") or "").strip()
+        explicit = str(parsed.get("owner") or "").strip()
+        if explicit:
+            return explicit
+    theater = str(((payload or {}).get("header") or {}).get("theaterName") or "").strip().lower()
+    fname = (filename or "").strip().lower()
+    if not theater and isinstance(parsed, dict):
+        try:
+            inferred_payload = _extract_template_payload(parsed)
+            theater = str((inferred_payload.get("header") or {}).get("theaterName") or "").strip().lower()
+        except ValueError:
+            pass
+    for cid, meta in get_cinema_registry().items():
+        tokens = {
+            cid.lower(),
+            str(meta.get("slug") or "").strip().lower(),
+            str(meta.get("name") or "").strip().lower(),
+        }
+        tokens.update(str(s).strip().lower() for s in meta.get("slugs", []))
+        tokens.discard("")
+        if any(tok in fname or tok in theater for tok in tokens):
+            return cid
     return ""
 
 
@@ -1101,7 +1125,7 @@ def list_templates(owner_scope: str | None = None) -> list[dict[str, Any]]:
         try:
             raw = json.loads(p.read_text(encoding="utf-8"))
             payload = _extract_template_payload(raw)
-            owner = _extract_template_owner(raw)
+            owner = _extract_template_owner(raw, p.name, payload)
             if owner_scope and owner_scope != "*" and owner != owner_scope:
                 continue
             entries.append(
@@ -1126,10 +1150,10 @@ def load_template_file(filename: str, owner_scope: str | None = None) -> dict[st
     if target.parent != TEMPLATE_DIR.resolve() or not target.is_file():
         raise FileNotFoundError(f"Template '{filename}' not found.")
     raw = json.loads(target.read_text(encoding="utf-8"))
-    owner = _extract_template_owner(raw)
+    payload = _extract_template_payload(raw)
+    owner = _extract_template_owner(raw, target.name, payload)
     if owner_scope and owner_scope != "*" and owner != owner_scope:
         raise PermissionError("You do not have permission to access this template.")
-    payload = _extract_template_payload(raw)
     return {
         "filename": target.name,
         "name": _template_display_name(target.name, payload),
@@ -1150,7 +1174,7 @@ def save_template_file(raw_filename: str, raw_json: Any, owner_scope: str | None
     if target.is_file() and owner_scope and owner_scope != "*":
         try:
             existing_raw = json.loads(target.read_text(encoding="utf-8"))
-            existing_owner = _extract_template_owner(existing_raw)
+            existing_owner = _extract_template_owner(existing_raw, target.name)
             if existing_owner != owner_scope:
                 stem = Path(filename).stem
                 filename = _sanitize_template_filename(f"{owner_scope}--{stem}")
@@ -1183,7 +1207,7 @@ def delete_template_file(filename: str, owner_scope: str | None = None) -> None:
     if owner_scope and owner_scope != "*":
         try:
             raw = json.loads(target.read_text(encoding="utf-8"))
-            if _extract_template_owner(raw) != owner_scope:
+            if _extract_template_owner(raw, target.name) != owner_scope:
                 raise PermissionError("You do not have permission to delete this template.")
         except (OSError, json.JSONDecodeError) as exc:
             raise PermissionError("You do not have permission to delete this template.") from exc
