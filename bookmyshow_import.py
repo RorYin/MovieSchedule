@@ -1,0 +1,661 @@
+"""BookMyShow schedule parser & importer for Sri Raghavendra Cinemas, Hoskote.
+
+Parses schedule data captured from a user-visible BookMyShow venue page
+(window.__INITIAL_STATE__ JSON, HTML, or copied/rendered visible page text)
+into the normalized schedule payload consumed by MovieSchedule & TMDB enrichment.
+"""
+
+from __future__ import annotations
+
+import html as html_lib
+import json
+import re
+import urllib.parse
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+RAGHAVENDRA_BMS_VENUE_CODE = "RTHT"
+RAGHAVENDRA_BMS_BASE_URL = (
+    "https://in.bookmyshow.com/cinemas/BANG/sri-raghavendra-cinemas-hoskote/buytickets/RTHT"
+)
+IST_OFFSET = timezone(timedelta(hours=5, minutes=30))
+
+KNOWN_LANGUAGES = (
+    "Tamil",
+    "Telugu",
+    "Kannada",
+    "Malayalam",
+    "Hindi",
+    "English",
+    "Marathi",
+    "Bengali",
+    "Punjabi",
+    "Gujarati",
+    "Odia",
+    "Urdu",
+    "Japanese",
+    "Korean",
+)
+KNOWN_LANG_BY_LOWER = {lang.lower(): lang for lang in KNOWN_LANGUAGES}
+LANG_ABBREV = {
+    "ta": "Tamil",
+    "te": "Telugu",
+    "kn": "Kannada",
+    "ml": "Malayalam",
+    "hi": "Hindi",
+    "en": "English",
+}
+
+FORMAT_TOKENS = ("IMAX 3D", "IMAX 2D", "IMAX", "4DX", "3D", "2D", "4K", "ATMOS")
+
+SHOWTIME_RE = re.compile(r"\b(1[0-2]|0?[1-9]):([0-5]\d)\s*(AM|PM)\b", re.I)
+URL_DATE_RE = re.compile(r"/buytickets/[A-Z0-9]+/(\d{8})\b", re.I)
+ISO_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+
+NOISE_EXACT = {
+    "book tickets",
+    "bookmyshow",
+    "filters",
+    "filter",
+    "format",
+    "price",
+    "show timings",
+    "showtimes",
+    "subtitles",
+    "languages",
+    "available",
+    "fast filling",
+    "almost full",
+    "sold out",
+    "housefull",
+    "cancellation available",
+    "m-ticket",
+    "food & beverage",
+    "food and beverage",
+    "f&b",
+    "lan",
+    "sub",
+    "info",
+    "today",
+    "tomorrow",
+    "clear",
+    "apply",
+    "select",
+    "cinemas",
+    "movies",
+    "now showing",
+    "sri raghavendra cinemas",
+    "sri raghavendra cinemas: hoskote",
+    "sri raghavendra talkies",
+    "hoskote",
+    "bengaluru",
+}
+
+NOISE_CONTAINS = (
+    "bookmyshow",
+    "copyright",
+    "terms & conditions",
+    "privacy policy",
+    "all rights reserved",
+    "cancellation available",
+    "m-ticket available",
+    "select a date",
+    "available in",
+    "sri raghavendra",
+    "direction",
+    "view details",
+)
+
+MONTH_MAP = {
+    "jan": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "may": 5,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
+}
+
+
+def build_raghavendra_bms_url(date_iso: str | None = None) -> str:
+    """Build the BookMyShow buytickets URL for Sri Raghavendra Cinemas, Hoskote."""
+    cleaned = (date_iso or "").strip()
+    if re.match(r"^\d{4}-\d{2}-\d{2}$", cleaned):
+        date_code = cleaned.replace("-", "")
+    elif re.match(r"^\d{8}$", cleaned):
+        date_code = cleaned
+    else:
+        date_code = datetime.now(IST_OFFSET).strftime("%Y%m%d")
+    return f"{RAGHAVENDRA_BMS_BASE_URL}/{date_code}"
+
+
+def _normalize_date_str(raw: str | None) -> str:
+    s = (raw or "").strip()
+    if not s:
+        return ""
+    m_url = URL_DATE_RE.search(s)
+    if m_url:
+        s = m_url.group(1)
+    if re.match(r"^\d{8}$", s):
+        return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
+    m_iso = ISO_DATE_RE.search(s)
+    if m_iso:
+        return m_iso.group(1)
+    return ""
+
+
+def _normalize_time_token(hour_s: str, min_s: str, mer_s: str) -> str:
+    hour = int(hour_s)
+    return f"{hour:02d}:{min_s} {mer_s.upper()}"
+
+
+def _normalize_language(raw: str) -> str:
+    cleaned = re.sub(r"[^a-zA-Z]+", " ", (raw or "").strip()).strip().lower()
+    if cleaned in KNOWN_LANG_BY_LOWER:
+        return KNOWN_LANG_BY_LOWER[cleaned]
+    if cleaned in LANG_ABBREV:
+        return LANG_ABBREV[cleaned]
+    return cleaned.title() if cleaned else ""
+
+
+def _proxy_bms_poster_url(raw_url: str) -> str:
+    cleaned = (raw_url or "").strip()
+    if not cleaned:
+        return ""
+    if cleaned.startswith("//"):
+        cleaned = f"https:{cleaned}"
+    parsed = urllib.parse.urlparse(cleaned)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme in ("http", "https") and (
+        "bmscdn.com" in host or "bookmyshow.com" in host or "zmtcdn.com" in host
+    ):
+        if parsed.scheme == "http":
+            cleaned = "https://" + cleaned[len("http://") :]
+        return f"/api/ticketnew/image?url={urllib.parse.quote(cleaned, safe='')}"
+    return ""
+
+
+def _extract_initial_state_from_html(raw_html: str) -> dict[str, Any] | None:
+    if not raw_html:
+        return None
+    for marker in ("window.__INITIAL_STATE__ =", "window.__INITIAL_STATE__="):
+        idx = raw_html.find(marker)
+        if idx == -1:
+            continue
+        start = raw_html.find("{", idx)
+        if start == -1:
+            continue
+        decoder = json.JSONDecoder()
+        try:
+            obj, _ = decoder.raw_decode(raw_html[start:])
+            if isinstance(obj, dict):
+                return obj
+        except json.JSONDecodeError:
+            continue
+    return None
+
+
+def _html_to_text(raw_html: str) -> str:
+    cleaned = re.sub(r"<(script|style|noscript)[^>]*>.*?</\1>", "\n", raw_html, flags=re.S | re.I)
+    cleaned = re.sub(r"<(?:br|p|div|li|tr|h[1-6]|section|article)[^>]*>", "\n", cleaned, flags=re.I)
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    cleaned = html_lib.unescape(cleaned)
+    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in cleaned.splitlines()]
+    return "\n".join(ln for ln in lines if ln)
+
+
+def _walk_initial_state_movies(state: Any) -> tuple[list[dict[str, Any]], list[str]]:
+    """Extract movie showtime objects & available dates cleanly from BookMyShow __INITIAL_STATE__."""
+    found: dict[tuple[str, str, str], dict[str, Any]] = {}
+    dates_found: list[str] = []
+
+    def _record_date(val: Any) -> None:
+        if isinstance(val, str):
+            norm = _normalize_date_str(val)
+            if norm and norm not in dates_found:
+                dates_found.append(norm)
+
+    def _add_movie_entry(
+        title: str,
+        language: str,
+        fmt: str,
+        cert: str,
+        runtime: str,
+        timings: list[str],
+        poster_raw: str,
+    ) -> None:
+        t_clean = re.sub(r"\s+", " ", (title or "").strip())
+        if not t_clean or not timings:
+            return
+        lang_clean = _normalize_language(language) or "Tamil"
+        fmt_clean = (fmt or "2D").strip().upper() or "2D"
+        key = (t_clean.lower(), lang_clean.lower(), fmt_clean.lower())
+        entry = found.get(key)
+        if entry is None:
+            entry = {
+                "title": t_clean,
+                "language": lang_clean,
+                "format": fmt_clean,
+                "certification": cert.strip(),
+                "runtime": runtime.strip(),
+                "posterUrl": _proxy_bms_poster_url(poster_raw),
+                "rawPosterUrl": poster_raw,
+                "sourceProvider": "bookmyshow",
+                "timings": [],
+                "isNew": False,
+                "showTag": "",
+                "audioShows": [],
+            }
+            found[key] = entry
+        seen = set(entry["timings"])
+        for t in timings:
+            if t not in seen:
+                seen.add(t)
+                entry["timings"].append(t)
+        if cert and not entry["certification"]:
+            entry["certification"] = cert.strip()
+        if runtime and not entry["runtime"]:
+            entry["runtime"] = runtime.strip()
+        if poster_raw and not entry["posterUrl"]:
+            entry["posterUrl"] = _proxy_bms_poster_url(poster_raw)
+
+    def _extract_timings_from_list(items: Any) -> list[str]:
+        out: list[str] = []
+        if not isinstance(items, list):
+            return out
+        for it in items:
+            if isinstance(it, str):
+                for m in SHOWTIME_RE.finditer(it):
+                    tok = _normalize_time_token(m.group(1), m.group(2), m.group(3))
+                    if tok not in out:
+                        out.append(tok)
+            elif isinstance(it, dict):
+                for tk in ("ShowTimeDisplay", "showTimeDisplay", "ShowTime", "showTime", "SessionTime", "time", "displayTime", "label"):
+                    val = it.get(tk)
+                    if isinstance(val, str):
+                        for m in SHOWTIME_RE.finditer(val):
+                            tok = _normalize_time_token(m.group(1), m.group(2), m.group(3))
+                            if tok not in out:
+                                out.append(tok)
+        return out
+
+    def _visit(node: Any) -> None:
+        if isinstance(node, list):
+            for child in node:
+                _visit(child)
+            return
+        if not isinstance(node, dict):
+            return
+
+        for dk in ("ShowDateCode", "showDateCode", "selectedDate", "dateCode", "showDate"):
+            if dk in node:
+                _record_date(node.get(dk))
+
+        # Check if node looks like an event/movie showtime bucket in BookMyShow state
+        title = ""
+        for tk in ("EventTitle", "eventTitle", "EventName", "eventName", "Title", "title", "movieName"):
+            if isinstance(node.get(tk), str) and node.get(tk).strip():
+                title = node[tk].strip()
+                break
+
+        if title:
+            lang = ""
+            for lk in ("EventLanguage", "eventLanguage", "Language", "language", "lang"):
+                if isinstance(node.get(lk), str) and node.get(lk).strip():
+                    lang = node[lk].strip()
+                    break
+            fmt = ""
+            for fk in ("EventDimension", "Dimension", "dimension", "Format", "format", "screenFormat"):
+                if isinstance(node.get(fk), str) and node.get(fk).strip():
+                    fmt = node[fk].strip()
+                    break
+            cert = ""
+            for ck in ("EventCensor", "censor", "certification", "Censor"):
+                if isinstance(node.get(ck), str) and node.get(ck).strip():
+                    cert = node[ck].strip()
+                    break
+            runtime = ""
+            for rk in ("EventDuration", "duration", "Duration", "runtime"):
+                val = node.get(rk)
+                if isinstance(val, str) and val.strip():
+                    runtime = val.strip()
+                    break
+            poster = ""
+            for pk in ("EventImageUrl", "posterUrl", "imageUrl", "imgUrl", "PosterUrl", "poster"):
+                if isinstance(node.get(pk), str) and node.get(pk).strip():
+                    poster = node[pk].strip()
+                    break
+
+            direct_timings: list[str] = []
+            for sk in ("ShowTimes", "showTimes", "showtimes", "sessions", "Sessions", "timings"):
+                if sk in node:
+                    direct_timings.extend(_extract_timings_from_list(node.get(sk)))
+            if direct_timings:
+                _add_movie_entry(title, lang, fmt, cert, runtime, direct_timings, poster)
+
+            # BookMyShow ChildEvents structure: EventGroup holds ChildEvents with per-language ShowTimes
+            child_events = node.get("ChildEvents") or node.get("childEvents")
+            if isinstance(child_events, list):
+                for ce in child_events:
+                    if not isinstance(ce, dict):
+                        continue
+                    ce_lang = str(ce.get("EventLanguage") or ce.get("Language") or lang or "")
+                    ce_fmt = str(ce.get("EventDimension") or ce.get("Dimension") or fmt or "")
+                    ce_cert = str(ce.get("EventCensor") or ce.get("censor") or cert or "")
+                    ce_poster = str(ce.get("EventImageUrl") or poster or "")
+                    ce_times: list[str] = []
+                    for sk in ("ShowTimes", "showTimes", "showtimes", "sessions", "Sessions"):
+                        if sk in ce:
+                            ce_times.extend(_extract_timings_from_list(ce.get(sk)))
+                    if ce_times:
+                        _add_movie_entry(
+                            str(ce.get("EventTitle") or title),
+                            ce_lang,
+                            ce_fmt,
+                            ce_cert,
+                            runtime,
+                            ce_times,
+                            ce_poster,
+                        )
+
+        for child in node.values():
+            if isinstance(child, (dict, list)):
+                _visit(child)
+
+    _visit(state)
+    return list(found.values()), sorted(dates_found)
+
+
+def _strip_meta_from_title_line(line: str) -> tuple[str, str, str, str]:
+    """Parse title, certification, language, format from a BookMyShow movie heading line."""
+    text = re.sub(r"\s+", " ", (line or "").strip())
+    cert = ""
+    lang = ""
+    fmt = ""
+
+    # Leading censor like "(UA16+) Title" or trailing "Title (U/A 13+)" / "Title (UA)"
+    m_cert = re.search(r"\b(U/A\s*16\+|U/A\s*13\+|U/A\s*7\+|UA16\+|UA13\+|UA7\+|U/A|UA|U|A)\b(?:\s*\))?$", text, re.I)
+    if m_cert:
+        cert = re.sub(r"\s+", "", m_cert.group(1).upper())
+        text = text[: m_cert.start()].strip()
+        text = re.sub(r"[\(\[\|\-•:,]+$", "", text).strip()
+
+    # Check inline "(Tamil 2D)" / "(Tamil, 3D)" etc.
+    for paren in re.findall(r"\(([^)]+)\)", text):
+        parts = [p.strip() for p in re.split(r"[,•|/]+", paren) if p.strip()]
+        found_meta = False
+        for part in parts:
+            norm_l = _normalize_language(part)
+            if norm_l in KNOWN_LANGUAGES:
+                lang = lang or norm_l
+                found_meta = True
+            elif part.upper() in FORMAT_TOKENS or re.match(r"^(2D|3D|4K|IMAX)$", part, re.I):
+                fmt = fmt or part.upper()
+                found_meta = True
+            elif re.match(r"^(U/A\s*\d*\+?|UA\s*\d*\+?|U|A)$", part, re.I):
+                cert = cert or re.sub(r"\s+", "", part.upper())
+                found_meta = True
+        if found_meta:
+            text = text.replace(f"({paren})", " ")
+
+    text = re.sub(r"\s+", " ", text).strip(" -|•,:")
+    return text, cert, lang, fmt
+
+
+def _parse_meta_only_line(line: str) -> tuple[str, str, str] | None:
+    """Return (cert, language, format) if line looks purely like movie metadata, else None."""
+    cleaned = re.sub(r"\s+", " ", (line or "").strip())
+    if not cleaned or len(cleaned) > 65 or SHOWTIME_RE.search(cleaned):
+        return None
+    tokens = [t.strip(" ()[]") for t in re.split(r"[,•|/\-]+", cleaned) if t.strip(" ()[]")]
+    if not tokens:
+        return None
+
+    cert = ""
+    lang = ""
+    fmt = ""
+    matched_tokens = 0
+    for tok in tokens:
+        low = tok.lower()
+        up = tok.upper()
+        if low in KNOWN_LANG_BY_LOWER:
+            lang = lang or KNOWN_LANG_BY_LOWER[low]
+            matched_tokens += 1
+        elif up in FORMAT_TOKENS or up in ("DOLBY", "ATMOS", "DOLBY ATMOS", "SCREENX"):
+            if not fmt or up in ("3D", "4K", "IMAX", "IMAX 3D"):
+                fmt = up if up in ("2D", "3D", "4K", "IMAX", "IMAX 3D", "IMAX 2D") else (fmt or "2D")
+            matched_tokens += 1
+        elif re.match(r"^(U/A\s*\d*\+?|UA\s*\d*\+?|U|A)$", tok, re.I):
+            cert = re.sub(r"\s+", "", up)
+            matched_tokens += 1
+    if matched_tokens > 0 and matched_tokens >= len(tokens) - 1:
+        return cert, lang, fmt
+    return None
+
+
+def _is_noise_line(line: str) -> bool:
+    low = re.sub(r"\s+", " ", (line or "").strip()).lower()
+    if not low:
+        return True
+    if low in NOISE_EXACT:
+        return True
+    if any(tok in low for tok in NOISE_CONTAINS):
+        return True
+    if re.match(r"^(mon|tue|wed|thu|fri|sat|sun)$", low):
+        return True
+    if re.match(r"^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)$", low):
+        return True
+    if re.match(r"^\d{1,2}$", low):
+        return True
+    if re.match(r"^[₹$]\s*\d+", low):
+        return True
+    return False
+
+
+def _parse_visible_text_movies(raw_text: str) -> tuple[list[dict[str, Any]], list[str]]:
+    """Extract movie showtimes from visible BookMyShow page text (DOM innerText or Ctrl+A copy)."""
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in (raw_text or "").splitlines()]
+    lines = [ln for ln in lines if ln]
+
+    dates_found: list[str] = []
+    cur_year = datetime.now(IST_OFFSET).year
+    for i, ln in enumerate(lines):
+        m_iso = ISO_DATE_RE.search(ln)
+        if m_iso and m_iso.group(1) not in dates_found:
+            dates_found.append(m_iso.group(1))
+        m_dm = re.match(r"^(\d{1,2})\s+(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\b", ln, re.I)
+        if m_dm:
+            mon = MONTH_MAP[m_dm.group(2).lower()]
+            day = int(m_dm.group(1))
+            try:
+                iso = f"{cur_year:04d}-{mon:02d}-{day:02d}"
+                if iso not in dates_found:
+                    dates_found.append(iso)
+            except ValueError:
+                pass
+        elif re.match(r"^\d{1,2}$", ln) and i + 1 < len(lines) and lines[i + 1].strip().lower() in MONTH_MAP:
+            mon = MONTH_MAP[lines[i + 1].strip().lower()]
+            day = int(ln)
+            iso = f"{cur_year:04d}-{mon:02d}-{day:02d}"
+            if iso not in dates_found:
+                dates_found.append(iso)
+
+    blocks: list[dict[str, Any]] = []
+    cur_block: dict[str, Any] | None = None
+    pending_header: list[str] = []
+
+    def _flush_block() -> None:
+        nonlocal cur_block
+        if cur_block and cur_block.get("title") and cur_block.get("timings"):
+            blocks.append(cur_block)
+        cur_block = None
+
+    for ln in lines:
+        matches = list(SHOWTIME_RE.finditer(ln))
+        if matches:
+            times = [_normalize_time_token(m.group(1), m.group(2), m.group(3)) for m in matches]
+            if cur_block is None or pending_header:
+                # Start a new movie block from pending_header lines
+                _flush_block()
+                title = ""
+                cert = ""
+                lang = ""
+                fmt = ""
+                for h_ln in pending_header:
+                    meta_only = _parse_meta_only_line(h_ln)
+                    if meta_only is not None:
+                        c2, l2, f2 = meta_only
+                        cert = cert or c2
+                        lang = lang or l2
+                        fmt = fmt or f2
+                        continue
+                    t2, c2, l2, f2 = _strip_meta_from_title_line(h_ln)
+                    if t2 and not title:
+                        title = t2
+                    elif t2 and title and len(t2) > 2:
+                        # Handle cases where the earlier line was noise like theater info
+                        if not _is_noise_line(t2):
+                            title = t2
+                    cert = cert or c2
+                    lang = lang or l2
+                    fmt = fmt or f2
+                pending_header = []
+                if title:
+                    cur_block = {
+                        "title": title,
+                        "language": lang or "Tamil",
+                        "format": fmt or "2D",
+                        "certification": cert,
+                        "runtime": "",
+                        "posterUrl": "",
+                        "rawPosterUrl": "",
+                        "sourceProvider": "bookmyshow",
+                        "timings": [],
+                        "isNew": False,
+                        "showTag": "",
+                        "audioShows": [],
+                    }
+            if cur_block is not None:
+                for tok in times:
+                    if tok not in cur_block["timings"]:
+                        cur_block["timings"].append(tok)
+            continue
+
+        if _is_noise_line(ln):
+            continue
+
+        if cur_block is not None and not pending_header:
+            # A non-noise, non-showtime line after showtimes signals the start of the next movie
+            _flush_block()
+
+        pending_header.append(ln)
+        if len(pending_header) > 4:
+            pending_header.pop(0)
+
+    _flush_block()
+
+    # Combine identical (title, language, format) blocks cleanly
+    merged: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for blk in blocks:
+        key = (blk["title"].lower(), blk["language"].lower(), blk["format"].lower())
+        existing = merged.get(key)
+        if existing is None:
+            merged[key] = blk
+        else:
+            for t in blk["timings"]:
+                if t not in existing["timings"]:
+                    existing["timings"].append(t)
+    return list(merged.values()), dates_found
+
+
+def parse_bookmyshow_payload(
+    raw_input: str = "",
+    *,
+    initial_state: dict[str, Any] | None = None,
+    html: str = "",
+    page_text: str = "",
+    requested_date: str | None = None,
+    url: str = "",
+) -> dict[str, Any]:
+    """Parse captured BookMyShow venue data into normalized schedule format."""
+    raw = (raw_input or "").strip()
+    parsed_state = initial_state if isinstance(initial_state, dict) else None
+    raw_html = (html or "").strip()
+    visible_text = (page_text or "").strip()
+
+    if raw and not (parsed_state or raw_html or visible_text):
+        if raw.startswith("{"):
+            try:
+                maybe_json = json.loads(raw)
+                if isinstance(maybe_json, dict):
+                    if any(k in maybe_json for k in ("initialState", "pageText", "html", "url")):
+                        parsed_state = maybe_json.get("initialState") if isinstance(maybe_json.get("initialState"), dict) else None
+                        raw_html = str(maybe_json.get("html") or "").strip()
+                        visible_text = str(maybe_json.get("pageText") or "").strip()
+                        url = str(maybe_json.get("url") or url or "")
+                    else:
+                        parsed_state = maybe_json
+            except json.JSONDecodeError:
+                visible_text = raw
+        elif "<html" in raw.lower() or "<script" in raw.lower() or "<div" in raw.lower():
+            raw_html = raw
+        else:
+            visible_text = raw
+
+    if parsed_state is None and raw_html:
+        parsed_state = _extract_initial_state_from_html(raw_html)
+    if not visible_text and raw_html:
+        visible_text = _html_to_text(raw_html)
+
+    movies: list[dict[str, Any]] = []
+    dates_found: list[str] = []
+
+    if parsed_state:
+        st_movies, st_dates = _walk_initial_state_movies(parsed_state)
+        movies.extend(st_movies)
+        for d in st_dates:
+            if d not in dates_found:
+                dates_found.append(d)
+
+    if not movies and visible_text:
+        tx_movies, tx_dates = _parse_visible_text_movies(visible_text)
+        movies.extend(tx_movies)
+        for d in tx_dates:
+            if d not in dates_found:
+                dates_found.append(d)
+
+    if not movies:
+        raise ValueError(
+            "Could not detect any BookMyShow movies/showtimes. "
+            "Open the Sri Raghavendra Cinemas BookMyShow page until showtimes are visible, then retry."
+        )
+
+    url_date = _normalize_date_str(url)
+    req_date = _normalize_date_str(requested_date)
+    active_date = req_date or url_date or (dates_found[0] if dates_found else datetime.now(IST_OFFSET).strftime("%Y-%m-%d"))
+    if active_date and active_date not in dates_found:
+        dates_found.insert(0, active_date)
+    dates_found = sorted(set(dates_found))
+
+    total_showtimes = sum(len(m.get("timings") or []) for m in movies)
+    return {
+        "source": "bookmyshow",
+        "cinema": {
+            "id": RAGHAVENDRA_BMS_VENUE_CODE,
+            "name": "Sri Raghavendra Cinemas, Hoskote",
+            "url": build_raghavendra_bms_url(active_date),
+        },
+        "activeDate": active_date,
+        "availableDates": dates_found,
+        "scheduleRange": {
+            "fromDate": dates_found[0] if dates_found else active_date,
+            "toDate": dates_found[-1] if len(dates_found) > 1 else "",
+        },
+        "movies": movies,
+        "totalShowtimes": total_showtimes,
+    }

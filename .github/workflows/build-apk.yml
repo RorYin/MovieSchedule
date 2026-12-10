@@ -8,6 +8,7 @@ on:
     paths:
       - "android/**"
       - "app.py"
+      - "bookmyshow_import.py"
       - "static/**"
       - "template/**"
       - "presets/**"
@@ -40,7 +41,7 @@ jobs:
           SECRET_RAGHAVENDRA_PASSWORD: ${{ secrets.RAGHAVENDRA_PASSWORD }}
           SECRET_GRAND_PASSWORD: ${{ secrets.GRAND_PASSWORD }}
         run: |
-          cp app.py android/app/src/main/python/app.py
+          cp app.py bookmyshow_import.py android/app/src/main/python/
           rm -rf android/app/src/main/assets/webapp
           mkdir -p android/app/src/main/assets/webapp
           cp -r static template presets android/app/src/main/assets/webapp/

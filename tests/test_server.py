@@ -1058,6 +1058,152 @@ class MovieScheduleServerTests(unittest.TestCase):
             self.assertIn("grand-cinemas-4col-fade", ids)
             self.assertIn("raghavendra-cinemas", ids)
 
+    def test_bookmyshow_import_raghavendra_guard_text_and_initial_state(self) -> None:
+        import bookmyshow_import
+
+        # 1. Parse visible page text with multi-language movie + local fallback movie
+        sample_text = "\n".join(
+            [
+                "Sri Raghavendra Cinemas: Hoskote",
+                "FRI",
+                "11",
+                "DEC",
+                "Ramayana (U)",
+                "Tamil • 3D",
+                "06:00 PM",
+                "Ramayana (U)",
+                "Kannada • 3D",
+                "11:20 AM",
+                "Local Indie Film (UA16+)",
+                "Tamil • 2D",
+                "02:30 PM",
+                "09:15 PM",
+            ]
+        )
+
+        with patch.dict(
+            os.environ,
+            {
+                "RAGHAVENDRA_PASSWORD": "rag-pw",
+                "GRAND_PASSWORD": "grand-pw",
+                "TMDB_API_KEY": "valid_shared_env_key_32_characters",
+            },
+            clear=False,
+        ):
+            _, grand_headers, _ = self._request(
+                "/api/auth/login",
+                method="POST",
+                body={"password": "grand-pw", "cinema": "grand-cinemas"},
+            )
+            grand_cookie = (grand_headers.get("Set-Cookie") or "").split(";", 1)[0]
+
+            _, rag_headers, _ = self._request(
+                "/api/auth/login",
+                method="POST",
+                body={"password": "rag-pw", "cinema": "raghavendra-cinemas"},
+            )
+            rag_cookie = (rag_headers.get("Set-Cookie") or "").split(";", 1)[0]
+
+            # Guard: Grand Cinemas cannot call BookMyShow import
+            status, _, _ = self._request(
+                "/api/bookmyshow/import",
+                method="POST",
+                headers={"Cookie": grand_cookie, "X-Cinema-Scope": "grand-cinemas"},
+                body={"rawInput": sample_text, "date": "2026-12-11"},
+            )
+            self.assertEqual(status, 403)
+
+            def fake_tmdb(endpoint: str, api_key: str, params=None):
+                if endpoint == "/search/movie":
+                    q = str((params or {}).get("query") or "").lower()
+                    if "ramayana" in q:
+                        return {
+                            "results": [
+                                {
+                                    "id": 777,
+                                    "title": "Ramayana",
+                                    "original_language": "hi",
+                                    "release_date": "2026-12-10",
+                                    "poster_path": "/rama_bms.jpg",
+                                    "popularity": 80.0,
+                                }
+                            ]
+                        }
+                    return {"results": []}
+                if endpoint == "/movie/777":
+                    return {
+                        "id": 777,
+                        "title": "Ramayana",
+                        "runtime": 195,
+                        "release_date": "2026-12-10",
+                        "original_language": "hi",
+                        "genres": [],
+                        "images": {
+                            "posters": [{"file_path": "/rama_bms.jpg", "iso_639_1": "hi", "vote_average": 9.0, "width": 1000, "height": 1500}],
+                            "backdrops": [],
+                        },
+                        "release_dates": {"results": []},
+                    }
+                raise AssertionError(f"Unexpected endpoint: {endpoint}")
+
+            with patch("app.tmdb_request", side_effect=fake_tmdb):
+                status, _, body = self._request(
+                    "/api/bookmyshow/import",
+                    method="POST",
+                    headers={"Cookie": rag_cookie, "X-Cinema-Scope": "raghavendra-cinemas"},
+                    body={"pageText": sample_text, "date": "2026-12-11"},
+                )
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertEqual(payload["source"], "bookmyshow")
+        self.assertEqual(payload["activeDate"], "2026-12-11")
+        self.assertEqual(payload["tmdbMatchedCount"], 1)
+        self.assertEqual(payload["ticketNewFallbackCount"], 1)
+
+        by_title = {m["title"]: m for m in payload["movies"]}
+        rama = by_title["Ramayana"]
+        self.assertEqual(rama["posterSource"], "tmdb")
+        self.assertEqual(rama["audioLayout"], "same_row")
+        self.assertEqual(rama["timings"], ["06:00 PM"])
+        self.assertEqual(rama["audioShows"][0]["language"], "Kannada")
+        self.assertEqual(rama["audioShows"][0]["timings"], ["11:20 AM"])
+
+        indie = by_title["Local Indie Film"]
+        self.assertEqual(indie["posterSource"], "bookmyshow")
+        self.assertEqual(indie["certification"], "UA16+")
+        self.assertEqual(indie["timings"], ["02:30 PM", "09:15 PM"])
+
+        # 2. Direct __INITIAL_STATE__ parsing handles ChildEvents & bmscdn poster proxy URL
+        init_state = {
+            "showtimesByEvent": {
+                "selectedDate": "20261211",
+                "events": [
+                    {
+                        "EventTitle": "Kanguva",
+                        "EventCensor": "UA",
+                        "EventImageUrl": "https://in.bmscdn.com/iedb/movies/images/mobile/thumbnail/xlarge/kanguva.jpg",
+                        "ChildEvents": [
+                            {
+                                "EventLanguage": "Tamil",
+                                "EventDimension": "3D",
+                                "ShowTimes": [{"ShowTimeDisplay": "10:15 AM"}, {"ShowTimeDisplay": "06:45 PM"}],
+                            }
+                        ],
+                    }
+                ],
+            }
+        }
+        parsed_state = bookmyshow_import.parse_bookmyshow_payload(
+            initial_state=init_state,
+            url="https://in.bookmyshow.com/cinemas/BANG/sri-raghavendra-cinemas-hoskote/buytickets/RTHT/20261211",
+        )
+        self.assertEqual(parsed_state["activeDate"], "2026-12-11")
+        self.assertEqual(len(parsed_state["movies"]), 1)
+        self.assertEqual(parsed_state["movies"][0]["title"], "Kanguva")
+        self.assertEqual(parsed_state["movies"][0]["format"], "3D")
+        self.assertEqual(parsed_state["movies"][0]["timings"], ["10:15 AM", "06:45 PM"])
+        self.assertIn("/api/ticketnew/image?url=", parsed_state["movies"][0]["posterUrl"])
+
 
 if __name__ == "__main__":
     unittest.main()

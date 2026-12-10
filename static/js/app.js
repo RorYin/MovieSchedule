@@ -3212,9 +3212,22 @@
   function applyCinemaBranding(meta) {
     activeCinemaMeta = meta || cinemaCtx || null;
     const isGrand = activeCinemaMeta?.id === "grand-cinemas";
+    const isRaghavendra = activeCinemaMeta?.id === "raghavendra-cinemas";
     const tnCard = document.getElementById("ticketNewSyncCard");
     if (tnCard) {
       tnCard.classList.toggle("hidden", !isGrand);
+    }
+    const bmsCard = document.getElementById("bookMyShowSyncCard");
+    if (bmsCard) {
+      bmsCard.classList.toggle("hidden", !isRaghavendra);
+      const bmsDateEl = document.getElementById("bookMyShowDateInput");
+      if (bmsDateEl && !bmsDateEl.value) {
+        bmsDateEl.value = getTodayIso();
+      }
+      const openBtn = document.getElementById("btnBmsOpenImporter");
+      if (openBtn && !window.AndroidBridge?.openBookMyShowImporter) {
+        openBtn.textContent = "Open BookMyShow ↗";
+      }
     }
     if (activeCinemaMeta?.name) {
       document.title = `${activeCinemaMeta.name} — CineSchedule Studio`;
@@ -3269,6 +3282,83 @@
     el.style.borderColor = isError ? "rgba(240, 82, 82, 0.45)" : "";
   }
 
+  function applyImportedSchedulePayload(
+    data,
+    { replaceMovies = true, syncHeaderDate = true, providerLabel = "TicketNew", noticeFn = showTicketNewNotice } = {}
+  ) {
+    const scrapedMovies = (data.movies || []).map((m) => ({
+      uid: cryptoRandomId(),
+      tmdbId: m.tmdbId || null,
+      title: m.title || "Untitled",
+      format: m.format || "2D",
+      isDciFlat: false,
+      showTag: m.showTag || (m.isNew ? "new" : ""),
+      isPremiereShow: false,
+      certification: m.certification || "",
+      language: window.CineRenderer.formatLanguageFull(m.language || ""),
+      runtime: m.runtime || "",
+      posterUrl: m.posterUrl || "",
+      customPosterDataUrl: "",
+      posters: Array.isArray(m.posters) ? m.posters : [],
+      backdrops: Array.isArray(m.backdrops) ? m.backdrops : [],
+      posterRatioMode: "poster",
+      timings: Array.isArray(m.timings) ? m.timings : [],
+      audioLayout: m.audioLayout || (Array.isArray(m.audioShows) && m.audioShows.length ? "same_row" : "auto"),
+      audioShows: Array.isArray(m.audioShows)
+        ? m.audioShows.map((s) => ({
+            uid: cryptoRandomId(),
+            language: window.CineRenderer.formatLanguageFull(s.language || ""),
+            format: s.format || m.format || "2D",
+            audioNote: s.audioNote || "",
+            color: s.color || "",
+            timings: Array.isArray(s.timings) ? s.timings.slice() : [],
+          }))
+        : [],
+      visible: true,
+    }));
+
+    if (!scrapedMovies.length) {
+      noticeFn(`No movies/showtimes found on ${providerLabel} for ${data.activeDate || "this date"}.`, true);
+      showToast(`No ${providerLabel} showtimes found for selected date`);
+      return false;
+    }
+
+    state.movies = replaceMovies ? scrapedMovies : [...state.movies, ...scrapedMovies];
+
+    if (syncHeaderDate) {
+      const range = data.scheduleRange || {};
+      const avail = Array.isArray(data.availableDates) ? data.availableDates : [];
+      const rangeFrom = range.fromDate || avail[0] || data.activeDate || "";
+      const rangeTo = range.toDate || (avail.length > 1 ? avail[avail.length - 1] : "");
+      if (rangeFrom) state.header.fromDate = rangeFrom;
+      state.header.toDate = rangeTo && rangeTo !== rangeFrom ? rangeTo : "";
+      state.header.updateDate = getTodayIso();
+      state.header.dateText = "";
+    }
+
+    populateFormFromState();
+    renderMoviesList();
+    scheduleRender();
+
+    const tmdbCount = Number(data.tmdbMatchedCount || 0);
+    const fallbackCount = Number(data.ticketNewFallbackCount || 0);
+    const tmdbHint =
+      data.tmdbStatus === "unconfigured"
+        ? " (set TMDB key for TMDB posters)"
+        : data.tmdbStatus === "invalid_key"
+          ? " (TMDB key invalid — update TMDB Key)"
+          : "";
+    const sourceNote = tmdbCount
+      ? ` • ${tmdbCount} TMDB${fallbackCount ? `, ${fallbackCount} ${providerLabel} fallback` : ""}`
+      : fallbackCount
+        ? ` • ${fallbackCount} ${providerLabel} fallback${tmdbHint}`
+        : "";
+    const summary = `Synced ${scrapedMovies.length} movies (${data.totalShowtimes || 0} showtimes${sourceNote}) for ${formatTicketNewDateLabel(data.activeDate)}`;
+    noticeFn(summary, data.tmdbStatus === "invalid_key");
+    showToast(summary);
+    return true;
+  }
+
   async function syncGrandCinemasFromTicketNew(selectedDate = "") {
     const btn = document.getElementById("btnTicketNewSync");
     const dateSel = document.getElementById("ticketNewDateSelect");
@@ -3297,77 +3387,12 @@
       }
 
       populateTicketNewDates(data.availableDates || [], data.activeDate || "");
-
-      const scrapedMovies = (data.movies || []).map((m) => ({
-        uid: cryptoRandomId(),
-        tmdbId: m.tmdbId || null,
-        title: m.title || "Untitled",
-        format: m.format || "2D",
-        isDciFlat: false,
-        showTag: m.showTag || (m.isNew ? "new" : ""),
-        isPremiereShow: false,
-        certification: m.certification || "",
-        language: window.CineRenderer.formatLanguageFull(m.language || ""),
-        runtime: m.runtime || "",
-        posterUrl: m.posterUrl || "",
-        customPosterDataUrl: "",
-        posters: Array.isArray(m.posters) ? m.posters : [],
-        backdrops: Array.isArray(m.backdrops) ? m.backdrops : [],
-        posterRatioMode: "poster",
-        timings: Array.isArray(m.timings) ? m.timings : [],
-        audioLayout: m.audioLayout || (Array.isArray(m.audioShows) && m.audioShows.length ? "same_row" : "auto"),
-        audioShows: Array.isArray(m.audioShows)
-          ? m.audioShows.map((s) => ({
-              uid: cryptoRandomId(),
-              language: window.CineRenderer.formatLanguageFull(s.language || ""),
-              format: s.format || m.format || "2D",
-              audioNote: s.audioNote || "",
-              color: s.color || "",
-              timings: Array.isArray(s.timings) ? s.timings.slice() : [],
-            }))
-          : [],
-        visible: true,
-      }));
-
-      if (!scrapedMovies.length) {
-        showTicketNewNotice(`No movies/showtimes found on TicketNew for ${data.activeDate || "this date"}.`, true);
-        showToast("No TicketNew showtimes found for selected date");
-        return;
-      }
-
-      state.movies = replaceMovies ? scrapedMovies : [...state.movies, ...scrapedMovies];
-
-      if (syncHeaderDate) {
-        const range = data.scheduleRange || {};
-        const avail = Array.isArray(data.availableDates) ? data.availableDates : [];
-        const rangeFrom = range.fromDate || avail[0] || data.activeDate || "";
-        const rangeTo = range.toDate || (avail.length > 1 ? avail[avail.length - 1] : "");
-        if (rangeFrom) state.header.fromDate = rangeFrom;
-        state.header.toDate = rangeTo && rangeTo !== rangeFrom ? rangeTo : "";
-        state.header.updateDate = getTodayIso();
-        state.header.dateText = "";
-      }
-
-      populateFormFromState();
-      renderMoviesList();
-      scheduleRender();
-
-      const tmdbCount = Number(data.tmdbMatchedCount || 0);
-      const fallbackCount = Number(data.ticketNewFallbackCount || 0);
-      const tmdbHint =
-        data.tmdbStatus === "unconfigured"
-          ? " (set TMDB key for TMDB posters)"
-          : data.tmdbStatus === "invalid_key"
-            ? " (TMDB key invalid — update TMDB Key)"
-            : "";
-      const sourceNote = tmdbCount
-        ? ` • ${tmdbCount} TMDB${fallbackCount ? `, ${fallbackCount} TicketNew fallback` : ""}`
-        : fallbackCount
-          ? ` • ${fallbackCount} TicketNew fallback${tmdbHint}`
-          : "";
-      const summary = `Synced ${scrapedMovies.length} movies (${data.totalShowtimes || 0} showtimes${sourceNote}) for ${formatTicketNewDateLabel(data.activeDate)}`;
-      showTicketNewNotice(summary, data.tmdbStatus === "invalid_key");
-      showToast(summary);
+      applyImportedSchedulePayload(data, {
+        replaceMovies,
+        syncHeaderDate,
+        providerLabel: "TicketNew",
+        noticeFn: showTicketNewNotice,
+      });
     } catch (err) {
       showTicketNewNotice(err.message || "TicketNew sync failed", true);
       showToast(err.message || "TicketNew sync failed");
@@ -3387,6 +3412,117 @@
     if (e.target.value) {
       syncGrandCinemasFromTicketNew(e.target.value);
     }
+  });
+
+  // --- BookMyShow Importer (Raghavendra Cinemas) ---
+  function showBookMyShowNotice(message, isError = false) {
+    const el = document.getElementById("bmsNotice");
+    if (!el) return;
+    el.textContent = message;
+    el.classList.remove("hidden");
+    el.style.borderColor = isError ? "rgba(240, 82, 82, 0.45)" : "";
+  }
+
+  function buildRaghavendraBmsUrl() {
+    const dateVal = (document.getElementById("bookMyShowDateInput")?.value || getTodayIso()).trim();
+    const ymd = /^\d{4}-\d{2}-\d{2}$/.test(dateVal) ? dateVal.replace(/-/g, "") : getTodayIso().replace(/-/g, "");
+    return `https://in.bookmyshow.com/cinemas/BANG/sri-raghavendra-cinemas-hoskote/buytickets/RTHT/${ymd}`;
+  }
+
+  async function importBookMyShowPayload(captureOrText) {
+    const pasteBtn = document.getElementById("btnBmsImportPaste");
+    const openBtn = document.getElementById("btnBmsOpenImporter");
+    const replaceMovies = document.getElementById("bmsReplaceMovies")?.checked !== false;
+    const syncHeaderDate = document.getElementById("bmsSyncHeaderDate")?.checked !== false;
+    const selectedDate = (document.getElementById("bookMyShowDateInput")?.value || "").trim();
+
+    let payload = {};
+    if (typeof captureOrText === "string") {
+      const trimmed = captureOrText.trim();
+      if (!trimmed) {
+        showBookMyShowNotice("Paste BookMyShow page text/HTML first.", true);
+        return;
+      }
+      if (trimmed.startsWith("{")) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (parsed && typeof parsed === "object") {
+            payload = { ...parsed };
+          } else {
+            payload = { rawInput: trimmed };
+          }
+        } catch (_) {
+          payload = { rawInput: trimmed };
+        }
+      } else {
+        payload = { rawInput: trimmed };
+      }
+    } else if (captureOrText && typeof captureOrText === "object") {
+      payload = { ...captureOrText };
+    }
+    if (!payload.date && selectedDate) {
+      payload.date = selectedDate;
+    }
+
+    if (pasteBtn) pasteBtn.disabled = true;
+    if (openBtn) openBtn.disabled = true;
+    showBookMyShowNotice("Parsing BookMyShow schedule & looking up TMDB posters...");
+
+    try {
+      const resp = await apiFetch("/api/bookmyshow/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (resp.status === 401) {
+        showLockGate();
+        return;
+      }
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || "Could not import BookMyShow schedule");
+      }
+      const imported = applyImportedSchedulePayload(data, {
+        replaceMovies,
+        syncHeaderDate,
+        providerLabel: "BookMyShow",
+        noticeFn: showBookMyShowNotice,
+      });
+      if (imported) {
+        const pasteEl = document.getElementById("bookMyShowPasteInput");
+        if (pasteEl) pasteEl.value = "";
+      }
+    } catch (err) {
+      showBookMyShowNotice(err.message || "BookMyShow import failed", true);
+      showToast(err.message || "BookMyShow import failed");
+    } finally {
+      if (pasteBtn) pasteBtn.disabled = false;
+      if (openBtn) openBtn.disabled = false;
+    }
+  }
+
+  window.__receiveBookMyShowCapture = (captureJson) => {
+    importBookMyShowPayload(captureJson);
+  };
+
+  document.getElementById("btnBmsOpenImporter")?.addEventListener("click", () => {
+    const url = buildRaghavendraBmsUrl();
+    if (window.AndroidBridge && typeof window.AndroidBridge.openBookMyShowImporter === "function") {
+      showBookMyShowNotice("Opened BookMyShow — once movies appear on screen, tap 'Import Shown Schedule'.");
+      window.AndroidBridge.openBookMyShowImporter(url);
+    } else {
+      window.open(url, "_blank", "noopener");
+      showBookMyShowNotice("Opened BookMyShow tab — press Ctrl+A then Ctrl+C on the page, paste above, and click Import.");
+    }
+  });
+
+  document.getElementById("btnBmsOpenTab")?.addEventListener("click", () => {
+    window.open(buildRaghavendraBmsUrl(), "_blank", "noopener");
+  });
+
+  document.getElementById("btnBmsImportPaste")?.addEventListener("click", () => {
+    const raw = document.getElementById("bookMyShowPasteInput")?.value || "";
+    importBookMyShowPayload(raw);
   });
 
   applyCinemaBranding(cinemaCtx);

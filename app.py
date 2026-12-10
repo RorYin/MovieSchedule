@@ -28,6 +28,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import bookmyshow_import
+
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = Path(os.environ.get("MOVIESCHEDULE_STATIC_DIR") or (BASE_DIR / "static"))
 ENV_PATH = Path(os.environ.get("MOVIESCHEDULE_ENV_PATH") or (BASE_DIR / ".env"))
@@ -53,6 +55,8 @@ ALLOWED_TICKETNEW_IMAGE_HOSTS = {
     "cdn.district.in",
     "cdn.ticketnew.com",
     "assetscdn1.paytm.com",
+    "in.bmscdn.com",
+    "assets-in.bmscdn.com",
 }
 IST_OFFSET = timezone(timedelta(hours=5, minutes=30))
 
@@ -931,7 +935,7 @@ def _enrich_single_ticketnew_movie(
     out.setdefault("tmdbId", None)
     out.setdefault("posters", [])
     out.setdefault("backdrops", [])
-    out["posterSource"] = "ticketnew"
+    out["posterSource"] = str(movie.get("sourceProvider") or "ticketnew")
 
     keys = _normalize_tmdb_keys(api_key)
     if not keys:
@@ -1098,7 +1102,7 @@ def enrich_ticketnew_schedule_with_tmdb(schedule: dict[str, Any], api_key: Any) 
             m.setdefault("tmdbId", None)
             m.setdefault("posters", [])
             m.setdefault("backdrops", [])
-            m["posterSource"] = "ticketnew"
+            m["posterSource"] = str(m.get("sourceProvider") or "ticketnew")
         clubbed = _club_ticketnew_movies_by_title(movies)
         schedule["movies"] = clubbed
         schedule["tmdbMatchedCount"] = 0
@@ -1855,6 +1859,29 @@ def dispatch_request(
                 write_presets_store(presets)
                 visible_presets = filter_presets_for_scope(presets, active_scope)
                 return _json_response({"ok": True, "preset": entry, "presets": visible_presets})
+            except ValueError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+
+        if path == "/api/bookmyshow/import":
+            if active_scope not in ("raghavendra-cinemas", "*"):
+                return _json_response(
+                    {"error": "BookMyShow import is only enabled for Raghavendra Cinemas."},
+                    HTTPStatus.FORBIDDEN,
+                )
+            try:
+                body = _parse_json_body(raw_body)
+                parsed = bookmyshow_import.parse_bookmyshow_payload(
+                    raw_input=str(body.get("rawInput") or ""),
+                    initial_state=body.get("initialState") if isinstance(body.get("initialState"), dict) else None,
+                    html=str(body.get("html") or ""),
+                    page_text=str(body.get("pageText") or ""),
+                    requested_date=str(body.get("date") or "").strip() or None,
+                    url=str(body.get("url") or ""),
+                )
+                tmdb_keys = get_tmdb_key_candidates(_get_header(req_headers, "X-TMDB-Key"))
+                enriched = enrich_ticketnew_schedule_with_tmdb(parsed, tmdb_keys)
+                _sort_ticketnew_movies(enriched.get("movies") or [])
+                return _json_response(enriched)
             except ValueError as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 

@@ -24,6 +24,7 @@ import android.util.Base64;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -83,6 +84,8 @@ public class MainActivity extends AppCompatActivity {
 
     private WebView webView;
     private LinearLayout loadingOverlay;
+    private LinearLayout bmsOverlay;
+    private WebView bmsWebView;
     private ScrollView chooserOverlay;
     private TextView loadingText;
     private TextView currentCinemaChip;
@@ -237,6 +240,10 @@ public class MainActivity extends AppCompatActivity {
         });
 
         contentFrame.addView(webView);
+        bmsOverlay = buildBmsImporterOverlay();
+        bmsOverlay.setVisibility(View.GONE);
+        contentFrame.addView(bmsOverlay);
+
         chooserOverlay = buildCinemaChooserOverlay();
         chooserOverlay.setVisibility(View.GONE);
         contentFrame.addView(chooserOverlay);
@@ -251,6 +258,14 @@ public class MainActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                if (bmsOverlay != null && bmsOverlay.getVisibility() == View.VISIBLE) {
+                    if (bmsWebView != null && bmsWebView.canGoBack()) {
+                        bmsWebView.goBack();
+                    } else {
+                        bmsOverlay.setVisibility(View.GONE);
+                    }
+                    return;
+                }
                 if (chooserOverlay != null && chooserOverlay.getVisibility() == View.VISIBLE && hasLoadedCinemaRoute) {
                     chooserOverlay.setVisibility(View.GONE);
                     return;
@@ -307,6 +322,137 @@ public class MainActivity extends AppCompatActivity {
         }));
 
         return bar;
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private LinearLayout buildBmsImporterOverlay() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setBackgroundColor(Color.parseColor("#0B0F19"));
+        container.setLayoutParams(new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setBackgroundColor(Color.parseColor("#111827"));
+        header.setPadding(dp(10), dp(8), dp(10), dp(8));
+
+        header.addView(makeActionPill("Close", v -> {
+            if (bmsOverlay != null) {
+                bmsOverlay.setVisibility(View.GONE);
+            }
+        }));
+
+        TextView title = new TextView(this);
+        title.setText("BookMyShow — Raghavendra");
+        title.setTextColor(Color.parseColor("#E2E8F0"));
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        title.setPadding(dp(8), 0, dp(8), 0);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
+            0,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            1.0f
+        );
+        title.setLayoutParams(tp);
+        header.addView(title);
+
+        header.addView(makeActionPill("Reload", v -> {
+            if (bmsWebView != null) {
+                bmsWebView.reload();
+            }
+        }));
+
+        Button importBtn = makeActionPill("Import Schedule", v -> captureBmsScheduleAndReturn());
+        importBtn.setBackgroundColor(Color.parseColor("#F2B749"));
+        importBtn.setTextColor(Color.parseColor("#0B0F19"));
+        importBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        header.addView(importBtn);
+
+        container.addView(header);
+
+        TextView hintBar = new TextView(this);
+        hintBar.setText("Complete any check if shown, wait until movies & timings appear, then tap Import Schedule.");
+        hintBar.setTextColor(Color.parseColor("#94A3B8"));
+        hintBar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        hintBar.setBackgroundColor(Color.parseColor("#0E1422"));
+        hintBar.setPadding(dp(10), dp(4), dp(10), dp(6));
+        container.addView(hintBar);
+
+        bmsWebView = new WebView(this);
+        bmsWebView.setBackgroundColor(Color.WHITE);
+        bmsWebView.setLayoutParams(new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            0,
+            1.0f
+        ));
+        WebSettings bmsSettings = bmsWebView.getSettings();
+        bmsSettings.setJavaScriptEnabled(true);
+        bmsSettings.setDomStorageEnabled(true);
+        bmsSettings.setDatabaseEnabled(true);
+        bmsSettings.setUseWideViewPort(true);
+        bmsSettings.setLoadWithOverviewMode(true);
+        String defaultUa = bmsSettings.getUserAgentString();
+        if (defaultUa != null) {
+            bmsSettings.setUserAgentString(defaultUa.replace("; wv)", ")"));
+        }
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(bmsWebView, true);
+
+        bmsWebView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
+                if ("http".equals(scheme) || "https".equals(scheme)) {
+                    return false;
+                }
+                return true;
+            }
+        });
+
+        container.addView(bmsWebView);
+        return container;
+    }
+
+    private void openBmsImporter(String url) {
+        if (bmsOverlay == null || bmsWebView == null) {
+            return;
+        }
+        bmsOverlay.setVisibility(View.VISIBLE);
+        bmsWebView.loadUrl(url);
+    }
+
+    private void captureBmsScheduleAndReturn() {
+        if (bmsWebView == null || webView == null) {
+            return;
+        }
+        String extractScript =
+            "(function(){return {"
+            + "url: location.href || '',"
+            + "initialState: (typeof window.__INITIAL_STATE__ === 'object' && window.__INITIAL_STATE__) ? window.__INITIAL_STATE__ : null,"
+            + "pageText: document.body ? document.body.innerText : '',"
+            + "html: document.documentElement ? document.documentElement.outerHTML : ''"
+            + "};})();";
+        bmsWebView.evaluateJavascript(extractScript, rawResult -> {
+            if (rawResult == null || "null".equals(rawResult) || !rawResult.trim().startsWith("{")) {
+                Toast.makeText(
+                    MainActivity.this,
+                    "Page is still loading — wait until showtimes appear, then tap Import Schedule.",
+                    Toast.LENGTH_LONG
+                ).show();
+                return;
+            }
+            if (bmsOverlay != null) {
+                bmsOverlay.setVisibility(View.GONE);
+            }
+            String jsDeliver = "window.__receiveBookMyShowCapture && window.__receiveBookMyShowCapture(" + rawResult + ");";
+            webView.evaluateJavascript(jsDeliver, null);
+        });
     }
 
     private ScrollView buildCinemaChooserOverlay() {
@@ -693,6 +839,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private class AndroidBridge {
+        @JavascriptInterface
+        public void openBookMyShowImporter(String targetUrl) {
+            if (targetUrl == null || !targetUrl.startsWith("https://in.bookmyshow.com/")) {
+                return;
+            }
+            mainHandler.post(() -> openBmsImporter(targetUrl));
+        }
+
         @JavascriptInterface
         public void saveBase64File(String filename, String mimeType, String base64Data) {
             if (base64Data == null || base64Data.isEmpty()) {

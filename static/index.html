@@ -143,6 +143,42 @@
             <div id="ticketNewNotice" class="notice hidden mt-10"></div>
           </div>
 
+          <!-- Raghavendra Cinemas BookMyShow Importer (shown only for Raghavendra Cinemas) -->
+          <div id="bookMyShowSyncCard" class="panel-card hidden">
+            <div class="panel-card-header">
+              <h2>BookMyShow Import</h2>
+              <span class="badge accent">Sri Raghavendra Cinemas</span>
+            </div>
+            <p class="muted small mb-8">
+              Open the Sri Raghavendra Cinemas BookMyShow page (in-app on Android or a browser tab on desktop), then import visible movies &amp; IST showtimes with TMDB posters.
+            </p>
+            <div class="search-row">
+              <input id="bookMyShowDateInput" class="input" type="date" />
+              <button id="btnBmsOpenImporter" class="btn btn-primary btn-sm" type="button">Open &amp; Import</button>
+            </div>
+            <textarea
+              id="bookMyShowPasteInput"
+              class="input mt-10"
+              rows="3"
+              placeholder="Or on desktop: open BookMyShow → Ctrl+A, Ctrl+C → paste schedule text or HTML here..."
+            ></textarea>
+            <div class="search-row mt-8">
+              <button id="btnBmsImportPaste" class="btn btn-secondary btn-sm" type="button">Import Pasted Schedule</button>
+              <button id="btnBmsOpenTab" class="btn btn-ghost btn-sm" type="button">Open BMS Tab ↗</button>
+            </div>
+            <div class="add-defaults-flags mt-10">
+              <label class="checkbox-label small">
+                <input id="bmsReplaceMovies" type="checkbox" checked />
+                <span>Replace current movies</span>
+              </label>
+              <label class="checkbox-label small">
+                <input id="bmsSyncHeaderDate" type="checkbox" checked />
+                <span>Update schedule date</span>
+              </label>
+            </div>
+            <div id="bmsNotice" class="notice hidden mt-10"></div>
+          </div>
+
           <div class="panel-card">
             <div class="panel-card-header">
               <h2>Add Movies from TMDB</h2>
