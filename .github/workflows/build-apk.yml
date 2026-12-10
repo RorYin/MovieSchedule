@@ -59,6 +59,14 @@ jobs:
           set -o pipefail
           gradle :app:assembleDebug --no-configuration-cache --stacktrace 2>&1 | tee gradle-build.log
 
+      - name: Print error tail on failure
+        if: failure()
+        run: |
+          if [ -f android/gradle-build.log ]; then
+            ERR_TAIL=$(tail -n 35 android/gradle-build.log | tr '\n' ' ')
+            echo "::error::${ERR_TAIL}"
+          fi
+
       - name: Upload Gradle failure log
         if: failure()
         uses: actions/upload-artifact@v4
