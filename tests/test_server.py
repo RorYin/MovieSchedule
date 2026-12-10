@@ -21,14 +21,21 @@ class MovieScheduleServerTests(unittest.TestCase):
         cls._orig_presets_path = app.PRESETS_PATH
         cls._orig_data_dir = app.DATA_DIR
         cls._orig_template_dir = app.TEMPLATE_DIR
-        cls._orig_app_password = os.environ.get("APP_PASSWORD")
+        cls._orig_cinemas_path = app.CINEMAS_PATH
+        cls._orig_env = {
+            k: os.environ.get(k)
+            for k in ("APP_PASSWORD", "RAGHAVENDRA_PASSWORD", "GRAND_PASSWORD")
+        }
         cls._tmpdir = tempfile.TemporaryDirectory()
         app.DATA_DIR = Path(cls._tmpdir.name) / "data"
         app.PRESETS_PATH = app.DATA_DIR / "presets.json"
+        app.CINEMAS_PATH = app.DATA_DIR / "cinemas.json"
         app.TEMPLATE_DIR = Path(cls._tmpdir.name) / "template"
 
         cls.server = app.create_server(host="127.0.0.1", port=0)
         os.environ["APP_PASSWORD"] = ""
+        os.environ["RAGHAVENDRA_PASSWORD"] = ""
+        os.environ["GRAND_PASSWORD"] = ""
         cls.port = cls.server.server_address[1]
         cls.base_url = f"http://127.0.0.1:{cls.port}"
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -40,11 +47,13 @@ class MovieScheduleServerTests(unittest.TestCase):
         cls.server.server_close()
         app.DATA_DIR = cls._orig_data_dir
         app.PRESETS_PATH = cls._orig_presets_path
+        app.CINEMAS_PATH = cls._orig_cinemas_path
         app.TEMPLATE_DIR = cls._orig_template_dir
-        if cls._orig_app_password is None:
-            os.environ.pop("APP_PASSWORD", None)
-        else:
-            os.environ["APP_PASSWORD"] = cls._orig_app_password
+        for k, val in cls._orig_env.items():
+            if val is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = val
         cls._tmpdir.cleanup()
 
     def _request(self, path: str, method: str = "GET", body: dict | None = None, headers: dict | None = None):
@@ -311,6 +320,398 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertEqual(res["template"]["filename"], "raghavendra-exported-preset.json")
         self.assertEqual(res["template"]["data"]["header"]["theaterName"], "Raghavendra Exported")
         self._request("/api/templates/raghavendra-exported-preset.json", method="DELETE")
+
+    def test_cinema_endpoints_and_preset_isolation(self) -> None:
+        seeded_presets = [
+            {
+                "id": "raghavendra-cinemas",
+                "name": "Raghavendra Cinemas",
+                "owner": "raghavendra-cinemas",
+                "data": {"header": {"theaterName": "Raghavendra Cinemas"}, "movies": []},
+            },
+            {
+                "id": "grand-cinemas",
+                "name": "Grand Cinemas",
+                "owner": "grand-cinemas",
+                "data": {"header": {"theaterName": "Grand Cinemas"}, "movies": []},
+            },
+        ]
+        app.write_presets_store(seeded_presets)
+
+        try:
+            # Dedicated cinema HTML endpoints inject cinema context
+            status, headers, html = self._request("/raghavendra")
+            self.assertEqual(status, 200)
+            self.assertIn("text/html", headers.get("Content-Type", ""))
+            self.assertIn(b'"id": "raghavendra-cinemas"', html)
+
+            status, _, html = self._request("/grand")
+            self.assertEqual(status, 200)
+            self.assertIn(b'"id": "grand-cinemas"', html)
+
+            env_patch = {
+                "APP_PASSWORD": "Admin@999",
+                "RAGHAVENDRA_PASSWORD": "Ragha@111",
+                "GRAND_PASSWORD": "Grand@222",
+            }
+            with patch.dict(os.environ, env_patch, clear=False):
+                # Grand password cannot unlock Raghavendra endpoint
+                status, _, _ = self._request(
+                    "/api/auth/login",
+                    method="POST",
+                    body={"password": "Grand@222", "cinema": "raghavendra-cinemas"},
+                )
+                self.assertEqual(status, 401)
+
+                # Raghavendra password unlocks Raghavendra endpoint and returns scoped cookie
+                status, headers, body = self._request(
+                    "/api/auth/login",
+                    method="POST",
+                    body={"password": "Ragha@111", "cinema": "raghavendra-cinemas"},
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)["cinema"]["id"], "raghavendra-cinemas")
+                ragha_cookie = (headers.get("Set-Cookie") or "").split(";", 1)[0]
+                self.assertIn("ms_session_raghavendra_cinemas=", ragha_cookie)
+
+                ragha_headers = {"Cookie": ragha_cookie, "X-Cinema-Scope": "raghavendra-cinemas"}
+
+                # Raghavendra only sees Raghavendra presets
+                status, _, body = self._request("/api/presets", headers=ragha_headers)
+                self.assertEqual(status, 200)
+                ragha_presets = json.loads(body)["presets"]
+                self.assertEqual([p["id"] for p in ragha_presets], ["raghavendra-cinemas"])
+
+                # Raghavendra cannot use its cookie to access Grand scope
+                status, _, _ = self._request(
+                    "/api/presets",
+                    headers={"Cookie": ragha_cookie, "X-Cinema-Scope": "grand-cinemas"},
+                )
+                self.assertEqual(status, 401)
+
+                # Raghavendra can add its own custom preset and see it alongside its primary preset
+                status, _, body = self._request(
+                    "/api/presets",
+                    method="POST",
+                    headers=ragha_headers,
+                    body={"name": "Weekend Special", "data": {"header": {"theaterName": "Raghavendra Weekend"}}},
+                )
+                self.assertEqual(status, 200)
+                added = json.loads(body)["preset"]
+                self.assertEqual(added["owner"], "raghavendra-cinemas")
+                ragha_ids = [p["id"] for p in json.loads(body)["presets"]]
+                self.assertIn("raghavendra-cinemas", ragha_ids)
+                self.assertNotIn("grand-cinemas", ragha_ids)
+
+                # Raghavendra cannot overwrite or delete Grand Cinemas' preset
+                status, _, _ = self._request(
+                    "/api/presets",
+                    method="POST",
+                    headers=ragha_headers,
+                    body={"id": "grand-cinemas", "name": "Hijack", "data": {"header": {}}},
+                )
+                self.assertEqual(status, 403)
+                status, _, _ = self._request(
+                    "/api/presets/grand-cinemas",
+                    method="DELETE",
+                    headers=ragha_headers,
+                )
+                self.assertEqual(status, 403)
+
+                # TMDB image proxy works with cinema-scoped cookie (no custom header on <img>)
+                with patch("app.fetch_tmdb_image", return_value=(b"JPG_BYTES", "image/jpeg")):
+                    status, _, raw = self._request(
+                        "/api/tmdb/image?path=/poster123.jpg&size=w500",
+                        headers={"Cookie": ragha_cookie},
+                    )
+                    self.assertEqual(status, 200)
+                    self.assertEqual(raw, b"JPG_BYTES")
+
+                # Logging into root '/' with Grand's password scopes root session to Grand Cinemas
+                status, headers, body = self._request(
+                    "/api/auth/login",
+                    method="POST",
+                    body={"password": "Grand@222"},
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)["cinema"]["id"], "grand-cinemas")
+                grand_root_cookie = (headers.get("Set-Cookie") or "").split(";", 1)[0]
+
+                status, _, body = self._request("/api/presets", headers={"Cookie": grand_root_cookie})
+                self.assertEqual(status, 200)
+                grand_presets = json.loads(body)["presets"]
+                self.assertEqual([p["id"] for p in grand_presets], ["grand-cinemas"])
+
+                # Admin password on '/' sees all presets across cinemas
+                status, headers, _ = self._request(
+                    "/api/auth/login",
+                    method="POST",
+                    body={"password": "Admin@999"},
+                )
+                self.assertEqual(status, 200)
+                admin_cookie = (headers.get("Set-Cookie") or "").split(";", 1)[0]
+                status, _, body = self._request("/api/presets", headers={"Cookie": admin_cookie})
+                self.assertEqual(status, 200)
+                all_ids = {p["id"] for p in json.loads(body)["presets"]}
+                self.assertTrue({"raghavendra-cinemas", "grand-cinemas", added["id"]}.issubset(all_ids))
+        finally:
+            app.write_presets_store([])
+
+    def test_ticketnew_scraper_and_grand_only_guard(self) -> None:
+        sample_next_data = {
+            "props": {
+                "pageProps": {
+                    "data": {
+                        "serverState": {
+                            "cinemaSessions": {
+                                "10152892026-12-11": {
+                                    "data": {"sessionDates": ["2026-12-10", "2026-12-11"]},
+                                    "meta": {
+                                        "cinema": {
+                                            "id": 1015289,
+                                            "name": "Grand Cinemas, Karnur Bus Stop, Hosur",
+                                            "address": "Thally Road, Hosur",
+                                        },
+                                        "movies": [
+                                            {
+                                                "id": "M1",
+                                                "contentId": 101,
+                                                "name": "Mr. Bhaarath",
+                                                "lang": "Tamil",
+                                                "scrnFmt": "2D",
+                                                "censor": "U",
+                                                "duration": 140,
+                                                "isNew": False,
+                                                "appImgPath": "https://b.zmtcdn.com/data/edition_assets/poster1.jpg",
+                                            },
+                                            {
+                                                "id": "M2",
+                                                "contentId": 102,
+                                                "name": "Train",
+                                                "lang": "Tamil",
+                                                "scrnFmt": "2D",
+                                                "censor": "UA16+",
+                                                "duration": 147,
+                                                "isNew": False,
+                                                "appImgPath": "https://b.zmtcdn.com/data/edition_assets/poster2.jpg",
+                                            },
+                                        ],
+                                        "groupedMovies": [
+                                            {"contentId": 101, "releaseDate": "2026-12-11"},
+                                            {"contentId": 102, "releaseDate": "2026-12-04"},
+                                        ],
+                                    },
+                                    "pageData": {
+                                        "sessions": [
+                                            {"mid": "M1", "showTime": "2026-12-11T17:00", "audi": "SCREEN1"},
+                                            {"mid": "M1", "showTime": "2026-12-11T05:30", "audi": "SCREEN1"},
+                                            {"mid": "M2", "showTime": "2026-12-11T16:40", "audi": "SCREEN3"},
+                                        ]
+                                    },
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        parsed = app.parse_ticketnew_next_data(sample_next_data, requested_date="2026-12-11")
+        self.assertEqual(parsed["activeDate"], "2026-12-11")
+        self.assertEqual(parsed["scheduleRange"], {"fromDate": "2026-12-10", "toDate": "2026-12-11"})
+        self.assertEqual(parsed["totalShowtimes"], 3)
+        self.assertEqual(parsed["movies"][0]["title"], "Mr. Bhaarath")
+        # 05:30 UTC -> 11:00 AM IST, 17:00 UTC -> 10:30 PM IST (sorted chronologically)
+        self.assertEqual(parsed["movies"][0]["timings"], ["11:00 AM", "10:30 PM"])
+        self.assertTrue(parsed["movies"][0]["isNew"])
+        self.assertEqual(parsed["movies"][0]["showTag"], "new")
+        self.assertFalse(parsed["movies"][1]["isNew"])
+        self.assertEqual(parsed["movies"][1]["timings"], ["10:10 PM"])
+        self.assertIn("/api/ticketnew/image?url=", parsed["movies"][0]["posterUrl"])
+
+        env_patch = {
+            "APP_PASSWORD": "Admin@999",
+            "RAGHAVENDRA_PASSWORD": "Ragha@111",
+            "GRAND_PASSWORD": "Grand@222",
+        }
+        with patch.dict(os.environ, env_patch, clear=False):
+            # Raghavendra is blocked (403) from TicketNew sync
+            _, h_ragha, _ = self._request(
+                "/api/auth/login",
+                method="POST",
+                body={"password": "Ragha@111", "cinema": "raghavendra-cinemas"},
+            )
+            ragha_cookie = (h_ragha.get("Set-Cookie") or "").split(";", 1)[0]
+            status, _, _ = self._request(
+                "/api/ticketnew/schedule",
+                headers={"Cookie": ragha_cookie, "X-Cinema-Scope": "raghavendra-cinemas"},
+            )
+            self.assertEqual(status, 403)
+
+            # Grand Cinemas is allowed
+            _, h_grand, _ = self._request(
+                "/api/auth/login",
+                method="POST",
+                body={"password": "Grand@222", "cinema": "grand-cinemas"},
+            )
+            grand_cookie = (h_grand.get("Set-Cookie") or "").split(";", 1)[0]
+            grand_headers = {"Cookie": grand_cookie, "X-Cinema-Scope": "grand-cinemas"}
+            with patch("app.scrape_grand_ticketnew_schedule", return_value=parsed):
+                status, _, body = self._request("/api/ticketnew/schedule?date=2026-12-11", headers=grand_headers)
+                self.assertEqual(status, 200)
+                self.assertEqual(len(json.loads(body)["movies"]), 2)
+
+            # Image proxy blocks untrusted hosts and proxies allowed CDN hosts
+            status, _, _ = self._request(
+                "/api/ticketnew/image?url=https://evil.example.com/a.jpg",
+                headers={"Cookie": grand_cookie},
+            )
+            self.assertEqual(status, 400)
+            with patch("app.fetch_ticketnew_image", return_value=(b"TN_IMG", "image/jpeg")):
+                status, headers, raw = self._request(
+                    "/api/ticketnew/image?url=https://b.zmtcdn.com/data/edition_assets/poster1.jpg",
+                    headers={"Cookie": grand_cookie},
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(headers.get("Content-Type"), "image/jpeg")
+                self.assertEqual(raw, b"TN_IMG")
+
+    def test_ticketnew_tmdb_enrichment_and_fallback(self) -> None:
+        schedule = {
+            "activeDate": "2026-12-11",
+            "availableDates": ["2026-12-10", "2026-12-11"],
+            "movies": [
+                {
+                    "title": "Train",
+                    "language": "Tamil",
+                    "format": "2D",
+                    "releaseDate": "2026-12-04",
+                    "posterUrl": "/api/ticketnew/image?url=https%3A%2F%2Fb.zmtcdn.com%2Ftn_train.jpg",
+                    "timings": ["10:10 PM"],
+                },
+                {
+                    "title": "Local Rare Film",
+                    "language": "Tamil",
+                    "format": "2D",
+                    "releaseDate": "2026-12-11",
+                    "posterUrl": "/api/ticketnew/image?url=https%3A%2F%2Fb.zmtcdn.com%2Ftn_rare.jpg",
+                    "timings": ["11:00 AM"],
+                },
+            ],
+        }
+
+        def fake_tmdb(endpoint: str, api_key: str, params=None):
+            if endpoint == "/search/movie":
+                q = (params or {}).get("query")
+                if q == "Train":
+                    return {
+                        "results": [
+                            {
+                                "id": 9991,
+                                "title": "Train",
+                                "original_title": "Train",
+                                "original_language": "ta",
+                                "release_date": "2026-12-04",
+                                "poster_path": "/tmdb_train.jpg",
+                                "popularity": 25.0,
+                            }
+                        ]
+                    }
+                return {"results": []}
+            if endpoint == "/movie/9991":
+                return {
+                    "id": 9991,
+                    "title": "Train",
+                    "original_language": "ta",
+                    "release_date": "2026-12-04",
+                    "runtime": 147,
+                    "genres": [{"name": "Thriller"}],
+                    "poster_path": "/tmdb_train.jpg",
+                    "backdrop_path": "/tmdb_train_bg.jpg",
+                    "images": {"posters": [], "backdrops": []},
+                    "release_dates": {"results": []},
+                }
+            raise AssertionError(f"Unexpected endpoint {endpoint}")
+
+        with patch("app.tmdb_request", side_effect=fake_tmdb):
+            enriched = app.enrich_ticketnew_schedule_with_tmdb(schedule, "dummy_key")
+
+        self.assertEqual(enriched["tmdbMatchedCount"], 1)
+        self.assertEqual(enriched["ticketNewFallbackCount"], 1)
+        m_train, m_rare = enriched["movies"]
+        self.assertEqual(m_train["posterSource"], "tmdb")
+        self.assertEqual(m_train["tmdbId"], 9991)
+        self.assertIn("/api/tmdb/image?path=/tmdb_train.jpg", m_train["posterUrl"])
+        self.assertEqual(len(m_train["backdrops"]), 1)
+
+        self.assertEqual(m_rare["posterSource"], "ticketnew")
+        self.assertIsNone(m_rare["tmdbId"])
+        self.assertIn("/api/ticketnew/image?url=", m_rare["posterUrl"])
+
+    def test_tmdb_shared_env_key_fallback_across_cinemas(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "RAGHAVENDRA_PASSWORD": "rag-pw",
+                "GRAND_PASSWORD": "grand-pw",
+                "TMDB_API_KEY": "valid_shared_env_key_32_characters",
+            },
+            clear=False,
+        ):
+            _, rag_headers, _ = self._request(
+                "/api/auth/login",
+                method="POST",
+                body={"password": "rag-pw", "cinema": "raghavendra-cinemas"},
+            )
+            rag_cookie = (rag_headers.get("Set-Cookie") or "").split(";", 1)[0]
+
+            _, grand_headers, _ = self._request(
+                "/api/auth/login",
+                method="POST",
+                body={"password": "grand-pw", "cinema": "grand-cinemas"},
+            )
+            grand_cookie = (grand_headers.get("Set-Cookie") or "").split(";", 1)[0]
+
+            def fake_tmdb(endpoint: str, api_key: str, params=None):
+                if api_key == "stale_bad_key":
+                    raise RuntimeError("TMDB HTTP 401: Invalid API key: You must be granted a valid key.")
+                if api_key == "valid_shared_env_key_32_characters":
+                    return {"results": [{"id": 1, "title": "Ramayana", "original_language": "hi"}]}
+                raise AssertionError(f"Unexpected key: {api_key}")
+
+            with patch("app.tmdb_request", side_effect=fake_tmdb):
+                # Both Raghavendra and Grand share the .env TMDB key identically
+                for cookie, scope in ((rag_cookie, "raghavendra-cinemas"), (grand_cookie, "grand-cinemas")):
+                    status, _, body = self._request(
+                        "/api/tmdb/search?query=Ramayana",
+                        headers={"Cookie": cookie, "X-Cinema-Scope": scope},
+                    )
+                    self.assertEqual(status, 200)
+                    self.assertEqual(json.loads(body)["results"][0]["title"], "Ramayana")
+
+                # Stale browser-cached key falls back cleanly to shared .env key on 401
+                status, _, body = self._request(
+                    "/api/tmdb/search?query=Ramayana",
+                    headers={
+                        "Cookie": rag_cookie,
+                        "X-Cinema-Scope": "raghavendra-cinemas",
+                        "X-TMDB-Key": "stale_bad_key",
+                    },
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)["results"][0]["title"], "Ramayana")
+
+            # When all keys fail 401, response exposes INVALID_API_KEY for the UI button
+            with patch(
+                "app.tmdb_request",
+                side_effect=RuntimeError("TMDB HTTP 401: Invalid API key: You must be granted a valid key."),
+            ):
+                status, _, body = self._request(
+                    "/api/tmdb/search?query=Ramayana",
+                    headers={"Cookie": rag_cookie, "X-Cinema-Scope": "raghavendra-cinemas"},
+                )
+                self.assertEqual(status, 502)
+                self.assertEqual(json.loads(body)["code"], "INVALID_API_KEY")
 
 
 if __name__ == "__main__":

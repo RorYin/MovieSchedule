@@ -19,6 +19,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -39,6 +41,16 @@ ALLOWED_IMAGE_SIZES = {"w185", "w342", "w500", "w780", "w1280", "original"}
 POSTER_PATH_RE = re.compile(r"^/[a-zA-Z0-9._-]+$")
 MAX_IMAGE_CACHE_ITEMS = 120
 MAX_REQUEST_BODY_BYTES = 64 * 1024 * 1024
+
+GRAND_TICKETNEW_CINEMA_ID = "1015289"
+GRAND_TICKETNEW_URL = "https://ticketnew.com/movies/bengaluru/grand-cinemas-karnur-bus-stop-hosur-c/1015289"
+ALLOWED_TICKETNEW_IMAGE_HOSTS = {
+    "b.zmtcdn.com",
+    "cdn.district.in",
+    "cdn.ticketnew.com",
+    "assetscdn1.paytm.com",
+}
+IST_OFFSET = timezone(timedelta(hours=5, minutes=30))
 
 LANGUAGE_NAMES = {
     "en": "English",
@@ -160,6 +172,128 @@ def get_effective_tmdb_key(request_key: str | None) -> str:
     return (os.environ.get("TMDB_API_KEY") or os.environ.get("TMDB_READ_ACCESS_TOKEN") or "").strip()
 
 
+def get_tmdb_key_candidates(request_key: str | None) -> list[str]:
+    """Return ordered unique non-empty TMDB credentials (header first, then shared .env keys)."""
+    candidates: list[str] = []
+    for raw in (
+        request_key,
+        os.environ.get("TMDB_API_KEY"),
+        os.environ.get("TMDB_READ_ACCESS_TOKEN"),
+    ):
+        cleaned = (raw or "").strip()
+        if cleaned and cleaned not in candidates:
+            candidates.append(cleaned)
+    return candidates
+
+
+def _call_tmdb_with_fallback(request_key: str | None, caller) -> Any:
+    """Invoke a TMDB call using header key first, falling back to shared .env keys on 401."""
+    keys = get_tmdb_key_candidates(request_key)
+    if not keys:
+        raise PermissionError("TMDB API key is not configured.")
+    last_exc: Exception | None = None
+    for idx, key in enumerate(keys):
+        try:
+            return caller(key)
+        except RuntimeError as exc:
+            last_exc = exc
+            if "TMDB HTTP 401" in str(exc) and idx + 1 < len(keys):
+                continue
+            raise
+    if last_exc is not None:
+        raise last_exc
+    raise PermissionError("TMDB API key is not configured.")
+
+
+def _tmdb_error_payload(exc: Exception) -> dict[str, str]:
+    msg = str(exc)
+    payload: dict[str, str] = {"error": msg}
+    if "TMDB HTTP 401" in msg:
+        payload["code"] = "INVALID_API_KEY"
+    return payload
+
+
+DEFAULT_CINEMAS: dict[str, dict[str, str]] = {
+    "raghavendra-cinemas": {
+        "id": "raghavendra-cinemas",
+        "name": "Raghavendra Cinemas",
+        "subtitle": "DCI-FLAT 1.85:1 • 4K Laser • Premium Recliner Seating",
+        "slug": "raghavendra",
+        "passwordEnv": "RAGHAVENDRA_PASSWORD",
+    },
+    "grand-cinemas": {
+        "id": "grand-cinemas",
+        "name": "Grand Cinemas",
+        "subtitle": "Hosur • 4 Screens • 4K RGB Laser • Dolby Atmos",
+        "slug": "grand",
+        "passwordEnv": "GRAND_PASSWORD",
+    },
+}
+
+CINEMAS_PATH = DATA_DIR / "cinemas.json"
+
+
+def get_cinema_registry() -> dict[str, dict[str, Any]]:
+    """Return configured cinema definitions merged with optional data/cinemas.json."""
+    registry: dict[str, dict[str, Any]] = {
+        cid: dict(meta) for cid, meta in DEFAULT_CINEMAS.items()
+    }
+    if CINEMAS_PATH.is_file():
+        try:
+            raw = json.loads(CINEMAS_PATH.read_text(encoding="utf-8"))
+            if isinstance(raw, list):
+                for item in raw:
+                    if isinstance(item, dict) and item.get("id"):
+                        cid = str(item["id"]).strip()
+                        merged = dict(registry.get(cid, {}))
+                        merged.update(item)
+                        registry[cid] = merged
+        except (json.JSONDecodeError, OSError):
+            pass
+    return registry
+
+
+def resolve_cinema(identifier: str | None) -> dict[str, Any] | None:
+    """Resolve a cinema entry by id or URL slug (e.g., 'raghavendra', 'grand')."""
+    cleaned = (identifier or "").strip().strip("/").lower()
+    if not cleaned:
+        return None
+    if cleaned.startswith("cinema/"):
+        cleaned = cleaned[len("cinema/") :].strip("/")
+    registry = get_cinema_registry()
+    if cleaned in registry:
+        return registry[cleaned]
+    for meta in registry.values():
+        slug = str(meta.get("slug") or "").strip().lower()
+        extra_slugs = [str(s).strip().lower() for s in meta.get("slugs", [])]
+        if cleaned == slug or cleaned in extra_slugs:
+            return meta
+    return None
+
+
+def get_cinema_password(cinema_id: str) -> str:
+    """Return password configured for a specific cinema (falls back to APP_PASSWORD if unset)."""
+    meta = resolve_cinema(cinema_id)
+    if not meta:
+        return ""
+    env_var = str(meta.get("passwordEnv") or "").strip()
+    pw = (os.environ.get(env_var) if env_var else None) or str(meta.get("password") or "")
+    pw = pw.strip()
+    if pw:
+        return pw
+    return get_effective_app_password()
+
+
+def has_any_cinema_password() -> bool:
+    """Return True if at least one cinema has its own dedicated password set."""
+    for meta in get_cinema_registry().values():
+        env_var = str(meta.get("passwordEnv") or "").strip()
+        pw = (os.environ.get(env_var) if env_var else None) or str(meta.get("password") or "")
+        if pw.strip():
+            return True
+    return False
+
+
 SESSION_COOKIE_NAME = "ms_session"
 SESSION_TTL_SECONDS = 7 * 24 * 60 * 60
 
@@ -169,55 +303,105 @@ def get_effective_app_password() -> str:
     return (os.environ.get("APP_PASSWORD") or "").strip()
 
 
-def _auth_signing_key(password: str) -> bytes:
+def _session_cookie_name(cinema_id: str | None = None) -> str:
+    if not cinema_id:
+        return SESSION_COOKIE_NAME
+    safe = re.sub(r"[^a-z0-9_]+", "_", cinema_id.lower()).strip("_")
+    return f"{SESSION_COOKIE_NAME}_{safe}"
+
+
+def _auth_signing_key(secret_material: str) -> bytes:
     salt = (os.environ.get("AUTH_SECRET") or str(BASE_DIR)).encode("utf-8")
-    return hashlib.sha256(b"movieschedule:" + salt + b":" + password.encode("utf-8")).digest()
+    return hashlib.sha256(b"movieschedule:" + salt + b":" + secret_material.encode("utf-8")).digest()
 
 
-def _issue_session_token(password: str) -> str:
+def _issue_session_token(password: str, scope: str = "*") -> str:
     exp = int(time.time()) + SESSION_TTL_SECONDS
-    payload = f"{exp:x}"
-    sig = hmac.new(_auth_signing_key(password), payload.encode("ascii"), hashlib.sha256).hexdigest()
+    payload = f"{exp:x}:{scope}"
+    sig = hmac.new(_auth_signing_key(f"{scope}:{password}"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
     return f"{payload}.{sig}"
 
 
-def _verify_session_token(token: str, password: str) -> bool:
-    if not token or "." not in token:
+def _verify_session_token_for_secret(token: str, password: str, expected_scope: str) -> bool:
+    if not token or "." not in token or ":" not in token:
         return False
     payload, sig = token.split(".", 1)
+    exp_hex, scope = payload.split(":", 1)
+    if scope != expected_scope:
+        return False
     try:
-        exp = int(payload, 16)
+        exp = int(exp_hex, 16)
     except ValueError:
         return False
     if exp < int(time.time()):
         return False
-    expected_sig = hmac.new(_auth_signing_key(password), payload.encode("ascii"), hashlib.sha256).hexdigest()
+    expected_sig = hmac.new(
+        _auth_signing_key(f"{scope}:{password}"),
+        payload.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
     return hmac.compare_digest(sig, expected_sig)
 
 
-def is_request_authenticated(headers: dict[str, str]) -> bool:
-    """Check whether request has a valid session cookie when APP_PASSWORD is set."""
-    password = get_effective_app_password()
-    if not password:
-        return True
+def _read_cookie_value(headers: dict[str, str], cookie_name: str) -> str | None:
     raw_cookie = _get_header(headers, "Cookie") or ""
     if not raw_cookie:
-        return False
+        return None
     cookie = SimpleCookie()
     try:
         cookie.load(raw_cookie)
     except Exception:
-        return False
-    morsel = cookie.get(SESSION_COOKIE_NAME)
-    if morsel is None:
-        return False
-    return _verify_session_token(morsel.value, password)
+        return None
+    morsel = cookie.get(cookie_name)
+    return morsel.value if morsel is not None else None
 
 
-def _session_cookie_header(value: str, max_age: int) -> tuple[str, str]:
+def resolve_request_auth(
+    headers: dict[str, str],
+    requested_cinema: str | None = None,
+) -> tuple[bool, bool, str | None, dict[str, Any] | None]:
+    """Resolve auth state: (password_required, authenticated, effective_scope, cinema_meta)."""
+    cinema_meta = resolve_cinema(requested_cinema) if requested_cinema else None
+    if requested_cinema and cinema_meta is None:
+        return True, False, None, None
+
+    if cinema_meta is not None:
+        cid = cinema_meta["id"]
+        pw = get_cinema_password(cid)
+        if not pw:
+            return False, True, cid, cinema_meta
+        token = _read_cookie_value(headers, _session_cookie_name(cid)) or ""
+        if _verify_session_token_for_secret(token, pw, cid):
+            return True, True, cid, cinema_meta
+        return True, False, None, cinema_meta
+
+    master_pw = get_effective_app_password()
+    any_cinema_pw = has_any_cinema_password()
+    if not master_pw and not any_cinema_pw:
+        return False, True, "*", None
+
+    token = _read_cookie_value(headers, SESSION_COOKIE_NAME) or ""
+    if master_pw and _verify_session_token_for_secret(token, master_pw, "*"):
+        return True, True, "*", None
+
+    for cid, meta in get_cinema_registry().items():
+        cpw = get_cinema_password(cid)
+        if cpw and _verify_session_token_for_secret(token, cpw, cid):
+            return True, True, cid, meta
+
+    return True, False, None, None
+
+
+def is_request_authenticated(headers: dict[str, str], requested_cinema: str | None = None) -> bool:
+    """Check whether request has a valid session cookie when password protection is enabled."""
+    _, authenticated, _, _ = resolve_request_auth(headers, requested_cinema=requested_cinema)
+    return authenticated
+
+
+def _session_cookie_header(value: str, max_age: int, cookie_name: str = SESSION_COOKIE_NAME) -> tuple[str, str]:
     return (
         "Set-Cookie",
-        f"{SESSION_COOKIE_NAME}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax",
+        f"{cookie_name}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax",
     )
 
 
@@ -299,6 +483,503 @@ def fetch_tmdb_image(path: str, size: str = "w780", timeout: float = 12.0) -> tu
         raise ConnectionError(f"Network error fetching TMDB image: {exc.reason}") from exc
 
 
+def fetch_ticketnew_image(img_url: str, timeout: float = 12.0) -> tuple[bytes, str]:
+    """Fetch and cache a TicketNew/District movie poster from an allowlisted HTTPS CDN host."""
+    cleaned = (img_url or "").strip()
+    parsed = urllib.parse.urlparse(cleaned)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in ALLOWED_TICKETNEW_IMAGE_HOSTS:
+        raise ValueError("Unsupported TicketNew poster image URL.")
+
+    cache_key = f"tn:{cleaned}"
+    cached = IMAGE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    req = urllib.request.Request(
+        cleaned,
+        headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            content_type = resp.headers.get("Content-Type", "image/jpeg")
+            data = resp.read()
+            IMAGE_CACHE.set(cache_key, (data, content_type))
+            return data, content_type
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"Failed to load TicketNew image (HTTP {exc.code})") from exc
+    except urllib.error.URLError as exc:
+        raise ConnectionError(f"Network error fetching TicketNew image: {exc.reason}") from exc
+
+
+def _parse_ticketnew_ist_dt(session: dict[str, Any]) -> datetime | None:
+    """Convert TicketNew UTC showTime ('YYYY-MM-DDTHH:MM') or sid timestamp to IST datetime."""
+    raw_time = str(session.get("showTime") or "").strip()
+    if raw_time:
+        try:
+            dt_utc = datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
+            if dt_utc.tzinfo is None:
+                dt_utc = dt_utc.replace(tzinfo=timezone.utc)
+            return dt_utc.astimezone(IST_OFFSET)
+        except ValueError:
+            pass
+    sid = str(session.get("sid") or "")
+    parts = sid.split("__")
+    if len(parts) >= 2 and parts[1].isdigit():
+        return datetime.fromtimestamp(int(parts[1]), tz=timezone.utc).astimezone(IST_OFFSET)
+    return None
+
+
+def _is_recent_release(release_date_str: str, active_date_str: str) -> bool:
+    if not release_date_str or not active_date_str:
+        return False
+    try:
+        rel_dt = datetime.strptime(release_date_str[:10], "%Y-%m-%d").date()
+        act_dt = datetime.strptime(active_date_str[:10], "%Y-%m-%d").date()
+        diff = (act_dt - rel_dt).days
+        return 0 <= diff <= 3
+    except ValueError:
+        return False
+
+
+def parse_ticketnew_next_data(
+    next_data: dict[str, Any],
+    requested_date: str | None = None,
+    cinema_id: str = GRAND_TICKETNEW_CINEMA_ID,
+) -> dict[str, Any]:
+    """Parse TicketNew Next.js __NEXT_DATA__ JSON into normalized Grand Cinemas schedule payload."""
+    page_props = next_data.get("props", {}).get("pageProps", {})
+    server_state = page_props.get("data", {}).get("serverState", {})
+    cinema_sessions = server_state.get("cinemaSessions") or {}
+
+    session_bucket = None
+    if requested_date:
+        session_bucket = cinema_sessions.get(f"{cinema_id}{requested_date}")
+    if not isinstance(session_bucket, dict):
+        session_bucket = cinema_sessions.get(cinema_id)
+    if not isinstance(session_bucket, dict):
+        for val in cinema_sessions.values():
+            if isinstance(val, dict) and ("meta" in val or "pageData" in val):
+                session_bucket = val
+                break
+    if not isinstance(session_bucket, dict):
+        raise RuntimeError("No TicketNew session data found for Grand Cinemas.")
+
+    meta = session_bucket.get("meta") or {}
+    cinema_info = meta.get("cinema") or {}
+    available_dates = [
+        str(d) for d in (session_bucket.get("data") or {}).get("sessionDates", []) if d
+    ]
+    sessions = (session_bucket.get("pageData") or {}).get("sessions") or []
+    raw_movies = meta.get("movies") or []
+    grouped_movies = meta.get("groupedMovies") or []
+
+    release_by_content: dict[Any, str] = {}
+    for gm in grouped_movies:
+        if isinstance(gm, dict) and gm.get("contentId") is not None and gm.get("releaseDate"):
+            release_by_content[gm["contentId"]] = str(gm["releaseDate"])
+
+    active_date = requested_date or (available_dates[0] if available_dates else "")
+    if not active_date and sessions:
+        first_ist = _parse_ticketnew_ist_dt(sessions[0])
+        if first_ist is not None:
+            active_date = first_ist.strftime("%Y-%m-%d")
+
+    sessions_by_mid: dict[str, list[dict[str, Any]]] = {}
+    for sess in sessions:
+        if not isinstance(sess, dict):
+            continue
+        mid = str(sess.get("mid") or "").strip()
+        if not mid:
+            continue
+        sessions_by_mid.setdefault(mid, []).append(sess)
+
+    movies_out: list[dict[str, Any]] = []
+    for mv in raw_movies:
+        if not isinstance(mv, dict):
+            continue
+        mid = str(mv.get("id") or "").strip()
+        title = str(mv.get("name") or mv.get("label") or "").strip()
+        if not title:
+            continue
+
+        mv_sessions = sessions_by_mid.get(mid, [])
+        parsed_slots: list[tuple[datetime, str, str]] = []
+        seen_times: set[str] = set()
+        screens: list[str] = []
+
+        for sess in mv_sessions:
+            ist_dt = _parse_ticketnew_ist_dt(sess)
+            if ist_dt is None:
+                continue
+            time_str = ist_dt.strftime("%I:%M %p")
+            audi = str(sess.get("premiumLabel") or sess.get("audi") or "").strip()
+            if audi and audi not in screens:
+                screens.append(audi)
+            if time_str not in seen_times:
+                seen_times.add(time_str)
+                parsed_slots.append((ist_dt, time_str, audi))
+
+        parsed_slots.sort(key=lambda item: item[0])
+        timings = [item[1] for item in parsed_slots]
+
+        duration_mins = int(mv.get("duration") or 0)
+        runtime_str = f"{duration_mins // 60}h {duration_mins % 60}m" if duration_mins > 0 else ""
+
+        raw_poster = str(mv.get("appImgPath") or mv.get("imgPath") or "").strip()
+        poster_url = ""
+        if raw_poster:
+            parsed_img = urllib.parse.urlparse(raw_poster)
+            if parsed_img.scheme == "https" and (parsed_img.hostname or "").lower() in ALLOWED_TICKETNEW_IMAGE_HOSTS:
+                poster_url = f"/api/ticketnew/image?url={urllib.parse.quote(raw_poster, safe='')}"
+            else:
+                poster_url = raw_poster
+
+        release_date = release_by_content.get(mv.get("contentId"), "")
+        is_new = bool(mv.get("isNew")) or _is_recent_release(release_date, active_date)
+        scrn_fmt = str(mv.get("scrnFmt") or "2D").strip() or "2D"
+
+        movies_out.append(
+            {
+                "ticketNewId": mid,
+                "contentId": mv.get("contentId"),
+                "title": title,
+                "language": resolve_language_name(mv.get("lang")) if len(str(mv.get("lang") or "")) <= 3 else str(mv.get("lang") or ""),
+                "format": scrn_fmt,
+                "certification": str(mv.get("censor") or "").strip(),
+                "runtime": runtime_str,
+                "genres": [str(g) for g in (mv.get("grn") or []) if g][:3],
+                "isNew": is_new,
+                "showTag": "new" if is_new else "",
+                "releaseDate": release_date,
+                "posterUrl": poster_url,
+                "rawPosterUrl": raw_poster,
+                "timings": timings,
+                "screens": screens,
+            }
+        )
+
+    movies_out.sort(key=lambda item: (-len(item["timings"]), 0 if item["isNew"] else 1, item["title"].lower()))
+    total_showtimes = sum(len(m["timings"]) for m in movies_out)
+
+    schedule_from = available_dates[0] if available_dates else active_date
+    schedule_to = available_dates[-1] if len(available_dates) > 1 else ""
+
+    return {
+        "cinema": {
+            "id": str(cinema_info.get("id") or cinema_id),
+            "name": str(cinema_info.get("name") or "Grand Cinemas, Karnur Bus Stop, Hosur"),
+            "address": str(cinema_info.get("address") or ""),
+            "logoUrl": str(cinema_info.get("cinemaLogoUrl") or ""),
+        },
+        "activeDate": active_date,
+        "availableDates": available_dates,
+        "scheduleRange": {
+            "fromDate": schedule_from,
+            "toDate": schedule_to,
+        },
+        "movies": movies_out,
+        "totalShowtimes": total_showtimes,
+        "sourceUrl": f"{GRAND_TICKETNEW_URL}?fromdate={active_date}" if active_date else GRAND_TICKETNEW_URL,
+    }
+
+
+LANGUAGE_CODES_BY_NAME = {name.lower(): code for code, name in LANGUAGE_NAMES.items()}
+
+
+def fetch_tmdb_movie_details_payload(movie_id: str | int, api_key: str) -> dict[str, Any]:
+    """Fetch and normalize TMDB movie details, posters, and 16:9 backdrops."""
+    details = tmdb_request(
+        f"/movie/{movie_id}",
+        api_key,
+        {
+            "append_to_response": "images,release_dates",
+            "include_image_language": "en,null",
+        },
+    )
+    posters_raw = details.get("images", {}).get("posters", [])
+    seen_paths: set[str] = set()
+    posters: list[dict[str, Any]] = []
+    primary_path = details.get("poster_path")
+    if primary_path:
+        seen_paths.add(primary_path)
+        posters.append(
+            {
+                "path": primary_path,
+                "thumbUrl": f"/api/tmdb/image?path={urllib.parse.quote(primary_path)}&size=w342",
+                "url": f"/api/tmdb/image?path={urllib.parse.quote(primary_path)}&size=w780",
+                "lang": "primary",
+                "aspectRatio": 0.67,
+            }
+        )
+    for p in posters_raw:
+        p_path = p.get("file_path")
+        if p_path and p_path not in seen_paths:
+            seen_paths.add(p_path)
+            posters.append(
+                {
+                    "path": p_path,
+                    "thumbUrl": f"/api/tmdb/image?path={urllib.parse.quote(p_path)}&size=w342",
+                    "url": f"/api/tmdb/image?path={urllib.parse.quote(p_path)}&size=w780",
+                    "lang": p.get("iso_639_1") or "none",
+                    "aspectRatio": round(float(p.get("aspect_ratio") or 0.67), 2),
+                }
+            )
+        if len(posters) >= 18:
+            break
+
+    backdrops_raw = details.get("images", {}).get("backdrops", [])
+    seen_backdrop_paths: set[str] = set()
+    backdrops: list[dict[str, Any]] = []
+    primary_backdrop = details.get("backdrop_path")
+    if primary_backdrop:
+        seen_backdrop_paths.add(primary_backdrop)
+        backdrops.append(
+            {
+                "path": primary_backdrop,
+                "thumbUrl": f"/api/tmdb/image?path={urllib.parse.quote(primary_backdrop)}&size=w500",
+                "url": f"/api/tmdb/image?path={urllib.parse.quote(primary_backdrop)}&size=w1280",
+                "lang": "primary",
+                "aspectRatio": 1.78,
+            }
+        )
+    for b in backdrops_raw:
+        b_path = b.get("file_path")
+        if b_path and b_path not in seen_backdrop_paths:
+            seen_backdrop_paths.add(b_path)
+            backdrops.append(
+                {
+                    "path": b_path,
+                    "thumbUrl": f"/api/tmdb/image?path={urllib.parse.quote(b_path)}&size=w500",
+                    "url": f"/api/tmdb/image?path={urllib.parse.quote(b_path)}&size=w1280",
+                    "lang": b.get("iso_639_1") or "none",
+                    "aspectRatio": round(float(b.get("aspect_ratio") or 1.78), 2),
+                }
+            )
+        if len(backdrops) >= 18:
+            break
+
+    runtime = details.get("runtime") or 0
+    runtime_str = f"{runtime // 60}h {runtime % 60}m" if runtime > 0 else ""
+    genres = [g.get("name") for g in details.get("genres", []) if g.get("name")][:2]
+    return {
+        "id": details.get("id"),
+        "title": details.get("title") or "Untitled",
+        "year": (details.get("release_date") or "")[:4],
+        "language": resolve_language_name(details.get("original_language")),
+        "runtime": runtime_str,
+        "certification": extract_certification(details),
+        "genres": genres,
+        "posters": posters,
+        "backdrops": backdrops,
+    }
+
+
+def _normalize_title_key(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", (text or "").lower())
+
+
+def _score_tmdb_candidate(
+    candidate: dict[str, Any],
+    query_title: str,
+    target_lang_code: str,
+    target_release_date: str,
+    active_date: str,
+) -> float:
+    norm_query = _normalize_title_key(query_title)
+    cand_title = str(candidate.get("title") or "")
+    cand_orig = str(candidate.get("original_title") or "")
+    norm_cand = _normalize_title_key(cand_title)
+    norm_orig = _normalize_title_key(cand_orig)
+
+    score = 0.0
+    if norm_query and (norm_cand == norm_query or norm_orig == norm_query):
+        score += 100.0
+    elif norm_query and (
+        norm_query in norm_cand or norm_cand in norm_query or norm_query in norm_orig or norm_orig in norm_query
+    ):
+        score += 45.0
+    else:
+        q_words = set(re.findall(r"[a-z0-9]+", query_title.lower()))
+        c_words = set(re.findall(r"[a-z0-9]+", f"{cand_title} {cand_orig}".lower()))
+        overlap = len(q_words & c_words)
+        if overlap == 0:
+            return -100.0
+        score += overlap * 20.0
+
+    if not candidate.get("poster_path"):
+        score -= 60.0
+    else:
+        score += 25.0
+
+    if target_lang_code and str(candidate.get("original_language") or "").lower() == target_lang_code:
+        score += 35.0
+
+    cand_year_str = str(candidate.get("release_date") or "")[:4]
+    ref_year_str = (target_release_date or active_date or "")[:4]
+    if cand_year_str.isdigit() and ref_year_str.isdigit():
+        diff = abs(int(cand_year_str) - int(ref_year_str))
+        if diff == 0:
+            score += 40.0
+        elif diff <= 2:
+            score += 20.0
+        elif diff >= 6:
+            score -= 15.0
+
+    score += min(10.0, float(candidate.get("popularity") or 0) * 0.15)
+    return score
+
+
+def _enrich_single_ticketnew_movie(
+    movie: dict[str, Any],
+    api_key: str,
+    active_date: str,
+) -> dict[str, Any]:
+    out = dict(movie)
+    out.setdefault("tmdbId", None)
+    out.setdefault("posters", [])
+    out.setdefault("backdrops", [])
+    out["posterSource"] = "ticketnew"
+
+    if not api_key:
+        return out
+
+    title = str(movie.get("title") or "").strip()
+    if not title:
+        return out
+
+    target_lang = LANGUAGE_CODES_BY_NAME.get(str(movie.get("language") or "").strip().lower(), "")
+    target_rel = str(movie.get("releaseDate") or "")
+
+    queries = [title]
+    if ":" in title:
+        left, right = [part.strip() for part in title.split(":", 1)]
+        if len(left) >= 4:
+            queries.append(left)
+        if len(right) >= 5:
+            queries.append(right)
+
+    best_cand: dict[str, Any] | None = None
+    best_score = -1.0
+
+    for q in queries:
+        try:
+            search_data = tmdb_request(
+                "/search/movie",
+                api_key,
+                {"query": q, "include_adult": "false", "language": "en-US"},
+            )
+        except (PermissionError, RuntimeError, ConnectionError):
+            return out
+
+        for cand in (search_data.get("results") or [])[:10]:
+            sc = _score_tmdb_candidate(cand, title, target_lang, target_rel, active_date)
+            if sc > best_score:
+                best_score = sc
+                best_cand = cand
+        if best_score >= 120.0:
+            break
+
+    if not best_cand or best_score < 60.0 or not best_cand.get("poster_path"):
+        return out
+
+    try:
+        details = fetch_tmdb_movie_details_payload(best_cand["id"], api_key)
+    except (PermissionError, RuntimeError, ConnectionError):
+        return out
+
+    posters = details.get("posters") or []
+    tmdb_poster_url = (
+        posters[0]["url"]
+        if posters
+        else f"/api/tmdb/image?path={urllib.parse.quote(best_cand['poster_path'])}&size=w780"
+    )
+    out["tmdbId"] = details.get("id")
+    out["posterUrl"] = tmdb_poster_url
+    out["posters"] = posters
+    out["backdrops"] = details.get("backdrops") or []
+    out["posterSource"] = "tmdb"
+    if not out.get("runtime") and details.get("runtime"):
+        out["runtime"] = details["runtime"]
+    if not out.get("certification") and details.get("certification"):
+        out["certification"] = details["certification"]
+    return out
+
+
+def enrich_ticketnew_schedule_with_tmdb(schedule: dict[str, Any], api_key: str) -> dict[str, Any]:
+    """Resolve TMDB movie posters/metadata for TicketNew titles, keeping TicketNew fallback on miss."""
+    movies = schedule.get("movies") or []
+    if not movies:
+        return schedule
+
+    active_date = str(schedule.get("activeDate") or "")
+    if not api_key:
+        for m in movies:
+            m.setdefault("tmdbId", None)
+            m.setdefault("posters", [])
+            m.setdefault("backdrops", [])
+            m["posterSource"] = "ticketnew"
+        schedule["tmdbMatchedCount"] = 0
+        schedule["ticketNewFallbackCount"] = len(movies)
+        return schedule
+
+    with ThreadPoolExecutor(max_workers=min(6, len(movies))) as pool:
+        enriched = list(pool.map(lambda mv: _enrich_single_ticketnew_movie(mv, api_key, active_date), movies))
+
+    tmdb_hits = sum(1 for m in enriched if m.get("posterSource") == "tmdb")
+    schedule["movies"] = enriched
+    schedule["tmdbMatchedCount"] = tmdb_hits
+    schedule["ticketNewFallbackCount"] = len(enriched) - tmdb_hits
+    return schedule
+
+
+def scrape_grand_ticketnew_schedule(
+    requested_date: str | None = None,
+    timeout: float = 15.0,
+    tmdb_api_key: str = "",
+) -> dict[str, Any]:
+    """Fetch and parse Grand Cinemas Hosur live showtimes from TicketNew."""
+    cleaned_date = (requested_date or "").strip() or None
+    if cleaned_date and not re.match(r"^\d{4}-\d{2}-\d{2}$", cleaned_date):
+        raise ValueError("Invalid date format. Expected YYYY-MM-DD.")
+
+    url = GRAND_TICKETNEW_URL
+    if cleaned_date:
+        url = f"{GRAND_TICKETNEW_URL}?{urllib.parse.urlencode({'fromdate': cleaned_date})}"
+
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            html = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"TicketNew HTTP {exc.code}") from exc
+    except urllib.error.URLError as exc:
+        raise ConnectionError(f"Could not reach TicketNew: {exc.reason}") from exc
+
+    match = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
+    if not match:
+        raise RuntimeError("Could not find TicketNew schedule payload on page.")
+    try:
+        next_data = json.loads(match.group(1))
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("Invalid JSON payload returned by TicketNew.") from exc
+
+    parsed = parse_ticketnew_next_data(next_data, requested_date=cleaned_date)
+    return enrich_ticketnew_schedule_with_tmdb(parsed, tmdb_api_key)
+
+
 def normalize_movie_summary(item: dict[str, Any]) -> dict[str, Any]:
     """Normalize a TMDB search/now-playing movie object for the frontend."""
     poster_path = item.get("poster_path")
@@ -340,6 +1021,18 @@ def extract_certification(details: dict[str, Any]) -> str:
     return ""
 
 
+def get_preset_owner(preset: dict[str, Any]) -> str:
+    """Return owning cinema id for a preset (falling back to preset id for built-ins)."""
+    return str(preset.get("owner") or preset.get("id") or "").strip()
+
+
+def filter_presets_for_scope(presets: list[dict[str, Any]], scope: str | None) -> list[dict[str, Any]]:
+    """Return presets visible to the active auth scope ('*' sees all)."""
+    if not scope or scope == "*":
+        return presets
+    return [p for p in presets if get_preset_owner(p) == scope]
+
+
 def read_presets_store() -> list[dict[str, Any]]:
     """Read saved theater/schedule presets from disk."""
     if not PRESETS_PATH.is_file():
@@ -367,6 +1060,12 @@ def _extract_template_payload(parsed: Any) -> dict[str, Any]:
     return payload
 
 
+def _extract_template_owner(parsed: Any) -> str:
+    if isinstance(parsed, dict):
+        return str(parsed.get("owner") or "").strip()
+    return ""
+
+
 def _sanitize_template_filename(raw_name: str) -> str:
     stem = Path(raw_name.strip()).stem if raw_name.strip() else "template"
     clean_stem = re.sub(r"[^a-zA-Z0-9._-]+", "-", stem).strip(".-") or "template"
@@ -381,8 +1080,8 @@ def _template_display_name(filename: str, payload: dict[str, Any]) -> str:
     return theater or Path(filename).stem
 
 
-def list_templates() -> list[dict[str, Any]]:
-    """List valid .json templates in the template/ folder, putting template.json first."""
+def list_templates(owner_scope: str | None = None) -> list[dict[str, Any]]:
+    """List valid .json templates in the template/ folder, filtered by owner_scope when scoped."""
     TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
     entries: list[dict[str, Any]] = []
     for p in TEMPLATE_DIR.iterdir():
@@ -391,6 +1090,9 @@ def list_templates() -> list[dict[str, Any]]:
         try:
             raw = json.loads(p.read_text(encoding="utf-8"))
             payload = _extract_template_payload(raw)
+            owner = _extract_template_owner(raw)
+            if owner_scope and owner_scope != "*" and owner != owner_scope:
+                continue
             entries.append(
                 {
                     "filename": p.name,
@@ -405,7 +1107,7 @@ def list_templates() -> list[dict[str, Any]]:
     return entries
 
 
-def load_template_file(filename: str) -> dict[str, Any]:
+def load_template_file(filename: str, owner_scope: str | None = None) -> dict[str, Any]:
     """Load and parse a specific template .json file from template/."""
     if not TEMPLATE_FILENAME_RE.match(filename):
         raise ValueError("Invalid template filename.")
@@ -413,6 +1115,9 @@ def load_template_file(filename: str) -> dict[str, Any]:
     if target.parent != TEMPLATE_DIR.resolve() or not target.is_file():
         raise FileNotFoundError(f"Template '{filename}' not found.")
     raw = json.loads(target.read_text(encoding="utf-8"))
+    owner = _extract_template_owner(raw)
+    if owner_scope and owner_scope != "*" and owner != owner_scope:
+        raise PermissionError("You do not have permission to access this template.")
     payload = _extract_template_payload(raw)
     return {
         "filename": target.name,
@@ -421,7 +1126,7 @@ def load_template_file(filename: str) -> dict[str, Any]:
     }
 
 
-def save_template_file(raw_filename: str, raw_json: Any) -> dict[str, Any]:
+def save_template_file(raw_filename: str, raw_json: Any, owner_scope: str | None = None) -> dict[str, Any]:
     """Validate and store an uploaded/saved .json template directly inside template/."""
     TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
     filename = _sanitize_template_filename(raw_filename)
@@ -431,11 +1136,24 @@ def save_template_file(raw_filename: str, raw_json: Any) -> dict[str, Any]:
     if target.parent != TEMPLATE_DIR.resolve():
         raise ValueError("Invalid template path.")
 
-    wrapped = {
+    if target.is_file() and owner_scope and owner_scope != "*":
+        try:
+            existing_raw = json.loads(target.read_text(encoding="utf-8"))
+            existing_owner = _extract_template_owner(existing_raw)
+            if existing_owner != owner_scope:
+                stem = Path(filename).stem
+                filename = _sanitize_template_filename(f"{owner_scope}--{stem}")
+                target = (TEMPLATE_DIR / filename).resolve()
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    wrapped: dict[str, Any] = {
         "app": "CineScheduleStudio",
         "version": 1,
         "preset": payload,
     }
+    if owner_scope and owner_scope != "*":
+        wrapped["owner"] = owner_scope
     target.write_text(json.dumps(wrapped, indent=2), encoding="utf-8")
     return {
         "filename": filename,
@@ -444,13 +1162,20 @@ def save_template_file(raw_filename: str, raw_json: Any) -> dict[str, Any]:
     }
 
 
-def delete_template_file(filename: str) -> None:
+def delete_template_file(filename: str, owner_scope: str | None = None) -> None:
     """Delete a .json template from template/."""
     if not TEMPLATE_FILENAME_RE.match(filename):
         raise ValueError("Invalid template filename.")
     target = (TEMPLATE_DIR / filename).resolve()
     if target.parent != TEMPLATE_DIR.resolve() or not target.is_file():
         raise FileNotFoundError(f"Template '{filename}' not found.")
+    if owner_scope and owner_scope != "*":
+        try:
+            raw = json.loads(target.read_text(encoding="utf-8"))
+            if _extract_template_owner(raw) != owner_scope:
+                raise PermissionError("You do not have permission to delete this template.")
+        except (OSError, json.JSONDecodeError) as exc:
+            raise PermissionError("You do not have permission to delete this template.") from exc
     target.unlink()
 
 
@@ -482,6 +1207,31 @@ def _bytes_response(
         ("Cache-Control", cache_control),
     ]
     return int(status), headers, data
+
+
+def _public_cinema_meta(meta: dict[str, Any] | None) -> dict[str, str] | None:
+    if not meta:
+        return None
+    return {
+        "id": str(meta.get("id") or ""),
+        "name": str(meta.get("name") or ""),
+        "subtitle": str(meta.get("subtitle") or ""),
+        "slug": str(meta.get("slug") or meta.get("id") or ""),
+    }
+
+
+def _serve_cinema_index(cinema_meta: dict[str, Any]) -> tuple[int, list[tuple[str, str]], bytes]:
+    target = (STATIC_DIR / "index.html").resolve()
+    if not target.is_file():
+        return _json_response({"error": "File not found"}, HTTPStatus.NOT_FOUND)
+    html = target.read_text(encoding="utf-8")
+    ctx_json = json.dumps(_public_cinema_meta(cinema_meta)).replace("</", "<\\/")
+    injection = f"<script>window.__CINEMA_CONTEXT__ = {ctx_json};</script>\n</head>"
+    if "</head>" in html:
+        html = html.replace("</head>", injection, 1)
+    else:
+        html = f"<script>window.__CINEMA_CONTEXT__ = {ctx_json};</script>\n{html}"
+    return _bytes_response(html.encode("utf-8"), "text/html; charset=utf-8", cache_control="no-cache")
 
 
 def _serve_static_file(rel_path: str) -> tuple[int, list[tuple[str, str]], bytes]:
@@ -527,6 +1277,7 @@ def dispatch_request(
     req_headers = headers or {}
     query = urllib.parse.parse_qs(query_string)
     upper_method = method.upper()
+    requested_cinema = (query.get("cinema") or [""])[0].strip() or _get_header(req_headers, "X-Cinema-Scope")
 
     if upper_method == "GET":
         if path == "/":
@@ -534,46 +1285,117 @@ def dispatch_request(
         if path.startswith("/static/"):
             return _serve_static_file(path[len("/static/") :])
 
+        cinema_route_meta = resolve_cinema(path)
+        if cinema_route_meta is not None:
+            return _serve_cinema_index(cinema_route_meta)
+
         if path == "/api/health":
             return _json_response({"status": "ok"})
 
         if path == "/api/auth/status":
-            pw = get_effective_app_password()
-            return _json_response(
-                {
-                    "passwordRequired": bool(pw),
-                    "authenticated": is_request_authenticated(req_headers),
-                }
+            pw_required, authenticated, _, cinema_meta = resolve_request_auth(
+                req_headers,
+                requested_cinema=requested_cinema,
             )
+            payload: dict[str, Any] = {
+                "passwordRequired": pw_required,
+                "authenticated": authenticated,
+            }
+            if cinema_meta is not None:
+                payload["cinema"] = _public_cinema_meta(cinema_meta)
+            return _json_response(payload)
 
     if upper_method == "POST":
         if path == "/api/auth/login":
-            expected = get_effective_app_password()
-            if not expected:
-                return _json_response({"ok": True, "authenticated": True, "passwordRequired": False})
             try:
-                body = _parse_json_body(raw_body)
+                body = _parse_json_body(raw_body) if raw_body else {}
             except (ValueError, json.JSONDecodeError) as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+
+            login_cinema = str(body.get("cinema") or requested_cinema or "").strip() or None
+            if login_cinema:
+                cinema_meta = resolve_cinema(login_cinema)
+                if cinema_meta is None:
+                    return _json_response({"ok": False, "error": "Unknown cinema endpoint."}, HTTPStatus.NOT_FOUND)
+                cid = cinema_meta["id"]
+                expected = get_cinema_password(cid)
+                if not expected:
+                    return _json_response(
+                        {
+                            "ok": True,
+                            "authenticated": True,
+                            "passwordRequired": False,
+                            "cinema": _public_cinema_meta(cinema_meta),
+                        }
+                    )
+                submitted = str(body.get("password") or "")
+                if not hmac.compare_digest(submitted.encode("utf-8"), expected.encode("utf-8")):
+                    return _json_response({"ok": False, "error": "Incorrect password."}, HTTPStatus.UNAUTHORIZED)
+                token = _issue_session_token(expected, scope=cid)
+                return _json_response(
+                    {
+                        "ok": True,
+                        "authenticated": True,
+                        "passwordRequired": True,
+                        "cinema": _public_cinema_meta(cinema_meta),
+                    },
+                    HTTPStatus.OK,
+                    extra_headers=[_session_cookie_header(token, SESSION_TTL_SECONDS, _session_cookie_name(cid))],
+                )
+
+            master_pw = get_effective_app_password()
+            any_cinema_pw = has_any_cinema_password()
+            if not master_pw and not any_cinema_pw:
+                return _json_response({"ok": True, "authenticated": True, "passwordRequired": False})
+
             submitted = str(body.get("password") or "")
-            if not hmac.compare_digest(submitted.encode("utf-8"), expected.encode("utf-8")):
-                return _json_response({"ok": False, "error": "Incorrect password."}, HTTPStatus.UNAUTHORIZED)
-            token = _issue_session_token(expected)
-            return _json_response(
-                {"ok": True, "authenticated": True, "passwordRequired": True},
-                HTTPStatus.OK,
-                extra_headers=[_session_cookie_header(token, SESSION_TTL_SECONDS)],
-            )
+            if master_pw and hmac.compare_digest(submitted.encode("utf-8"), master_pw.encode("utf-8")):
+                token = _issue_session_token(master_pw, scope="*")
+                return _json_response(
+                    {"ok": True, "authenticated": True, "passwordRequired": True},
+                    HTTPStatus.OK,
+                    extra_headers=[_session_cookie_header(token, SESSION_TTL_SECONDS, SESSION_COOKIE_NAME)],
+                )
+
+            for cid, meta in get_cinema_registry().items():
+                cpw = get_cinema_password(cid)
+                if cpw and hmac.compare_digest(submitted.encode("utf-8"), cpw.encode("utf-8")):
+                    token = _issue_session_token(cpw, scope=cid)
+                    return _json_response(
+                        {
+                            "ok": True,
+                            "authenticated": True,
+                            "passwordRequired": True,
+                            "cinema": _public_cinema_meta(meta),
+                        },
+                        HTTPStatus.OK,
+                        extra_headers=[_session_cookie_header(token, SESSION_TTL_SECONDS, SESSION_COOKIE_NAME)],
+                    )
+
+            return _json_response({"ok": False, "error": "Incorrect password."}, HTTPStatus.UNAUTHORIZED)
 
         if path == "/api/auth/logout":
+            cinema_meta = resolve_cinema(requested_cinema) if requested_cinema else None
+            cookie_name = _session_cookie_name(cinema_meta["id"] if cinema_meta else None)
             return _json_response(
                 {"ok": True, "authenticated": False},
                 HTTPStatus.OK,
-                extra_headers=[_session_cookie_header("", 0)],
+                extra_headers=[_session_cookie_header("", 0, cookie_name)],
             )
 
-    if path.startswith("/api/") and not is_request_authenticated(req_headers):
-        return _json_response({"error": "Authentication required", "code": "AUTH_REQUIRED"}, HTTPStatus.UNAUTHORIZED)
+    if path.startswith("/api/"):
+        _, authenticated, active_scope, _ = resolve_request_auth(req_headers, requested_cinema=requested_cinema)
+        if not authenticated and path in ("/api/tmdb/image", "/api/ticketnew/image"):
+            for cid in get_cinema_registry():
+                _, cinema_auth, _, _ = resolve_request_auth(req_headers, requested_cinema=cid)
+                if cinema_auth:
+                    authenticated = True
+                    active_scope = cid
+                    break
+        if not authenticated:
+            return _json_response({"error": "Authentication required", "code": "AUTH_REQUIRED"}, HTTPStatus.UNAUTHORIZED)
+    else:
+        active_scope = "*"
 
     if upper_method == "GET":
 
@@ -591,12 +1413,15 @@ def dispatch_request(
             page = (query.get("page") or ["1"])[0]
             if not q:
                 return _json_response({"results": [], "totalResults": 0})
-            api_key = get_effective_tmdb_key(_get_header(req_headers, "X-TMDB-Key"))
+            req_tmdb_key = _get_header(req_headers, "X-TMDB-Key")
             try:
-                data = tmdb_request(
-                    "/search/movie",
-                    api_key,
-                    {"query": q, "page": page, "include_adult": "false", "language": "en-US"},
+                data = _call_tmdb_with_fallback(
+                    req_tmdb_key,
+                    lambda k: tmdb_request(
+                        "/search/movie",
+                        k,
+                        {"query": q, "page": page, "include_adult": "false", "language": "en-US"},
+                    ),
                 )
                 results = [normalize_movie_summary(item) for item in data.get("results", [])]
                 return _json_response(
@@ -610,119 +1435,41 @@ def dispatch_request(
             except PermissionError as exc:
                 return _json_response({"error": str(exc), "code": "NO_API_KEY"}, HTTPStatus.UNAUTHORIZED)
             except (RuntimeError, ConnectionError) as exc:
-                return _json_response({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
+                return _json_response(_tmdb_error_payload(exc), HTTPStatus.BAD_GATEWAY)
 
         if path == "/api/tmdb/now-playing":
             page = (query.get("page") or ["1"])[0]
-            api_key = get_effective_tmdb_key(_get_header(req_headers, "X-TMDB-Key"))
+            req_tmdb_key = _get_header(req_headers, "X-TMDB-Key")
             try:
-                data = tmdb_request(
-                    "/movie/now_playing",
-                    api_key,
-                    {"page": page, "language": "en-US"},
+                data = _call_tmdb_with_fallback(
+                    req_tmdb_key,
+                    lambda k: tmdb_request(
+                        "/movie/now_playing",
+                        k,
+                        {"page": page, "language": "en-US"},
+                    ),
                 )
                 results = [normalize_movie_summary(item) for item in data.get("results", [])]
                 return _json_response({"results": results})
             except PermissionError as exc:
                 return _json_response({"error": str(exc), "code": "NO_API_KEY"}, HTTPStatus.UNAUTHORIZED)
             except (RuntimeError, ConnectionError) as exc:
-                return _json_response({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
+                return _json_response(_tmdb_error_payload(exc), HTTPStatus.BAD_GATEWAY)
 
         movie_match = re.match(r"^/api/tmdb/movie/(\d+)$", path)
         if movie_match:
             movie_id = movie_match.group(1)
-            api_key = get_effective_tmdb_key(_get_header(req_headers, "X-TMDB-Key"))
+            req_tmdb_key = _get_header(req_headers, "X-TMDB-Key")
             try:
-                details = tmdb_request(
-                    f"/movie/{movie_id}",
-                    api_key,
-                    {
-                        "append_to_response": "images,release_dates",
-                        "include_image_language": "en,null",
-                    },
+                payload = _call_tmdb_with_fallback(
+                    req_tmdb_key,
+                    lambda k: fetch_tmdb_movie_details_payload(movie_id, k),
                 )
-                posters_raw = details.get("images", {}).get("posters", [])
-                seen_paths: set[str] = set()
-                posters: list[dict[str, Any]] = []
-                primary_path = details.get("poster_path")
-                if primary_path:
-                    seen_paths.add(primary_path)
-                    posters.append(
-                        {
-                            "path": primary_path,
-                            "thumbUrl": f"/api/tmdb/image?path={urllib.parse.quote(primary_path)}&size=w342",
-                            "url": f"/api/tmdb/image?path={urllib.parse.quote(primary_path)}&size=w780",
-                            "lang": "primary",
-                            "aspectRatio": 0.67,
-                        }
-                    )
-                for p in posters_raw:
-                    p_path = p.get("file_path")
-                    if p_path and p_path not in seen_paths:
-                        seen_paths.add(p_path)
-                        posters.append(
-                            {
-                                "path": p_path,
-                                "thumbUrl": f"/api/tmdb/image?path={urllib.parse.quote(p_path)}&size=w342",
-                                "url": f"/api/tmdb/image?path={urllib.parse.quote(p_path)}&size=w780",
-                                "lang": p.get("iso_639_1") or "none",
-                                "aspectRatio": round(float(p.get("aspect_ratio") or 0.67), 2),
-                            }
-                        )
-                    if len(posters) >= 18:
-                        break
-
-                backdrops_raw = details.get("images", {}).get("backdrops", [])
-                seen_backdrop_paths: set[str] = set()
-                backdrops: list[dict[str, Any]] = []
-                primary_backdrop = details.get("backdrop_path")
-                if primary_backdrop:
-                    seen_backdrop_paths.add(primary_backdrop)
-                    backdrops.append(
-                        {
-                            "path": primary_backdrop,
-                            "thumbUrl": f"/api/tmdb/image?path={urllib.parse.quote(primary_backdrop)}&size=w500",
-                            "url": f"/api/tmdb/image?path={urllib.parse.quote(primary_backdrop)}&size=w1280",
-                            "lang": "primary",
-                            "aspectRatio": 1.78,
-                        }
-                    )
-                for b in backdrops_raw:
-                    b_path = b.get("file_path")
-                    if b_path and b_path not in seen_backdrop_paths:
-                        seen_backdrop_paths.add(b_path)
-                        backdrops.append(
-                            {
-                                "path": b_path,
-                                "thumbUrl": f"/api/tmdb/image?path={urllib.parse.quote(b_path)}&size=w500",
-                                "url": f"/api/tmdb/image?path={urllib.parse.quote(b_path)}&size=w1280",
-                                "lang": b.get("iso_639_1") or "none",
-                                "aspectRatio": round(float(b.get("aspect_ratio") or 1.78), 2),
-                            }
-                        )
-                    if len(backdrops) >= 18:
-                        break
-
-                runtime = details.get("runtime") or 0
-                runtime_str = f"{runtime // 60}h {runtime % 60}m" if runtime > 0 else ""
-                genres = [g.get("name") for g in details.get("genres", []) if g.get("name")][:2]
-                return _json_response(
-                    {
-                        "id": details.get("id"),
-                        "title": details.get("title") or "Untitled",
-                        "year": (details.get("release_date") or "")[:4],
-                        "language": resolve_language_name(details.get("original_language")),
-                        "runtime": runtime_str,
-                        "certification": extract_certification(details),
-                        "genres": genres,
-                        "posters": posters,
-                        "backdrops": backdrops,
-                    }
-                )
+                return _json_response(payload)
             except PermissionError as exc:
                 return _json_response({"error": str(exc), "code": "NO_API_KEY"}, HTTPStatus.UNAUTHORIZED)
             except (RuntimeError, ConnectionError) as exc:
-                return _json_response({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
+                return _json_response(_tmdb_error_payload(exc), HTTPStatus.BAD_GATEWAY)
 
         if path == "/api/tmdb/image":
             img_path = (query.get("path") or [""])[0]
@@ -735,16 +1482,43 @@ def dispatch_request(
             except (RuntimeError, ConnectionError) as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
 
+        if path == "/api/ticketnew/schedule":
+            if active_scope not in ("grand-cinemas", "*"):
+                return _json_response(
+                    {"error": "TicketNew sync is only enabled for Grand Cinemas."},
+                    HTTPStatus.FORBIDDEN,
+                )
+            date_param = (query.get("date") or [""])[0].strip() or None
+            tmdb_key = get_effective_tmdb_key(_get_header(req_headers, "X-TMDB-Key"))
+            try:
+                schedule = scrape_grand_ticketnew_schedule(requested_date=date_param, tmdb_api_key=tmdb_key)
+                return _json_response(schedule)
+            except ValueError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            except (RuntimeError, ConnectionError) as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
+
+        if path == "/api/ticketnew/image":
+            img_url = (query.get("url") or [""])[0]
+            try:
+                data, content_type = fetch_ticketnew_image(img_url)
+                return _bytes_response(data, content_type, cache_control="public, max-age=86400")
+            except ValueError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            except (RuntimeError, ConnectionError) as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
+
         if path == "/api/presets":
-            return _json_response({"presets": read_presets_store()})
+            visible_presets = filter_presets_for_scope(read_presets_store(), active_scope)
+            return _json_response({"presets": visible_presets})
 
         if path == "/api/templates":
-            templates = list_templates()
+            templates = list_templates(owner_scope=active_scope)
             first_template = None
             if templates:
                 try:
-                    first_template = load_template_file(templates[0]["filename"])
-                except (FileNotFoundError, ValueError, json.JSONDecodeError):
+                    first_template = load_template_file(templates[0]["filename"], owner_scope=active_scope)
+                except (FileNotFoundError, PermissionError, ValueError, json.JSONDecodeError):
                     first_template = None
             return _json_response({"templates": templates, "firstTemplate": first_template})
 
@@ -752,9 +1526,11 @@ def dispatch_request(
         if tpl_match:
             filename = urllib.parse.unquote(tpl_match.group(1))
             try:
-                return _json_response(load_template_file(filename))
+                return _json_response(load_template_file(filename, owner_scope=active_scope))
             except FileNotFoundError as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+            except PermissionError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.FORBIDDEN)
             except (ValueError, json.JSONDecodeError) as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
@@ -787,15 +1563,42 @@ def dispatch_request(
                 if not name or not isinstance(payload, dict):
                     return _json_response({"error": "Preset name and data object are required."}, HTTPStatus.BAD_REQUEST)
                 presets = read_presets_store()
-                preset_id = str(body.get("id") or re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "preset")
-                existing_idx = next((i for i, p in enumerate(presets) if p.get("id") == preset_id), None)
-                entry = {"id": preset_id, "name": name, "data": payload}
+                explicit_id = str(body.get("id") or "").strip()
+                base_slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "preset"
+
+                if active_scope and active_scope != "*":
+                    if explicit_id:
+                        preset_id = explicit_id
+                        existing_idx = next((i for i, p in enumerate(presets) if p.get("id") == preset_id), None)
+                        if existing_idx is not None and get_preset_owner(presets[existing_idx]) != active_scope:
+                            return _json_response(
+                                {"error": "You do not have permission to modify this preset."},
+                                HTTPStatus.FORBIDDEN,
+                            )
+                    else:
+                        preset_id = base_slug if base_slug == active_scope else f"{active_scope}--{base_slug}"
+                        existing_idx = next((i for i, p in enumerate(presets) if p.get("id") == preset_id), None)
+                    entry: dict[str, Any] = {"id": preset_id, "name": name, "owner": active_scope, "data": payload}
+                else:
+                    preset_id = explicit_id or base_slug
+                    existing_idx = next((i for i, p in enumerate(presets) if p.get("id") == preset_id), None)
+                    owner_val = str(
+                        body.get("owner")
+                        or (presets[existing_idx].get("owner") if existing_idx is not None else "")
+                        or ""
+                    ).strip()
+                    entry = {"id": preset_id, "name": name, "data": payload}
+                    if owner_val:
+                        entry["owner"] = owner_val
+
                 if existing_idx is not None:
                     presets[existing_idx] = entry
                 else:
                     presets.insert(0, entry)
-                write_presets_store(presets[:25])
-                return _json_response({"ok": True, "preset": entry, "presets": presets[:25]})
+                presets = presets[:100]
+                write_presets_store(presets)
+                visible_presets = filter_presets_for_scope(presets, active_scope)
+                return _json_response({"ok": True, "preset": entry, "presets": visible_presets})
             except ValueError as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
@@ -806,8 +1609,10 @@ def dispatch_request(
                 raw_content = body.get("content") if "content" in body else body.get("data")
                 if raw_content is None:
                     return _json_response({"error": "Template content or data is required."}, HTTPStatus.BAD_REQUEST)
-                saved = save_template_file(filename, raw_content)
-                return _json_response({"ok": True, "template": saved, "templates": list_templates()})
+                saved = save_template_file(filename, raw_content, owner_scope=active_scope)
+                return _json_response(
+                    {"ok": True, "template": saved, "templates": list_templates(owner_scope=active_scope)}
+                )
             except (ValueError, json.JSONDecodeError) as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
@@ -817,18 +1622,29 @@ def dispatch_request(
         preset_match = re.match(r"^/api/presets/([a-zA-Z0-9_-]+)$", path)
         if preset_match:
             preset_id = preset_match.group(1)
-            presets = [p for p in read_presets_store() if p.get("id") != preset_id]
+            all_presets = read_presets_store()
+            target_preset = next((p for p in all_presets if p.get("id") == preset_id), None)
+            if target_preset is not None and active_scope and active_scope != "*":
+                if get_preset_owner(target_preset) != active_scope:
+                    return _json_response(
+                        {"error": "You do not have permission to delete this preset."},
+                        HTTPStatus.FORBIDDEN,
+                    )
+            presets = [p for p in all_presets if p.get("id") != preset_id]
             write_presets_store(presets)
-            return _json_response({"ok": True, "presets": presets})
+            visible_presets = filter_presets_for_scope(presets, active_scope)
+            return _json_response({"ok": True, "presets": visible_presets})
 
         tpl_match = re.match(r"^/api/templates/([^/]+)$", path)
         if tpl_match:
             filename = urllib.parse.unquote(tpl_match.group(1))
             try:
-                delete_template_file(filename)
-                return _json_response({"ok": True, "templates": list_templates()})
+                delete_template_file(filename, owner_scope=active_scope)
+                return _json_response({"ok": True, "templates": list_templates(owner_scope=active_scope)})
             except FileNotFoundError as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+            except PermissionError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.FORBIDDEN)
             except ValueError as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 

@@ -3,11 +3,28 @@
  */
 
 (() => {
-  const STORAGE_KEY = "cineschedule_state_v1";
+  const cinemaCtx = window.__CINEMA_CONTEXT__ || null;
+  let activeCinemaMeta = cinemaCtx;
+  const scopeSuffix = cinemaCtx?.id ? `_${cinemaCtx.id}` : "";
+  const STORAGE_KEY = `cineschedule_state_v1${scopeSuffix}`;
   const TMDB_LOCAL_KEY = "cineschedule_tmdb_key";
-  const ACTIVE_TEMPLATE_KEY = "cineschedule_active_template";
+  const ACTIVE_TEMPLATE_KEY = `cineschedule_active_template${scopeSuffix}`;
 
   const QUICK_TIMES = ["10:00 AM", "1:15 PM", "4:30 PM", "7:30 PM", "10:15 PM"];
+
+  function isFadeLayoutMode(layout) {
+    return (
+      layout === "poster_fade_rows" ||
+      layout === "poster_fade_grid" ||
+      layout === "poster_fade_grid_4" ||
+      layout === "featured_wide_rows" ||
+      layout === "wide_banner_rows" ||
+      layout === "split_two_col_strips" ||
+      layout === "bento_hero_grid" ||
+      layout === "diagonal_poster_cards" ||
+      layout === "marquee_poster_wall"
+    );
+  }
 
   function svgSamplePoster(title, subtitle, c1, c2, accent) {
     const svg = `
@@ -51,6 +68,9 @@
         subtitle: "DOWNTOWN • SCREEN 1, 2 & IMAX",
         fromDate: getTodayIso(),
         toDate: "",
+        showUpdateDate: true,
+        updateDate: getTodayIso(),
+        scheduleTagLabel: "SCHEDULE",
         dateText: "",
         fontFamily: "Cinzel",
         fontSize: 42,
@@ -58,6 +78,7 @@
         subtitleFontFamily: "Plus Jakarta Sans",
         subtitleFontStyle: "600",
         subtitleFontSize: 16,
+        subtitleLetterSpacing: 0,
         subtitleGap: 6,
         gapX: 16,
         gapY: 6,
@@ -74,6 +95,8 @@
       footer: {
         mode: "text",
         showBookMyShow: true,
+        showDistrict: false,
+        showTicketNew: false,
         bookMyShowText: "Book your tickets now",
         showInstagram: true,
         instagramLabel: "Follow us on Instagram",
@@ -221,6 +244,7 @@
   let state = loadInitialState();
   let hasServerKey = false;
   let activePosterModalUid = null;
+  let activeReplaceModalUid = null;
   let renderRafId = null;
 
   const els = {
@@ -281,12 +305,18 @@
     const headers = {};
     const localKey = getStoredTmdbKey();
     if (localKey) headers["X-TMDB-Key"] = localKey;
+    if (cinemaCtx?.id) headers["X-Cinema-Scope"] = cinemaCtx.id;
     return headers;
+  }
+
+  function apiFetch(url, options = {}) {
+    const mergedHeaders = { ...getApiHeaders(), ...(options.headers || {}) };
+    return fetch(url, { ...options, headers: mergedHeaders });
   }
 
   async function refreshConfigStatus() {
     try {
-      const resp = await fetch("/api/config");
+      const resp = await apiFetch("/api/config");
       const data = await resp.json();
       hasServerKey = Boolean(data.hasServerKey);
     } catch (_) {
@@ -358,7 +388,7 @@
     feedback.className = "feedback-msg";
 
     try {
-      const resp = await fetch("/api/config", {
+      const resp = await apiFetch("/api/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ apiKey: keyInput, persistToEnv }),
@@ -382,11 +412,11 @@
   });
 
   // --- TMDB Search & Now Playing ---
-  function showTmdbNotice(message, withKeyButton = false) {
-    els.tmdbNotice.innerHTML = "";
+  function showNoticeBanner(noticeEl, message, withKeyButton = false) {
+    noticeEl.innerHTML = "";
     const span = document.createElement("span");
     span.textContent = message;
-    els.tmdbNotice.appendChild(span);
+    noticeEl.appendChild(span);
     if (withKeyButton) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -394,20 +424,29 @@
       btn.style.marginLeft = "8px";
       btn.textContent = "Configure TMDB Key";
       btn.addEventListener("click", () => document.getElementById("btnTmdbConfig").click());
-      els.tmdbNotice.appendChild(btn);
+      noticeEl.appendChild(btn);
     }
-    els.tmdbNotice.classList.remove("hidden");
+    noticeEl.classList.remove("hidden");
   }
 
-  function renderTmdbSearchResults(results) {
-    els.tmdbResults.innerHTML = "";
+  function showTmdbNotice(message, withKeyButton = false) {
+    showNoticeBanner(els.tmdbNotice, message, withKeyButton);
+  }
+
+  function renderTmdbResultRows(resultsEl, noticeEl, results, options = {}) {
+    const {
+      buttonText = "+ Add",
+      emptyMessage = "No movies matched your search. You can still use '+ Custom Movie' and upload any poster.",
+      onSelect = (item, btn) => addTmdbMovie(item, btn),
+    } = options;
+    resultsEl.innerHTML = "";
     if (!results.length) {
-      els.tmdbResults.classList.add("hidden");
-      showTmdbNotice("No movies matched your search. You can still use '+ Custom Movie' and upload any poster.");
+      resultsEl.classList.add("hidden");
+      showNoticeBanner(noticeEl, emptyMessage);
       return;
     }
-    els.tmdbNotice.classList.add("hidden");
-    els.tmdbResults.classList.remove("hidden");
+    noticeEl.classList.add("hidden");
+    resultsEl.classList.remove("hidden");
 
     for (const item of results) {
       const row = document.createElement("div");
@@ -437,14 +476,42 @@
       info.appendChild(p);
       row.appendChild(info);
 
-      const addBtn = document.createElement("button");
-      addBtn.type = "button";
-      addBtn.className = "btn btn-secondary btn-xs";
-      addBtn.textContent = "+ Add";
-      addBtn.addEventListener("click", () => addTmdbMovie(item, addBtn));
-      row.appendChild(addBtn);
+      const actionBtn = document.createElement("button");
+      actionBtn.type = "button";
+      actionBtn.className = "btn btn-secondary btn-xs";
+      actionBtn.textContent = buttonText;
+      actionBtn.addEventListener("click", () => onSelect(item, actionBtn));
+      row.appendChild(actionBtn);
 
-      els.tmdbResults.appendChild(row);
+      resultsEl.appendChild(row);
+    }
+  }
+
+  function renderTmdbSearchResults(results) {
+    renderTmdbResultRows(els.tmdbResults, els.tmdbNotice, results);
+  }
+
+  async function executeTmdbQuery(endpoint, noticeEl, resultsEl, loadingText, keyPromptText, renderOpts = {}) {
+    showNoticeBanner(noticeEl, loadingText);
+    try {
+      const resp = await fetch(endpoint, { headers: getApiHeaders() });
+      const data = await resp.json();
+      if (!resp.ok) {
+        if (data.code === "NO_API_KEY") {
+          showNoticeBanner(noticeEl, keyPromptText, true);
+          resultsEl.classList.add("hidden");
+          return;
+        }
+        if (data.code === "INVALID_API_KEY" || /TMDB HTTP 401/i.test(data.error || "")) {
+          showNoticeBanner(noticeEl, data.error || "TMDB API key is invalid.", true);
+          resultsEl.classList.add("hidden");
+          return;
+        }
+        throw new Error(data.error || "TMDB request failed");
+      }
+      renderTmdbResultRows(resultsEl, noticeEl, data.results || [], renderOpts);
+    } catch (err) {
+      showNoticeBanner(noticeEl, err.message);
     }
   }
 
@@ -455,42 +522,23 @@
       els.tmdbNotice.classList.add("hidden");
       return;
     }
-    showTmdbNotice("Searching TMDB...");
-    try {
-      const resp = await fetch(`/api/tmdb/search?query=${encodeURIComponent(q)}`, {
-        headers: getApiHeaders(),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        if (data.code === "NO_API_KEY") {
-          showTmdbNotice("TMDB API key is required for search.", true);
-          els.tmdbResults.classList.add("hidden");
-          return;
-        }
-        throw new Error(data.error || "Search failed");
-      }
-      renderTmdbSearchResults(data.results || []);
-    } catch (err) {
-      showTmdbNotice(err.message);
-    }
+    await executeTmdbQuery(
+      `/api/tmdb/search?query=${encodeURIComponent(q)}`,
+      els.tmdbNotice,
+      els.tmdbResults,
+      "Searching TMDB...",
+      "TMDB API key is required for search."
+    );
   }
 
   async function loadNowPlaying() {
-    showTmdbNotice("Loading Now Playing movies from TMDB...");
-    try {
-      const resp = await fetch("/api/tmdb/now-playing", { headers: getApiHeaders() });
-      const data = await resp.json();
-      if (!resp.ok) {
-        if (data.code === "NO_API_KEY") {
-          showTmdbNotice("TMDB API key is required to browse Now Playing.", true);
-          return;
-        }
-        throw new Error(data.error || "Could not load Now Playing");
-      }
-      renderTmdbSearchResults(data.results || []);
-    } catch (err) {
-      showTmdbNotice(err.message);
-    }
+    await executeTmdbQuery(
+      "/api/tmdb/now-playing",
+      els.tmdbNotice,
+      els.tmdbResults,
+      "Loading Now Playing movies from TMDB...",
+      "TMDB API key is required to browse Now Playing."
+    );
   }
 
   async function fetchTmdbMovieDetails(tmdbId) {
@@ -546,6 +594,7 @@
       backdrops: details?.backdrops || [],
       posterRatioMode: "poster",
       timings: ["11:00 AM", "2:30 PM", "6:00 PM", "9:30 PM"],
+      audioShows: [],
       visible: true,
     };
     state.movies.push(movie);
@@ -599,6 +648,7 @@
       backdrops: [],
       posterRatioMode: "poster",
       timings: ["10:30 AM", "2:00 PM", "5:30 PM", "9:00 PM"],
+      audioShows: [],
       visible: true,
     };
     state.movies.push(movie);
@@ -684,6 +734,121 @@
       );
     }
   }
+
+  // --- Replace Movie Modal (Keep Existing Timings) ---
+  async function replaceMovieWithTmdb(movieUid, summary, triggerBtn) {
+    const movie = state.movies.find((m) => m.uid === movieUid);
+    if (!movie) return;
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = "Replacing...";
+    }
+    const details = summary.id ? await fetchTmdbMovieDetails(summary.id) : null;
+    const updateMeta = Boolean(document.getElementById("replaceUpdateMeta")?.checked);
+
+    movie.tmdbId = summary.id || null;
+    movie.title = details?.title || summary.title || movie.title;
+    movie.posterUrl = summary.posterUrl || (details?.posters?.[0]?.url ?? "");
+    movie.customPosterDataUrl = "";
+    movie.posters = details?.posters || [];
+    movie.backdrops = details?.backdrops || [];
+    movie.posterRatioMode = "poster";
+    delete movie.posterFocusX;
+    delete movie.posterFocusY;
+    delete movie.posterZoom;
+
+    if (updateMeta) {
+      const rawLang = details?.language || summary.language || "";
+      const resolvedLang = window.CineRenderer.formatLanguageFull(rawLang);
+      if (resolvedLang) movie.language = resolvedLang;
+      movie.certification = details?.certification || "";
+      movie.runtime = details?.runtime || "";
+    }
+
+    const keptCount =
+      (Array.isArray(movie.timings) ? movie.timings.length : 0) +
+      (Array.isArray(movie.audioShows)
+        ? movie.audioShows.reduce((acc, s) => acc + (Array.isArray(s.timings) ? s.timings.length : 0), 0)
+        : 0);
+
+    renderMoviesList();
+    scheduleRender();
+    closeModal("replaceMovieModal");
+    showToast(`Replaced with "${movie.title}" (kept ${keptCount} timing${keptCount === 1 ? "" : "s"})`);
+
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      triggerBtn.textContent = "Replace";
+    }
+  }
+
+  function openReplaceMovieModal(movieUid) {
+    const movie = state.movies.find((m) => m.uid === movieUid);
+    if (!movie) return;
+    activeReplaceModalUid = movieUid;
+    document.getElementById("replaceMovieModalTitle").textContent = `Replace "${movie.title}"`;
+    const keptTimingsCount = Array.isArray(movie.timings) ? movie.timings.length : 0;
+    document.getElementById("replaceMovieSubtitle").textContent =
+      `Swaps movie details & poster while keeping all ${keptTimingsCount} timing${keptTimingsCount === 1 ? "" : "s"} & audio tracks unchanged.`;
+    const searchInput = document.getElementById("replaceTmdbSearchInput");
+    const noticeEl = document.getElementById("replaceTmdbNotice");
+    const resultsEl = document.getElementById("replaceTmdbResults");
+    searchInput.value = "";
+    noticeEl.classList.add("hidden");
+    resultsEl.innerHTML = "";
+    resultsEl.classList.add("hidden");
+    openModal("replaceMovieModal");
+    setTimeout(() => searchInput.focus(), 60);
+  }
+
+  async function runReplaceTmdbSearch() {
+    const q = document.getElementById("replaceTmdbSearchInput").value.trim();
+    const noticeEl = document.getElementById("replaceTmdbNotice");
+    const resultsEl = document.getElementById("replaceTmdbResults");
+    if (!q) {
+      resultsEl.classList.add("hidden");
+      noticeEl.classList.add("hidden");
+      return;
+    }
+    await executeTmdbQuery(
+      `/api/tmdb/search?query=${encodeURIComponent(q)}`,
+      noticeEl,
+      resultsEl,
+      "Searching TMDB...",
+      "TMDB API key is required for search.",
+      {
+        buttonText: "Replace",
+        emptyMessage: "No movies matched your search.",
+        onSelect: (item, btn) => replaceMovieWithTmdb(activeReplaceModalUid, item, btn),
+      }
+    );
+  }
+
+  async function loadReplaceNowPlaying() {
+    const noticeEl = document.getElementById("replaceTmdbNotice");
+    const resultsEl = document.getElementById("replaceTmdbResults");
+    await executeTmdbQuery(
+      "/api/tmdb/now-playing",
+      noticeEl,
+      resultsEl,
+      "Loading Now Playing movies from TMDB...",
+      "TMDB API key is required to browse Now Playing.",
+      {
+        buttonText: "Replace",
+        emptyMessage: "No Now Playing movies available.",
+        onSelect: (item, btn) => replaceMovieWithTmdb(activeReplaceModalUid, item, btn),
+      }
+    );
+  }
+
+  document.getElementById("btnReplaceTmdbSearch").addEventListener("click", runReplaceTmdbSearch);
+  document.getElementById("btnReplaceNowPlaying").addEventListener("click", loadReplaceNowPlaying);
+  document.getElementById("replaceTmdbSearchInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      runReplaceTmdbSearch();
+    }
+  });
 
   // --- Poster Picker Modal ---
   async function openPosterModal(movieUid) {
@@ -924,6 +1089,7 @@
       showTagSelect.title = "Select optional show badge (Premiere, Special, or Fans Show)";
       for (const [val, label] of [
         ["", "Show Tag: None"],
+        ["new", "NEW"],
         ["premiere", "PREMIERE SHOW"],
         ["special", "SPECIAL SHOW"],
         ["fans", "FANS SHOW"],
@@ -969,7 +1135,14 @@
       uploadBtn.textContent = "Upload Custom Poster";
       uploadBtn.addEventListener("click", () => fileInput.click());
 
-      posterActions.append(fileInput, uploadBtn);
+      const replaceMovieBtn = document.createElement("button");
+      replaceMovieBtn.type = "button";
+      replaceMovieBtn.className = "btn btn-secondary btn-xs";
+      replaceMovieBtn.textContent = "⇄ Replace Movie";
+      replaceMovieBtn.title = "Replace this movie title & poster from TMDB without changing timings";
+      replaceMovieBtn.addEventListener("click", () => openReplaceMovieModal(movie.uid));
+
+      posterActions.append(fileInput, uploadBtn, replaceMovieBtn);
 
       if (movie.tmdbId) {
         const isWide = isMovieUsingWideRatio(movie);
@@ -1042,8 +1215,13 @@
       fields.appendChild(posterActions);
 
       const currentLayout = state.design?.layoutMode;
-      if (currentLayout === "poster_fade_rows" || currentLayout === "poster_fade_grid") {
-        const defaultFocusY = currentLayout === "poster_fade_grid" ? 18 : 22;
+      if (isFadeLayoutMode(currentLayout)) {
+        const isGridFade =
+          currentLayout === "poster_fade_grid" ||
+          currentLayout === "poster_fade_grid_4" ||
+          currentLayout === "diagonal_poster_cards" ||
+          currentLayout === "marquee_poster_wall";
+        const defaultFocusY = isGridFade ? 18 : 22;
         const focusBox = document.createElement("div");
         focusBox.className = "fade-focus-box";
 
@@ -1114,93 +1292,295 @@
       top.appendChild(fields);
       card.appendChild(top);
 
-      // Show Timings Section
-      const timingsSec = document.createElement("div");
-      timingsSec.className = "timings-section";
+      if (!Array.isArray(movie.timings)) movie.timings = [];
+      if (!Array.isArray(movie.audioShows)) movie.audioShows = [];
 
-      const tHeader = document.createElement("div");
-      tHeader.className = "timings-header";
-      tHeader.innerHTML = `<span>Show Timings (${movie.timings.length})</span>`;
-      if (movie.timings.length) {
-        const clrBtn = document.createElement("button");
-        clrBtn.type = "button";
-        clrBtn.className = "btn-link";
-        clrBtn.textContent = "Clear times";
-        clrBtn.addEventListener("click", () => {
-          movie.timings = [];
-          renderMoviesList();
+      const primaryLang = window.CineRenderer.formatLanguageFull(movie.language || "");
+      const primaryTimingsTitle = movie.audioShows.length
+        ? `${primaryLang || "Primary"} • ${movie.format || "2D"} Timings (${movie.timings.length})`
+        : `Show Timings (${movie.timings.length})`;
+      card.appendChild(
+        buildTimingsEditor({
+          title: primaryTimingsTitle,
+          timings: movie.timings,
+          onChange: (nextTimings) => {
+            movie.timings = nextTimings;
+            renderMoviesList();
+            scheduleRender();
+          },
+        })
+      );
+
+      // Dubbed / Alternate Audio Shows section
+      const dubbedSec = document.createElement("div");
+      dubbedSec.className = "dubbed-shows-section";
+
+      const dubbedBar = document.createElement("div");
+      dubbedBar.className = "dubbed-actions-bar";
+
+      const dubbedTitle = document.createElement("span");
+      dubbedTitle.className = "dubbed-actions-title";
+      dubbedTitle.textContent = movie.audioShows.length
+        ? `Alternate Audio Shows (${movie.audioShows.length})`
+        : "Multiple audio shows for this movie?";
+
+      const dubbedBtns = document.createElement("div");
+      dubbedBtns.className = "dubbed-actions-btns";
+
+      if (movie.audioShows.length) {
+        const audioLayoutSelect = document.createElement("select");
+        audioLayoutSelect.className = "select select-xs";
+        audioLayoutSelect.title = "Display audio shows side-by-side on the same row or stacked in new rows";
+        for (const [lv, ll] of [
+          ["auto", "Audio: Auto Fit"],
+          ["same_row", "Audio: Same Row"],
+          ["new_row", "Audio: New Row"],
+        ]) {
+          const opt = document.createElement("option");
+          opt.value = lv;
+          opt.textContent = ll;
+          audioLayoutSelect.appendChild(opt);
+        }
+        audioLayoutSelect.value = movie.audioLayout || "auto";
+        audioLayoutSelect.addEventListener("change", (e) => {
+          movie.audioLayout = e.target.value;
           scheduleRender();
         });
-        tHeader.appendChild(clrBtn);
+        dubbedBtns.appendChild(audioLayoutSelect);
       }
-      timingsSec.appendChild(tHeader);
 
-      const chips = document.createElement("div");
-      chips.className = "timing-chips";
-      movie.timings.forEach((timeStr, tIdx) => {
-        const chip = document.createElement("span");
-        chip.className = "timing-chip";
-        const label = document.createElement("span");
-        label.textContent = timeStr;
-        const rm = document.createElement("button");
-        rm.type = "button";
-        rm.title = "Remove timing";
-        rm.textContent = "✕";
-        rm.addEventListener("click", () => {
-          movie.timings.splice(tIdx, 1);
-          renderMoviesList();
-          scheduleRender();
+      const addDubbedBtn = document.createElement("button");
+      addDubbedBtn.type = "button";
+      addDubbedBtn.className = "btn btn-secondary btn-xs";
+      addDubbedBtn.textContent = "+ Add Audio Show";
+      addDubbedBtn.title = "Add another audio language showtime block inside this movie card";
+      addDubbedBtn.addEventListener("click", () => {
+        const usedLangs = new Set(
+          [movie.language, ...movie.audioShows.map((s) => s.language)]
+            .map((l) => window.CineRenderer.formatLanguageFull(l || "").toLowerCase())
+            .filter(Boolean)
+        );
+        const langChoices = ["Tamil", "Telugu", "Hindi", "Kannada", "Malayalam", "English"];
+        const nextLang = langChoices.find((l) => !usedLangs.has(l.toLowerCase())) || "Tamil";
+        movie.audioShows.push({
+          uid: cryptoRandomId(),
+          language: nextLang,
+          format: movie.format || "2D",
+          audioNote: "",
+          color: "",
+          timings: [],
         });
-        chip.append(label, rm);
-        chips.appendChild(chip);
-      });
-      timingsSec.appendChild(chips);
-
-      const addRow = document.createElement("div");
-      addRow.className = "add-timing-row";
-      const timeInput = document.createElement("input");
-      timeInput.type = "text";
-      timeInput.className = "input input-sm";
-      timeInput.placeholder = "Add timing (e.g., 7:30 PM or 19:30)";
-
-      const addTime = (val) => {
-        const cleaned = (val || "").trim();
-        if (!cleaned) return;
-        movie.timings.push(cleaned);
+        if (!movie.audioLayout) movie.audioLayout = "auto";
         renderMoviesList();
         scheduleRender();
-      };
-
-      timeInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          addTime(timeInput.value);
-        }
+        showToast(`Added ${nextLang} audio show to "${movie.title}"`);
       });
 
-      const addBtn = document.createElement("button");
-      addBtn.type = "button";
-      addBtn.className = "btn btn-secondary btn-xs";
-      addBtn.textContent = "+ Time";
-      addBtn.addEventListener("click", () => addTime(timeInput.value));
-      addRow.append(timeInput, addBtn);
-      timingsSec.appendChild(addRow);
+      const dupCardBtn = document.createElement("button");
+      dupCardBtn.type = "button";
+      dupCardBtn.className = "btn btn-ghost btn-xs";
+      dupCardBtn.textContent = "+ Separate Card";
+      dupCardBtn.title = "Duplicate this movie as a separate card for a dubbed release";
+      dupCardBtn.addEventListener("click", () => {
+        const clone = JSON.parse(JSON.stringify(movie));
+        clone.uid = cryptoRandomId();
+        clone.audioShows = [];
+        clone.timings = [];
+        state.movies.splice(index + 1, 0, clone);
+        renderMoviesList();
+        scheduleRender();
+        showToast(`Duplicated "${movie.title}" as a separate card`);
+      });
 
-      const quickRow = document.createElement("div");
-      quickRow.className = "quick-times";
-      for (const qt of QUICK_TIMES) {
-        const qBtn = document.createElement("button");
-        qBtn.type = "button";
-        qBtn.className = "quick-time-btn";
-        qBtn.textContent = `+ ${qt}`;
-        qBtn.addEventListener("click", () => addTime(qt));
-        quickRow.appendChild(qBtn);
-      }
-      timingsSec.appendChild(quickRow);
+      dubbedBtns.append(addDubbedBtn, dupCardBtn);
+      dubbedBar.append(dubbedTitle, dubbedBtns);
+      dubbedSec.appendChild(dubbedBar);
 
-      card.appendChild(timingsSec);
+      movie.audioShows.forEach((audioShow, aIdx) => {
+        if (!Array.isArray(audioShow.timings)) audioShow.timings = [];
+        const subCard = document.createElement("div");
+        subCard.className = "dubbed-show-card";
+
+        const subTop = document.createElement("div");
+        subTop.className = "dubbed-show-top";
+
+        const subLangListId = `dubbed-lang-${movie.uid}-${audioShow.uid || aIdx}`;
+        const subLangInput = document.createElement("input");
+        subLangInput.type = "text";
+        subLangInput.className = "input input-sm";
+        subLangInput.setAttribute("list", subLangListId);
+        subLangInput.value = window.CineRenderer.formatLanguageFull(audioShow.language || "");
+        subLangInput.placeholder = "Audio language (e.g. Tamil)";
+        subLangInput.addEventListener("input", (e) => {
+          audioShow.language = e.target.value;
+          scheduleRender();
+        });
+        const subLangList = document.createElement("datalist");
+        subLangList.id = subLangListId;
+        for (const langName of ["Tamil", "Telugu", "Hindi", "Malayalam", "Kannada", "English", "Japanese", "Korean"]) {
+          const opt = document.createElement("option");
+          opt.value = langName;
+          subLangList.appendChild(opt);
+        }
+
+        const subFmtSelect = document.createElement("select");
+        subFmtSelect.className = "select select-xs";
+        const subFmtOpts = ["2D", "3D", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D"];
+        const curSubFmt = audioShow.format || movie.format || "2D";
+        if (!subFmtOpts.includes(curSubFmt)) subFmtOpts.unshift(curSubFmt);
+        for (const fv of subFmtOpts) {
+          const opt = document.createElement("option");
+          opt.value = fv;
+          opt.textContent = fv;
+          subFmtSelect.appendChild(opt);
+        }
+        subFmtSelect.value = curSubFmt;
+        subFmtSelect.addEventListener("change", (e) => {
+          audioShow.format = e.target.value;
+          scheduleRender();
+        });
+
+        const noteSelect = document.createElement("select");
+        noteSelect.className = "select select-xs";
+        for (const [nv, nl] of [
+          ["", "Language Only"],
+          ["CC", "CC"],
+          ["Subtitled", "Subtitled"],
+        ]) {
+          const opt = document.createElement("option");
+          opt.value = nv;
+          opt.textContent = nl;
+          noteSelect.appendChild(opt);
+        }
+        const rawNote = String(audioShow.audioNote || "");
+        const normalizedNote = rawNote.toLowerCase() === "dubbed" ? "" : rawNote;
+        noteSelect.value = ["", "CC", "Subtitled"].includes(normalizedNote) ? normalizedNote : "";
+        noteSelect.addEventListener("change", (e) => {
+          audioShow.audioNote = e.target.value;
+          scheduleRender();
+        });
+
+        const colorInput = document.createElement("input");
+        colorInput.type = "color";
+        colorInput.className = "dubbed-color-input";
+        colorInput.title = "Color code for this audio label & timing rectangle";
+        const basePal = window.CineRenderer.resolvePalette(state.design || {});
+        colorInput.value = window.CineRenderer.pickAltAudioTrackColor(audioShow.color, aIdx, basePal);
+        colorInput.addEventListener("input", (e) => {
+          audioShow.color = e.target.value;
+          scheduleRender();
+        });
+
+        const rmSubBtn = makeIconBtn("✕", "Remove audio show", () => {
+          movie.audioShows.splice(aIdx, 1);
+          renderMoviesList();
+          scheduleRender();
+        }, true);
+
+        subTop.append(subLangInput, subFmtSelect, noteSelect, colorInput, rmSubBtn, subLangList);
+        subCard.appendChild(subTop);
+
+        subCard.appendChild(
+          buildTimingsEditor({
+            title: `Show Timings (${audioShow.timings.length})`,
+            timings: audioShow.timings,
+            onChange: (nextTimings) => {
+              audioShow.timings = nextTimings;
+              renderMoviesList();
+              scheduleRender();
+            },
+          })
+        );
+
+        dubbedSec.appendChild(subCard);
+      });
+
+      card.appendChild(dubbedSec);
       container.appendChild(card);
     });
+  }
+
+  function buildTimingsEditor({ title, timings, onChange }) {
+    const timingsSec = document.createElement("div");
+    timingsSec.className = "timings-section";
+
+    const tHeader = document.createElement("div");
+    tHeader.className = "timings-header";
+    const titleSpan = document.createElement("span");
+    titleSpan.textContent = title;
+    tHeader.appendChild(titleSpan);
+    if (timings.length) {
+      const clrBtn = document.createElement("button");
+      clrBtn.type = "button";
+      clrBtn.className = "btn-link";
+      clrBtn.textContent = "Clear times";
+      clrBtn.addEventListener("click", () => onChange([]));
+      tHeader.appendChild(clrBtn);
+    }
+    timingsSec.appendChild(tHeader);
+
+    const chips = document.createElement("div");
+    chips.className = "timing-chips";
+    timings.forEach((timeStr, tIdx) => {
+      const chip = document.createElement("span");
+      chip.className = "timing-chip";
+      const label = document.createElement("span");
+      label.textContent = timeStr;
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.title = "Remove timing";
+      rm.textContent = "✕";
+      rm.addEventListener("click", () => {
+        const next = timings.slice();
+        next.splice(tIdx, 1);
+        onChange(next);
+      });
+      chip.append(label, rm);
+      chips.appendChild(chip);
+    });
+    timingsSec.appendChild(chips);
+
+    const addRow = document.createElement("div");
+    addRow.className = "add-timing-row";
+    const timeInput = document.createElement("input");
+    timeInput.type = "text";
+    timeInput.className = "input input-sm";
+    timeInput.placeholder = "Add timing (e.g., 7:30 PM or 19:30)";
+
+    const addTime = (val) => {
+      const cleaned = (val || "").trim();
+      if (!cleaned) return;
+      onChange([...timings, cleaned]);
+    };
+
+    timeInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        addTime(timeInput.value);
+      }
+    });
+
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "btn btn-secondary btn-xs";
+    addBtn.textContent = "+ Time";
+    addBtn.addEventListener("click", () => addTime(timeInput.value));
+    addRow.append(timeInput, addBtn);
+    timingsSec.appendChild(addRow);
+
+    const quickRow = document.createElement("div");
+    quickRow.className = "quick-times";
+    for (const qt of QUICK_TIMES) {
+      const qBtn = document.createElement("button");
+      qBtn.type = "button";
+      qBtn.className = "quick-time-btn";
+      qBtn.textContent = `+ ${qt}`;
+      qBtn.addEventListener("click", () => addTime(qt));
+      quickRow.appendChild(qBtn);
+    }
+    timingsSec.appendChild(quickRow);
+
+    return timingsSec;
   }
 
   function makeIconBtn(label, title, onClick, isDanger = false) {
@@ -1270,6 +1650,12 @@
     document.getElementById("theaterSubtitle").value = state.header.subtitle;
     document.getElementById("scheduleFromDate").value = state.header.fromDate || "";
     document.getElementById("scheduleToDate").value = state.header.toDate || "";
+    const updateDateEl = document.getElementById("scheduleUpdateDate");
+    if (updateDateEl) updateDateEl.value = state.header.updateDate || "";
+    const showUpdateDateEl = document.getElementById("showUpdateDate");
+    if (showUpdateDateEl) showUpdateDateEl.checked = state.header.showUpdateDate !== false;
+    const schedTagEl = document.getElementById("scheduleTagLabel");
+    if (schedTagEl) schedTagEl.value = state.header.scheduleTagLabel ?? "SCHEDULE";
     document.getElementById("scheduleDateText").value = state.header.dateText || "";
     setSelectValueWithFallback(
       "headerFontFamily",
@@ -1278,8 +1664,13 @@
     );
     document.getElementById("headerFontSize").value = state.header.fontSize ?? 42;
     document.getElementById("headerFontSizeVal").textContent = state.header.fontSize ?? 42;
-    document.getElementById("headerLetterSpacing").value = state.header.letterSpacing ?? 1;
-    document.getElementById("headerLetterSpacingVal").textContent = state.header.letterSpacing ?? 1;
+    const rawHeaderSpacing = state.header.letterSpacing;
+    const headerLetterSpacing =
+      rawHeaderSpacing !== "" && rawHeaderSpacing !== null && rawHeaderSpacing !== undefined && Number.isFinite(Number(rawHeaderSpacing))
+        ? Number(rawHeaderSpacing)
+        : 1;
+    document.getElementById("headerLetterSpacing").value = headerLetterSpacing;
+    document.getElementById("headerLetterSpacingVal").textContent = headerLetterSpacing;
     setSelectValueWithFallback(
       "subtitleFontFamily",
       state.header.subtitleFontFamily || "Plus Jakarta Sans",
@@ -1292,6 +1683,16 @@
     );
     document.getElementById("subtitleFontSize").value = state.header.subtitleFontSize ?? 16;
     document.getElementById("subtitleFontSizeVal").textContent = state.header.subtitleFontSize ?? 16;
+    const rawSubSpacing = state.header.subtitleLetterSpacing;
+    const subtitleLetterSpacing =
+      rawSubSpacing !== "" && rawSubSpacing !== null && rawSubSpacing !== undefined && Number.isFinite(Number(rawSubSpacing))
+        ? Number(rawSubSpacing)
+        : 0;
+    const subSpacingEl = document.getElementById("subtitleLetterSpacing");
+    if (subSpacingEl) {
+      subSpacingEl.value = subtitleLetterSpacing;
+      document.getElementById("subtitleLetterSpacingVal").textContent = subtitleLetterSpacing;
+    }
     const subGap = state.header.subtitleGap ?? state.header.gapY ?? 6;
     document.getElementById("headerSubtitleGap").value = subGap;
     document.getElementById("headerSubtitleGapVal").textContent = subGap;
@@ -1307,6 +1708,10 @@
 
     document.getElementById("footerMode").value = state.footer.mode;
     document.getElementById("showBookMyShow").checked = state.footer.showBookMyShow !== false;
+    const showDistrictEl = document.getElementById("showDistrict");
+    if (showDistrictEl) showDistrictEl.checked = Boolean(state.footer.showDistrict);
+    const showTicketNewEl = document.getElementById("showTicketNew");
+    if (showTicketNewEl) showTicketNewEl.checked = Boolean(state.footer.showTicketNew);
     document.getElementById("bookMyShowText").value = state.footer.bookMyShowText ?? "Book your tickets now";
     document.getElementById("showInstagram").checked = state.footer.showInstagram !== false;
     document.getElementById("instagramLabel").value = state.footer.instagramLabel ?? "Follow us on Instagram";
@@ -1378,6 +1783,9 @@
     state.header.dateText = "";
     document.getElementById("scheduleDateText").value = "";
   });
+  bindInput("scheduleUpdateDate", "change", (el) => { state.header.updateDate = el.value; });
+  bindInput("showUpdateDate", "change", (el) => { state.header.showUpdateDate = el.checked; });
+  bindInput("scheduleTagLabel", "input", (el) => { state.header.scheduleTagLabel = el.value; });
   bindInput("scheduleDateText", "input", (el) => { state.header.dateText = el.value; });
   bindInput("headerFontFamily", "change", (el) => { state.header.fontFamily = el.value; });
   bindInput("headerFontSize", "input", (el) => {
@@ -1393,6 +1801,10 @@
   bindInput("subtitleFontSize", "input", (el) => {
     state.header.subtitleFontSize = Number(el.value);
     document.getElementById("subtitleFontSizeVal").textContent = el.value;
+  });
+  bindInput("subtitleLetterSpacing", "input", (el) => {
+    state.header.subtitleLetterSpacing = Number(el.value);
+    document.getElementById("subtitleLetterSpacingVal").textContent = el.value;
   });
   bindInput("headerSubtitleGap", "input", (el) => {
     state.header.subtitleGap = Number(el.value);
@@ -1438,8 +1850,11 @@
   document.getElementById("btnTodayDate").addEventListener("click", () => {
     const today = getTodayIso();
     state.header.fromDate = today;
+    state.header.updateDate = today;
     state.header.dateText = "";
     document.getElementById("scheduleFromDate").value = today;
+    const updateDateEl = document.getElementById("scheduleUpdateDate");
+    if (updateDateEl) updateDateEl.value = today;
     document.getElementById("scheduleDateText").value = "";
     scheduleRender();
   });
@@ -1454,6 +1869,8 @@
 
   bindInput("footerMode", "change", (el) => { state.footer.mode = el.value; });
   bindInput("showBookMyShow", "change", (el) => { state.footer.showBookMyShow = el.checked; });
+  bindInput("showDistrict", "change", (el) => { state.footer.showDistrict = el.checked; });
+  bindInput("showTicketNew", "change", (el) => { state.footer.showTicketNew = el.checked; });
   bindInput("bookMyShowText", "input", (el) => { state.footer.bookMyShowText = el.value; });
   bindInput("showInstagram", "change", (el) => { state.footer.showInstagram = el.checked; });
   bindInput("instagramLabel", "input", (el) => { state.footer.instagramLabel = el.value; });
@@ -1709,7 +2126,7 @@
       if (!preset) {
         throw new Error("Selected preset could not be found");
       }
-      const resp = await fetch("/api/presets", {
+      const resp = await apiFetch("/api/presets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: preset.id, name: preset.name, data: uploadPayload }),
@@ -1730,7 +2147,7 @@
     }
 
     if (!isDefaultSelectionKey(targetKey)) {
-      const resp = await fetch("/api/templates", {
+      const resp = await apiFetch("/api/templates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ filename: targetKey, data: uploadPayload }),
@@ -1758,7 +2175,7 @@
     const listEl = document.getElementById("presetsList");
     listEl.innerHTML = `<p class="muted small">Loading presets...</p>`;
     try {
-      const resp = await fetch("/api/presets");
+      const resp = await apiFetch("/api/presets");
       const data = await resp.json();
       presetsCache = data.presets || [];
       renderPresetsList(presetsCache);
@@ -1824,7 +2241,7 @@
       delBtn.className = "btn btn-ghost btn-xs";
       delBtn.textContent = "Delete";
       delBtn.addEventListener("click", async () => {
-        const resp = await fetch(`/api/presets/${encodeURIComponent(preset.id)}`, { method: "DELETE" });
+        const resp = await apiFetch(`/api/presets/${encodeURIComponent(preset.id)}`, { method: "DELETE" });
         const data = await resp.json();
         presetsCache = data.presets || [];
         if (localStorage.getItem(ACTIVE_TEMPLATE_KEY) === presetKey) {
@@ -1862,8 +2279,8 @@
     try {
       const currentKey = getSelectedPresetKey();
       const [tplResp, presetResp] = await Promise.all([
-        fetch("/api/templates", { cache: "no-store" }),
-        fetch("/api/presets", { cache: "no-store" }),
+        apiFetch("/api/templates", { cache: "no-store" }),
+        apiFetch("/api/presets", { cache: "no-store" }),
       ]);
       if (tplResp.status === 401 || presetResp.status === 401) {
         showLockGate();
@@ -1909,7 +2326,7 @@
           showToast(`Refreshed "${freshPreset.name}" from server`);
         }
       } else {
-        const resp = await fetch(`/api/templates/${encodeURIComponent(targetKey)}`, { cache: "no-store" });
+        const resp = await apiFetch(`/api/templates/${encodeURIComponent(targetKey)}`, { cache: "no-store" });
         const loaded = await resp.json();
         if (!resp.ok) throw new Error(loaded.error || "Could not load template");
         applyTemplateData(loaded.data);
@@ -1967,7 +2384,7 @@
     }
     try {
       const uploadPayload = await compactStateImagesForUpload(state);
-      const resp = await fetch("/api/presets", {
+      const resp = await apiFetch("/api/presets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, data: uploadPayload }),
@@ -2025,6 +2442,20 @@
           posterFocusX: m.posterFocusX,
           posterFocusY: m.posterFocusY,
           posterZoom: m.posterZoom,
+          audioLayout: m.audioLayout || "auto",
+          audioShows: Array.isArray(m.audioShows)
+            ? m.audioShows.map((s) => {
+                const rawNote = s.audioNote !== undefined ? String(s.audioNote) : "";
+                return {
+                  uid: s.uid || cryptoRandomId(),
+                  language: window.CineRenderer.formatLanguageFull(s.language || ""),
+                  format: s.format || m.format || "2D",
+                  audioNote: rawNote.toLowerCase() === "dubbed" ? "" : rawNote,
+                  color: s.color || "",
+                  timings: Array.isArray(s.timings) ? s.timings : [],
+                };
+              })
+            : [],
         };
       });
     }
@@ -2137,7 +2568,7 @@
       delBtn.className = "btn btn-ghost btn-xs";
       delBtn.textContent = "Delete";
       delBtn.addEventListener("click", async () => {
-        const resp = await fetch(`/api/templates/${encodeURIComponent(tpl.filename)}`, { method: "DELETE" });
+        const resp = await apiFetch(`/api/templates/${encodeURIComponent(tpl.filename)}`, { method: "DELETE" });
         const data = await resp.json();
         const remaining = data.templates || [];
         templatesCache = remaining;
@@ -2163,7 +2594,7 @@
 
   async function refreshTemplatesFolderUI() {
     try {
-      const resp = await fetch("/api/templates");
+      const resp = await apiFetch("/api/templates");
       const data = await resp.json();
       const templates = data.templates || [];
       populateTopTemplateSelect(templates, presetsCache, localStorage.getItem(ACTIVE_TEMPLATE_KEY));
@@ -2184,7 +2615,7 @@
       let preset = forceFetch ? null : presetsCache.find((p) => p.id === presetId);
       if (!preset) {
         try {
-          const resp = await fetch("/api/presets", { cache: "no-store" });
+          const resp = await apiFetch("/api/presets", { cache: "no-store" });
           if (resp.status === 401) {
             showLockGate();
             return;
@@ -2206,7 +2637,7 @@
       return;
     }
     try {
-      const resp = await fetch(`/api/templates/${encodeURIComponent(filename)}`, { cache: "no-store" });
+      const resp = await apiFetch(`/api/templates/${encodeURIComponent(filename)}`, { cache: "no-store" });
       if (resp.status === 401) {
         showLockGate();
         return;
@@ -2226,8 +2657,8 @@
   async function initTemplatesFromServer() {
     try {
       const [tplRes, presetRes] = await Promise.allSettled([
-        fetch("/api/templates").then((r) => r.json()),
-        fetch("/api/presets").then((r) => r.json()),
+        apiFetch("/api/templates", { cache: "no-store" }).then((r) => r.json()),
+        apiFetch("/api/presets", { cache: "no-store" }).then((r) => r.json()),
       ]);
       const data = tplRes.status === "fulfilled" ? tplRes.value : { templates: [], firstTemplate: null };
       const presetData = presetRes.status === "fulfilled" ? presetRes.value : { presets: [] };
@@ -2358,7 +2789,7 @@
 
     try {
       const uploadPayload = await compactStateImagesForUpload(templateData);
-      const resp = await fetch("/api/templates", {
+      const resp = await apiFetch("/api/templates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ filename: file.name, data: uploadPayload }),
@@ -2408,7 +2839,7 @@
     const rawName = (nameInput.value || state.header?.theaterName || "template").trim();
     try {
       const uploadPayload = await compactStateImagesForUpload(state);
-      const resp = await fetch("/api/templates", {
+      const resp = await apiFetch("/api/templates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ filename: rawName, data: uploadPayload }),
@@ -2532,7 +2963,7 @@
 
     function findFadeZoneAt(pt) {
       const layout = state.design?.layoutMode;
-      if (layout !== "poster_fade_rows" && layout !== "poster_fade_grid") return null;
+      if (!isFadeLayoutMode(layout)) return null;
       const zones = window.CineRenderer.getFadePosterZones ? window.CineRenderer.getFadePosterZones() : [];
       for (const z of zones) {
         if (pt.x >= z.x && pt.x <= z.x + z.w && pt.y >= z.y && pt.y <= z.y + z.h) {
@@ -2611,6 +3042,9 @@
   const appShellEl = document.getElementById("appShell");
   const authOverlayEl = document.getElementById("authGateOverlay");
   const authCardEl = document.getElementById("authGateCard");
+  const authGateTitleEl = document.getElementById("authGateTitle");
+  const authSubtitleEl = document.querySelector("#authGateCard .auth-subtitle");
+  const brandSubtitleEl = document.querySelector(".topbar-brand .brand-subtitle");
   const authFormEl = document.getElementById("authLoginForm");
   const authPassInput = document.getElementById("authPasswordInput");
   const authTogglePassBtn = document.getElementById("btnToggleAuthPass");
@@ -2618,6 +3052,172 @@
   const authUnlockBtn = document.getElementById("btnAuthUnlock");
   const btnLockApp = document.getElementById("btnLockApp");
   let serverDataLoadedAfterAuth = false;
+
+  function applyCinemaBranding(meta) {
+    activeCinemaMeta = meta || cinemaCtx || null;
+    const isGrand = activeCinemaMeta?.id === "grand-cinemas";
+    const tnCard = document.getElementById("ticketNewSyncCard");
+    if (tnCard) {
+      tnCard.classList.toggle("hidden", !isGrand);
+    }
+    if (activeCinemaMeta?.name) {
+      document.title = `${activeCinemaMeta.name} — CineSchedule Studio`;
+      if (authGateTitleEl) authGateTitleEl.textContent = activeCinemaMeta.name;
+      if (authSubtitleEl) authSubtitleEl.textContent = "Enter your cinema password to continue";
+      if (brandSubtitleEl) brandSubtitleEl.textContent = `${activeCinemaMeta.name} • 4:5 Showtime Studio`;
+    } else {
+      document.title = "CineSchedule Studio — 4:5 Theater Showtime Builder";
+      if (authGateTitleEl) authGateTitleEl.textContent = "CineSchedule Studio";
+      if (authSubtitleEl) authSubtitleEl.textContent = "Enter your access password to continue";
+      if (brandSubtitleEl) brandSubtitleEl.textContent = "4:5 Theater Showtime Poster Builder";
+    }
+  }
+
+  // --- TicketNew Live Sync (Grand Cinemas Only) ---
+  function formatTicketNewDateLabel(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((iso || "").trim());
+    if (!m) return iso;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    const label = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "2-digit" });
+    return `${iso} (${label})`;
+  }
+
+  function populateTicketNewDates(dates = [], activeDate = "") {
+    const sel = document.getElementById("ticketNewDateSelect");
+    if (!sel) return;
+    const currentVal = activeDate || sel.value || "";
+    sel.innerHTML = "";
+    if (!dates.length) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "Latest Available Date (Auto)";
+      sel.appendChild(opt);
+      return;
+    }
+    for (const d of dates) {
+      const opt = document.createElement("option");
+      opt.value = d;
+      opt.textContent = formatTicketNewDateLabel(d);
+      sel.appendChild(opt);
+    }
+    if (currentVal && dates.includes(currentVal)) {
+      sel.value = currentVal;
+    }
+  }
+
+  function showTicketNewNotice(message, isError = false) {
+    const el = document.getElementById("ticketNewNotice");
+    if (!el) return;
+    el.textContent = message;
+    el.classList.remove("hidden");
+    el.style.borderColor = isError ? "rgba(240, 82, 82, 0.45)" : "";
+  }
+
+  async function syncGrandCinemasFromTicketNew(selectedDate = "") {
+    const btn = document.getElementById("btnTicketNewSync");
+    const dateSel = document.getElementById("ticketNewDateSelect");
+    const replaceMovies = document.getElementById("ticketNewReplaceMovies")?.checked !== false;
+    const syncHeaderDate = document.getElementById("ticketNewSyncHeaderDate")?.checked !== false;
+    const targetDate = selectedDate || (dateSel ? dateSel.value : "");
+
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Syncing...";
+    }
+    showTicketNewNotice("Fetching live showtimes from TicketNew...");
+
+    try {
+      const url = targetDate
+        ? `/api/ticketnew/schedule?date=${encodeURIComponent(targetDate)}`
+        : "/api/ticketnew/schedule";
+      const resp = await apiFetch(url, { cache: "no-store" });
+      if (resp.status === 401) {
+        showLockGate();
+        return;
+      }
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || "Could not scrape TicketNew schedule");
+      }
+
+      populateTicketNewDates(data.availableDates || [], data.activeDate || "");
+
+      const scrapedMovies = (data.movies || []).map((m) => ({
+        uid: cryptoRandomId(),
+        tmdbId: m.tmdbId || null,
+        title: m.title || "Untitled",
+        format: m.format || "2D",
+        isDciFlat: false,
+        showTag: m.showTag || (m.isNew ? "new" : ""),
+        isPremiereShow: false,
+        certification: m.certification || "",
+        language: window.CineRenderer.formatLanguageFull(m.language || ""),
+        runtime: m.runtime || "",
+        posterUrl: m.posterUrl || "",
+        customPosterDataUrl: "",
+        posters: Array.isArray(m.posters) ? m.posters : [],
+        backdrops: Array.isArray(m.backdrops) ? m.backdrops : [],
+        posterRatioMode: "poster",
+        timings: Array.isArray(m.timings) ? m.timings : [],
+        audioShows: [],
+        visible: true,
+      }));
+
+      if (!scrapedMovies.length) {
+        showTicketNewNotice(`No movies/showtimes found on TicketNew for ${data.activeDate || "this date"}.`, true);
+        showToast("No TicketNew showtimes found for selected date");
+        return;
+      }
+
+      state.movies = replaceMovies ? scrapedMovies : [...state.movies, ...scrapedMovies];
+
+      if (syncHeaderDate) {
+        const range = data.scheduleRange || {};
+        const avail = Array.isArray(data.availableDates) ? data.availableDates : [];
+        const rangeFrom = range.fromDate || avail[0] || data.activeDate || "";
+        const rangeTo = range.toDate || (avail.length > 1 ? avail[avail.length - 1] : "");
+        if (rangeFrom) state.header.fromDate = rangeFrom;
+        state.header.toDate = rangeTo && rangeTo !== rangeFrom ? rangeTo : "";
+        state.header.updateDate = getTodayIso();
+        state.header.dateText = "";
+      }
+
+      populateFormFromState();
+      renderMoviesList();
+      scheduleRender();
+
+      const tmdbCount = Number(data.tmdbMatchedCount || 0);
+      const fallbackCount = Number(data.ticketNewFallbackCount || 0);
+      const sourceNote = tmdbCount
+        ? ` • ${tmdbCount} TMDB${fallbackCount ? `, ${fallbackCount} TicketNew fallback` : ""}`
+        : fallbackCount
+          ? ` • ${fallbackCount} TicketNew fallback`
+          : "";
+      const summary = `Synced ${scrapedMovies.length} movies (${data.totalShowtimes || 0} showtimes${sourceNote}) for ${formatTicketNewDateLabel(data.activeDate)}`;
+      showTicketNewNotice(summary);
+      showToast(summary);
+    } catch (err) {
+      showTicketNewNotice(err.message || "TicketNew sync failed", true);
+      showToast(err.message || "TicketNew sync failed");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Sync Now";
+      }
+    }
+  }
+
+  document.getElementById("btnTicketNewSync")?.addEventListener("click", () => {
+    syncGrandCinemasFromTicketNew();
+  });
+
+  document.getElementById("ticketNewDateSelect")?.addEventListener("change", (e) => {
+    if (e.target.value) {
+      syncGrandCinemasFromTicketNew(e.target.value);
+    }
+  });
+
+  applyCinemaBranding(cinemaCtx);
 
   function showLockGate() {
     appShellEl.classList.add("is-locked");
@@ -2627,7 +3227,10 @@
     setTimeout(() => authPassInput.focus(), 40);
   }
 
-  function unlockStudio(passwordRequired) {
+  function unlockStudio(passwordRequired, cinemaMeta = null) {
+    if (cinemaMeta) {
+      applyCinemaBranding(cinemaMeta);
+    }
     appShellEl.classList.remove("is-locked");
     authOverlayEl.classList.add("hidden");
     authPassInput.value = "";
@@ -2645,15 +3248,19 @@
 
   async function checkAuthAndBoot() {
     try {
-      const resp = await fetch("/api/auth/status");
+      const statusUrl = cinemaCtx?.id
+        ? `/api/auth/status?cinema=${encodeURIComponent(cinemaCtx.id)}`
+        : "/api/auth/status";
+      const resp = await apiFetch(statusUrl);
       if (!resp.ok) {
         unlockStudio(false);
         return;
       }
       const data = await resp.json();
       if (!data.passwordRequired || data.authenticated) {
-        unlockStudio(Boolean(data.passwordRequired));
+        unlockStudio(Boolean(data.passwordRequired), data.cinema || null);
       } else {
+        if (data.cinema) applyCinemaBranding(data.cinema);
         showLockGate();
       }
     } catch (_) {
@@ -2679,10 +3286,11 @@
       authUnlockBtn.textContent = "Verifying...";
       authErrorEl.classList.add("hidden");
       try {
-        const resp = await fetch("/api/auth/login", {
+        const loginPayload = cinemaCtx?.id ? { password, cinema: cinemaCtx.id } : { password };
+        const resp = await apiFetch("/api/auth/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ password }),
+          body: JSON.stringify(loginPayload),
         });
         const data = await resp.json();
         if (!resp.ok || !data.ok) {
@@ -2694,7 +3302,7 @@
           authPassInput.select();
           return;
         }
-        unlockStudio(Boolean(data.passwordRequired));
+        unlockStudio(Boolean(data.passwordRequired), data.cinema || null);
       } catch (_) {
         authErrorEl.textContent = "Connection failed. Please try again.";
         authErrorEl.classList.remove("hidden");
@@ -2709,9 +3317,10 @@
     btnLockApp.addEventListener("click", async () => {
       closeAllDropdowns();
       try {
-        await fetch("/api/auth/logout", { method: "POST" });
+        await apiFetch("/api/auth/logout", { method: "POST" });
       } catch (_) {}
       serverDataLoadedAfterAuth = false;
+      applyCinemaBranding(cinemaCtx);
       showLockGate();
     });
   }

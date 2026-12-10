@@ -108,6 +108,34 @@
 
         <!-- TAB 1: MOVIES & TIMINGS -->
         <section id="tab-movies" class="tab-panel active">
+          <!-- Grand Cinemas TicketNew Live Sync (shown only for Grand Cinemas) -->
+          <div id="ticketNewSyncCard" class="panel-card hidden">
+            <div class="panel-card-header">
+              <h2>TicketNew Live Sync</h2>
+              <span class="badge accent">Grand Cinemas Hosur</span>
+            </div>
+            <p class="muted small mb-8">
+              Fetches movie names, dates &amp; IST showtimes from TicketNew, looks up posters via TMDB first, and falls back to TicketNew if unavailable.
+            </p>
+            <div class="search-row">
+              <select id="ticketNewDateSelect" class="select">
+                <option value="">Latest Available Date (Auto)</option>
+              </select>
+              <button id="btnTicketNewSync" class="btn btn-primary btn-sm" type="button">Sync Now</button>
+            </div>
+            <div class="add-defaults-flags mt-10">
+              <label class="checkbox-label small">
+                <input id="ticketNewReplaceMovies" type="checkbox" checked />
+                <span>Replace current movies</span>
+              </label>
+              <label class="checkbox-label small">
+                <input id="ticketNewSyncHeaderDate" type="checkbox" checked />
+                <span>Update schedule date</span>
+              </label>
+            </div>
+            <div id="ticketNewNotice" class="notice hidden mt-10"></div>
+          </div>
+
           <div class="panel-card">
             <div class="panel-card-header">
               <h2>Add Movies from TMDB</h2>
@@ -161,6 +189,7 @@
                   <span>Show Tag</span>
                   <select id="defaultShowTag" class="select select-xs">
                     <option value="">None</option>
+                    <option value="new">NEW</option>
                     <option value="premiere">PREMIERE SHOW</option>
                     <option value="special">SPECIAL SHOW</option>
                     <option value="fans">FANS SHOW</option>
@@ -178,24 +207,40 @@
               <h2>Schedule Dates</h2>
               <div class="inline-actions">
                 <button id="btnTodayDate" class="btn btn-ghost btn-xs" type="button">Today</button>
-                <button id="btnClearEndDate" class="btn btn-ghost btn-xs" type="button">Clear End</button>
+                <button id="btnClearEndDate" class="btn btn-ghost btn-xs" type="button">Clear Till</button>
               </div>
             </div>
             <div class="form-grid">
               <div class="field-row-2">
                 <label class="field">
-                  <span>From Date</span>
+                  <span>Scheduled From</span>
                   <input id="scheduleFromDate" class="input" type="date" />
                 </label>
                 <label class="field">
-                  <span>End Date (Optional)</span>
+                  <span>Scheduled Till</span>
                   <input id="scheduleToDate" class="input" type="date" />
                 </label>
               </div>
-              <label class="field">
-                <span>Custom Date Override (Optional)</span>
-                <input id="scheduleDateText" class="input" type="text" placeholder="Auto-formatted from dates above" />
-              </label>
+              <div class="field-row-2">
+                <label class="field">
+                  <span>Update Date (Top-Right Tag)</span>
+                  <input id="scheduleUpdateDate" class="input" type="date" />
+                </label>
+                <label class="field">
+                  <span>Custom Schedule Text (Optional)</span>
+                  <input id="scheduleDateText" class="input" type="text" placeholder="Auto-formatted from From/Till" />
+                </label>
+              </div>
+              <div class="field-row-2">
+                <label class="field">
+                  <span>Schedule Tag Label</span>
+                  <input id="scheduleTagLabel" class="input" type="text" placeholder="SCHEDULE" />
+                </label>
+                <label class="checkbox-label" style="align-self: end; padding-bottom: 6px;">
+                  <input id="showUpdateDate" type="checkbox" checked />
+                  <span>Show Update date tag</span>
+                </label>
+              </div>
             </div>
           </div>
 
@@ -275,8 +320,8 @@
                     <input id="headerFontSize" type="range" min="26" max="66" value="42" />
                   </label>
                   <label class="field">
-                    <span>Letter Spacing (<span id="headerLetterSpacingVal">1</span>px)</span>
-                    <input id="headerLetterSpacing" type="range" min="-2" max="16" step="0.5" value="1" />
+                    <span>Main Title Letter Spacing (<span id="headerLetterSpacingVal">1</span>px)</span>
+                    <input id="headerLetterSpacing" type="range" min="-4" max="20" step="0.5" value="1" />
                   </label>
                 </div>
                 <div class="field">
@@ -348,10 +393,16 @@
                     </select>
                   </label>
                 </div>
-                <label class="field">
-                  <span>Subtitle Size (<span id="subtitleFontSizeVal">16</span>px)</span>
-                  <input id="subtitleFontSize" type="range" min="11" max="34" value="16" />
-                </label>
+                <div class="slider-grid">
+                  <label class="field">
+                    <span>Subtitle Size (<span id="subtitleFontSizeVal">16</span>px)</span>
+                    <input id="subtitleFontSize" type="range" min="11" max="34" value="16" />
+                  </label>
+                  <label class="field">
+                    <span>Subtitle Letter Spacing (<span id="subtitleLetterSpacingVal">0</span>px)</span>
+                    <input id="subtitleLetterSpacing" type="range" min="-2" max="14" step="0.5" value="0" />
+                  </label>
+                </div>
               </div>
 
               <!-- Group 3: Header Spacing -->
@@ -409,10 +460,23 @@
             </div>
 
             <div id="footerTextControls" class="form-grid">
-              <label class="checkbox-label">
-                <input id="showBookMyShow" type="checkbox" checked />
-                <span>Bottom Left: BookMyShow logo &amp; ticket callout</span>
-              </label>
+              <div class="field">
+                <span>Bottom Left: Ticketing Partner Logos</span>
+                <div class="add-defaults-flags">
+                  <label class="checkbox-label">
+                    <input id="showBookMyShow" type="checkbox" checked />
+                    <span>BookMyShow</span>
+                  </label>
+                  <label class="checkbox-label">
+                    <input id="showDistrict" type="checkbox" />
+                    <span>District</span>
+                  </label>
+                  <label class="checkbox-label">
+                    <input id="showTicketNew" type="checkbox" />
+                    <span>TicketNew</span>
+                  </label>
+                </div>
+              </div>
               <label class="field">
                 <span>Ticket Callout Text (Bottom Left)</span>
                 <input id="bookMyShowText" class="input" type="text" placeholder="Book your tickets now" />
@@ -512,6 +576,8 @@
                 <span>Visual Theme</span>
                 <select id="themeSelect" class="select">
                   <option value="midnight">Midnight Cinema (Gold on Obsidian)</option>
+                  <option value="grand_navy">Grand Multiplex (Cyan &amp; White on Deep Navy)</option>
+                  <option value="royal_violet">Royal Violet (Gold on Deep Purple)</option>
                   <option value="editorial">Editorial Minimal (Clean Ivory)</option>
                   <option value="neon">Neon Marquee (Crimson &amp; Slate)</option>
                   <option value="velvet">Velvet Premiere (Burgundy &amp; Champagne)</option>
@@ -545,6 +611,8 @@
                   <option value="auto">Auto (Match 1st Movie Poster)</option>
                   <option value="theme">Theme Solid / Subtle Glow</option>
                   <option value="midnight_royal">Midnight Royal (Navy → Indigo)</option>
+                  <option value="grand_obsidian">Grand Obsidian (Deep Navy → Midnight)</option>
+                  <option value="royal_purple_glow">Royal Purple (Vibrant Violet → Indigo)</option>
                   <option value="crimson_noir">Crimson Noir (Wine → Obsidian)</option>
                   <option value="emerald_luxe">Emerald Luxe (Forest → Charcoal)</option>
                   <option value="amber_gold">Amber Marquee (Bronze → Obsidian)</option>
@@ -583,9 +651,19 @@
                     <option value="rows">Editorial Rows (Poster Left)</option>
                     <option value="grid2">Poster Grid (2 Columns)</option>
                     <option value="grid3">Poster Grid (3 Columns)</option>
+                    <option value="compact_grid4">4-Column Poster Grid (8–16 Movies)</option>
+                    <option value="compact_2col_rows">2-Column Compact Cards (4–12 Movies)</option>
+                    <option value="split_two_col_strips">2-Column Fade Strips (6–16 Movies)</option>
+                    <option value="metro_board_list">Multiplex Board List (Up to 16 Movies)</option>
+                    <option value="bento_hero_grid">Bento Showcase (Hero + Grid • Up to 16)</option>
+                    <option value="diagonal_poster_cards">Diagonal Slash Cards (Up to 16 Movies)</option>
+                    <option value="marquee_poster_wall">Frosted Glass Wall (Up to 16 Movies)</option>
+                    <option value="featured_wide_rows">Hero + Wide Fade Strips (3–7 Movies)</option>
+                    <option value="wide_banner_rows">Wide Showcase Banners (2–5 Movies)</option>
                     <option value="spotlight">Spotlight + Grid</option>
                     <option value="poster_fade_rows">Poster Fade Rows (Banner Fade to Black)</option>
-                    <option value="poster_fade_grid">Poster Fade Grid (Bottom Fade to Black)</option>
+                    <option value="poster_fade_grid">Poster Fade Grid (3 Columns • Up to 9–12 Movies)</option>
+                    <option value="poster_fade_grid_4">Poster Fade Grid (4 Columns • 8–16 Movies)</option>
                   </select>
                 </label>
 
@@ -795,6 +873,39 @@
           <span id="modalPosterCount" class="muted small"></span>
         </div>
         <div id="modalPosterGrid" class="poster-picker-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Replace Movie Modal (Keep Existing Timings) -->
+  <div id="replaceMovieModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="replaceMovieModalTitle">
+    <div class="modal-backdrop" data-close-modal="replaceMovieModal"></div>
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3 id="replaceMovieModalTitle">Replace Movie (Keep Timings)</h3>
+        <button class="icon-btn" data-close-modal="replaceMovieModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="replaceMovieSubtitle" class="muted small mb-8">
+          Keeps your existing show timings &amp; audio shows intact while replacing the movie title &amp; poster.
+        </p>
+        <div class="search-row">
+          <input
+            id="replaceTmdbSearchInput"
+            type="search"
+            class="input"
+            placeholder="Search new movie on TMDB..."
+            autocomplete="off"
+          />
+          <button id="btnReplaceTmdbSearch" class="btn btn-primary btn-sm" type="button">Search</button>
+          <button id="btnReplaceNowPlaying" class="btn btn-ghost btn-sm" type="button">Now Playing</button>
+        </div>
+        <label class="checkbox-label small mt-10">
+          <input id="replaceUpdateMeta" type="checkbox" checked />
+          <span>Update language, rating &amp; runtime from TMDB (timings stay unchanged)</span>
+        </label>
+        <div id="replaceTmdbNotice" class="notice hidden mt-10"></div>
+        <div id="replaceTmdbResults" class="tmdb-results is-modal-list hidden"></div>
       </div>
     </div>
   </div>
