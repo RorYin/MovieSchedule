@@ -33,11 +33,44 @@ jobs:
           python-version: "3.11"
 
       - name: Bundle webapp files into Android project
+        env:
+          SECRET_TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          SECRET_APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
+          SECRET_RAGHAVENDRA_PASSWORD: ${{ secrets.RAGHAVENDRA_PASSWORD }}
+          SECRET_GRAND_PASSWORD: ${{ secrets.GRAND_PASSWORD }}
         run: |
           cp app.py android/app/src/main/python/app.py
           rm -rf android/app/src/main/assets/webapp
           mkdir -p android/app/src/main/assets/webapp
           cp -r static template android/app/src/main/assets/webapp/
+          cp .env.example android/app/src/main/assets/webapp/.env.default
+          python3 - <<'EOF'
+          import os
+          from pathlib import Path
+          p = Path("android/app/src/main/assets/webapp/.env.default")
+          lines = p.read_text(encoding="utf-8").splitlines()
+          overrides = {
+              "TMDB_API_KEY": os.environ.get("SECRET_TMDB_API_KEY", "").strip(),
+              "APP_PASSWORD": os.environ.get("SECRET_APP_PASSWORD", "").strip(),
+              "RAGHAVENDRA_PASSWORD": os.environ.get("SECRET_RAGHAVENDRA_PASSWORD", "").strip(),
+              "GRAND_PASSWORD": os.environ.get("SECRET_GRAND_PASSWORD", "").strip(),
+          }
+          out = []
+          seen = set()
+          for line in lines:
+              s = line.strip()
+              if s and not s.startswith("#") and "=" in s:
+                  k = s.split("=", 1)[0].strip()
+                  seen.add(k)
+                  if overrides.get(k):
+                      out.append(f"{k}={overrides[k]}")
+                      continue
+              out.append(line)
+          for k, v in overrides.items():
+              if v and k not in seen:
+                  out.append(f"{k}={v}")
+          p.write_text("\n".join(out) + "\n", encoding="utf-8")
+          EOF
 
       - name: Ensure Android SDK 35 components
         run: |

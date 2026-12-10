@@ -12,6 +12,7 @@ import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -34,6 +35,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -45,18 +47,28 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.pm.PackageInfoCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
 import com.chaquo.python.android.AndroidPlatform;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -71,8 +83,11 @@ public class MainActivity extends AppCompatActivity {
 
     private WebView webView;
     private LinearLayout loadingOverlay;
+    private ScrollView chooserOverlay;
     private TextView loadingText;
+    private TextView currentCinemaChip;
     private volatile int serverPort = 0;
+    private boolean hasLoadedCinemaRoute = false;
     private long lastBackPressMs = 0L;
 
     private ValueCallback<Uri[]> filePathCallback;
@@ -80,12 +95,18 @@ public class MainActivity extends AppCompatActivity {
 
     private byte[] pendingDownloadBytes;
     private String pendingDownloadName;
-    private String pendingDownloadMime;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        WindowInsetsControllerCompat insetsController =
+            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (insetsController != null) {
+            insetsController.setAppearanceLightStatusBars(false);
+            insetsController.setAppearanceLightNavigationBars(false);
+        }
 
         fileChooserLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
@@ -118,6 +139,17 @@ public class MainActivity extends AppCompatActivity {
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
+
+        // Respect device status/notification bar, cutouts, navigation bar, and soft keyboard
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout()
+                    | WindowInsetsCompat.Type.ime()
+            );
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
 
         root.addView(buildTopSwitcherBar());
 
@@ -168,7 +200,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                if (loadingOverlay != null) {
+                if (loadingOverlay != null && hasLoadedCinemaRoute) {
                     loadingOverlay.setVisibility(View.GONE);
                 }
             }
@@ -205,15 +237,24 @@ public class MainActivity extends AppCompatActivity {
         });
 
         contentFrame.addView(webView);
+        chooserOverlay = buildCinemaChooserOverlay();
+        chooserOverlay.setVisibility(View.GONE);
+        contentFrame.addView(chooserOverlay);
+
         loadingOverlay = buildLoadingOverlay();
         contentFrame.addView(loadingOverlay);
         root.addView(contentFrame);
 
         setContentView(root);
+        ViewCompat.requestApplyInsets(root);
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                if (chooserOverlay != null && chooserOverlay.getVisibility() == View.VISIBLE && hasLoadedCinemaRoute) {
+                    chooserOverlay.setVisibility(View.GONE);
+                    return;
+                }
                 if (webView != null && webView.canGoBack()) {
                     webView.goBack();
                     return;
@@ -236,28 +277,31 @@ public class MainActivity extends AppCompatActivity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(Color.parseColor("#0E1422"));
-        int padH = dp(10);
-        int padV = dp(5);
-        bar.setPadding(padH, padV, padH, padV);
+        bar.setPadding(dp(10), dp(6), dp(10), dp(6));
 
         TextView brand = new TextView(this);
         brand.setText("CineSchedule");
         brand.setTextColor(Color.parseColor("#F2B749"));
         brand.setTypeface(Typeface.DEFAULT_BOLD);
-        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(
+        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        bar.addView(brand);
+
+        currentCinemaChip = new TextView(this);
+        currentCinemaChip.setText("Select Cinema");
+        currentCinemaChip.setTextColor(Color.parseColor("#94A3B8"));
+        currentCinemaChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        currentCinemaChip.setPadding(dp(8), 0, dp(8), 0);
+        LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
             0,
             LinearLayout.LayoutParams.WRAP_CONTENT,
             1.0f
         );
-        brand.setLayoutParams(brandParams);
-        bar.addView(brand);
+        currentCinemaChip.setLayoutParams(chipParams);
+        bar.addView(currentCinemaChip);
 
-        bar.addView(makeNavPill("All", "/"));
-        bar.addView(makeNavPill("Grand", "/grand"));
-        bar.addView(makeNavPill("Raghavendra", "/raghavendra"));
+        bar.addView(makeActionPill("Switch Cinema", v -> showCinemaChooser()));
         bar.addView(makeActionPill("Reload", v -> {
-            if (webView != null && serverPort > 0) {
+            if (webView != null && serverPort > 0 && hasLoadedCinemaRoute) {
                 webView.reload();
             }
         }));
@@ -265,8 +309,102 @@ public class MainActivity extends AppCompatActivity {
         return bar;
     }
 
-    private Button makeNavPill(String label, String routePath) {
-        return makeActionPill(label, v -> loadServerRoute(routePath));
+    private ScrollView buildCinemaChooserOverlay() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Color.parseColor("#0B0F19"));
+        scroll.setFillViewport(true);
+        scroll.setLayoutParams(new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setGravity(Gravity.CENTER);
+        container.setPadding(dp(24), dp(28), dp(24), dp(28));
+
+        TextView title = new TextView(this);
+        title.setText("CineSchedule Studio");
+        title.setTextColor(Color.parseColor("#F2B749"));
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f);
+        title.setGravity(Gravity.CENTER);
+        container.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Choose your cinema to continue.\nYou will be asked for that cinema's password.");
+        subtitle.setTextColor(Color.parseColor("#94A3B8"));
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        subtitle.setGravity(Gravity.CENTER);
+        subtitle.setPadding(0, dp(8), 0, dp(22));
+        container.addView(subtitle);
+
+        container.addView(makeCinemaCard(
+            "Grand Cinemas",
+            "Hosur • 4 Screens • 4K RGB Laser • TicketNew Sync",
+            true,
+            () -> selectCinema("Grand Cinemas", "/grand")
+        ));
+
+        container.addView(makeCinemaCard(
+            "Raghavendra Cinemas",
+            "DCI-FLAT 1.85:1 • 4K Laser • Dolby Atmos",
+            false,
+            () -> selectCinema("Raghavendra Cinemas", "/raghavendra")
+        ));
+
+        container.addView(makeCinemaCard(
+            "All Cinemas (Admin)",
+            "Master password login • Access all cinema presets",
+            false,
+            () -> selectCinema("All Cinemas", "/")
+        ));
+
+        scroll.addView(container);
+        return scroll;
+    }
+
+    private View makeCinemaCard(String name, String details, boolean primary, Runnable onSelect) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(18), dp(16), dp(18), dp(16));
+
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(14));
+        if (primary) {
+            bg.setColor(Color.parseColor("#182338"));
+            bg.setStroke(dp(1), Color.parseColor("#F2B749"));
+        } else {
+            bg.setColor(Color.parseColor("#131B2E"));
+            bg.setStroke(dp(1), Color.parseColor("#2A3650"));
+        }
+        card.setBackground(bg);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        lp.bottomMargin = dp(14);
+        card.setLayoutParams(lp);
+
+        TextView titleView = new TextView(this);
+        titleView.setText(name);
+        titleView.setTextColor(primary ? Color.parseColor("#F2B749") : Color.parseColor("#F8FAFC"));
+        titleView.setTypeface(Typeface.DEFAULT_BOLD);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
+        card.addView(titleView);
+
+        TextView descView = new TextView(this);
+        descView.setText(details);
+        descView.setTextColor(Color.parseColor("#94A3B8"));
+        descView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        descView.setPadding(0, dp(4), 0, 0);
+        card.addView(descView);
+
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setOnClickListener(v -> onSelect.run());
+        return card;
     }
 
     private Button makeActionPill(String label, View.OnClickListener listener) {
@@ -280,12 +418,12 @@ public class MainActivity extends AppCompatActivity {
         btn.setMinimumHeight(0);
         btn.setMinWidth(0);
         btn.setMinimumWidth(0);
-        btn.setPadding(dp(9), dp(4), dp(9), dp(4));
+        btn.setPadding(dp(10), dp(5), dp(10), dp(5));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        lp.leftMargin = dp(5);
+        lp.leftMargin = dp(6);
         btn.setLayoutParams(lp);
         btn.setOnClickListener(listener);
         return btn;
@@ -322,6 +460,32 @@ public class MainActivity extends AppCompatActivity {
         ));
     }
 
+    private void showCinemaChooser() {
+        if (serverPort <= 0) {
+            return;
+        }
+        if (chooserOverlay != null) {
+            chooserOverlay.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void selectCinema(String label, String routePath) {
+        hasLoadedCinemaRoute = true;
+        if (currentCinemaChip != null) {
+            currentCinemaChip.setText(label);
+        }
+        if (chooserOverlay != null) {
+            chooserOverlay.setVisibility(View.GONE);
+        }
+        if (loadingOverlay != null) {
+            loadingOverlay.setVisibility(View.VISIBLE);
+            if (loadingText != null) {
+                loadingText.setText("Opening " + label + "...");
+            }
+        }
+        loadServerRoute(routePath);
+    }
+
     private void loadServerRoute(String routePath) {
         if (webView == null || serverPort <= 0) {
             return;
@@ -343,7 +507,12 @@ public class MainActivity extends AppCompatActivity {
                 serverPort = boundPort;
 
                 waitForHealth(boundPort);
-                mainHandler.post(() -> loadServerRoute("/"));
+                mainHandler.post(() -> {
+                    if (loadingOverlay != null) {
+                        loadingOverlay.setVisibility(View.GONE);
+                    }
+                    showCinemaChooser();
+                });
             } catch (Exception ex) {
                 mainHandler.post(() -> {
                     if (loadingText != null) {
@@ -372,20 +541,85 @@ public class MainActivity extends AppCompatActivity {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         long extractedVersion = prefs.getLong(KEY_EXTRACTED_VERSION, -1L);
         File staticDir = new File(webappRoot, "static");
+        File envFile = new File(webappRoot, ".env");
 
+        AssetManager assets = getAssets();
         if (extractedVersion != currentVersion || !staticDir.exists()) {
-            AssetManager assets = getAssets();
             copyAssetTree(assets, "webapp/static", staticDir, true);
             copyAssetTree(assets, "webapp/template", new File(webappRoot, "template"), false);
             prefs.edit().putLong(KEY_EXTRACTED_VERSION, currentVersion).apply();
         }
+        syncDefaultEnvFile(assets, envFile);
         return webappRoot;
+    }
+
+    private void syncDefaultEnvFile(AssetManager assets, File destEnv) {
+        try (InputStream in = assets.open("webapp/.env.default")) {
+            String defaultText = readStreamUtf8(in);
+            if (!destEnv.exists()) {
+                try (FileOutputStream out = new FileOutputStream(destEnv)) {
+                    out.write(defaultText.getBytes(StandardCharsets.UTF_8));
+                }
+                return;
+            }
+            String existingText;
+            try (FileInputStream ein = new FileInputStream(destEnv)) {
+                existingText = readStreamUtf8(ein);
+            }
+            Map<String, String> existingPairs = parseEnvPairs(existingText);
+            Map<String, String> defaultPairs = parseEnvPairs(defaultText);
+
+            StringBuilder merged = new StringBuilder(existingText);
+            if (existingText.length() > 0 && !existingText.endsWith("\n")) {
+                merged.append('\n');
+            }
+            boolean changed = false;
+            for (Map.Entry<String, String> entry : defaultPairs.entrySet()) {
+                String val = existingPairs.get(entry.getKey());
+                if ((val == null || val.isEmpty()) && entry.getValue() != null && !entry.getValue().isEmpty()) {
+                    merged.append(entry.getKey()).append('=').append(entry.getValue()).append('\n');
+                    changed = true;
+                }
+            }
+            if (changed) {
+                try (FileOutputStream out = new FileOutputStream(destEnv)) {
+                    out.write(merged.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    private Map<String, String> parseEnvPairs(String text) {
+        Map<String, String> map = new LinkedHashMap<>();
+        for (String rawLine : text.split("\\r?\\n")) {
+            String line = rawLine.trim();
+            if (line.isEmpty() || line.startsWith("#") || !line.contains("=")) {
+                continue;
+            }
+            int idx = line.indexOf('=');
+            String k = line.substring(0, idx).trim();
+            String v = line.substring(idx + 1).trim();
+            if (!k.isEmpty()) {
+                map.put(k, v);
+            }
+        }
+        return map;
+    }
+
+    private String readStreamUtf8(InputStream in) throws IOException {
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        byte[] chunk = new byte[4096];
+        int n;
+        while ((n = in.read(chunk)) > 0) {
+            buf.write(chunk, 0, n);
+        }
+        return buf.toString(StandardCharsets.UTF_8.name());
     }
 
     private void copyAssetTree(AssetManager assets, String assetPath, File destDir, boolean overwrite) throws IOException {
         String[] children = assets.list(assetPath);
         if (children == null || children.length == 0) {
-            // Either an empty folder or a file
             try (InputStream in = assets.open(assetPath)) {
                 if (destDir.exists() && !overwrite) {
                     return;
@@ -501,7 +735,6 @@ public class MainActivity extends AppCompatActivity {
             != PackageManager.PERMISSION_GRANTED) {
             pendingDownloadBytes = bytes;
             pendingDownloadName = filename;
-            pendingDownloadMime = mimeType;
             ActivityCompat.requestPermissions(
                 this,
                 new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
@@ -540,7 +773,6 @@ public class MainActivity extends AppCompatActivity {
             String name = pendingDownloadName;
             pendingDownloadBytes = null;
             pendingDownloadName = null;
-            pendingDownloadMime = null;
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 writeLegacyDownloadFile(name, data);
             } else {
