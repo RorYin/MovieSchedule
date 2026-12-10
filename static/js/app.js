@@ -141,7 +141,7 @@
       },
       exportOptions: {
         format: "png",
-        scale: 1,
+        scale: 2,
         jpgQuality: 94,
         filename: "movie-schedule-4x5",
       },
@@ -246,6 +246,9 @@
   let activePosterModalUid = null;
   let activeReplaceModalUid = null;
   let renderRafId = null;
+  let renderDirtyVersion = 0;
+  let renderCompletedVersion = 0;
+  let activeRenderLoopPromise = null;
 
   const els = {
     canvas: document.getElementById("scheduleCanvas"),
@@ -280,22 +283,79 @@
     }
   }
 
+  async function flushRenderQueue() {
+    if (activeRenderLoopPromise) {
+      return activeRenderLoopPromise;
+    }
+    activeRenderLoopPromise = (async () => {
+      try {
+        while (renderCompletedVersion !== renderDirtyVersion) {
+          const targetVer = renderDirtyVersion;
+          if (els.canvas) {
+            const baseScale = window.CineRenderer.BASE_SCALE || 2;
+            await window.CineRenderer.renderScheduleCanvas(els.canvas, state, { scale: baseScale });
+          }
+          renderCompletedVersion = targetVer;
+        }
+      } finally {
+        activeRenderLoopPromise = null;
+      }
+    })();
+    return activeRenderLoopPromise;
+  }
+
   function scheduleRender() {
     saveStateToLocal();
     updatePreviewSummary();
     if (els.canvas) {
       els.canvas.classList.toggle("fade-draggable", isFadeLayoutMode(state.design?.layoutMode));
     }
+    renderDirtyVersion += 1;
     if (renderRafId) cancelAnimationFrame(renderRafId);
-    renderRafId = requestAnimationFrame(async () => {
-      await window.CineRenderer.renderScheduleCanvas(els.canvas, state, { scale: 1 });
+    renderRafId = requestAnimationFrame(() => {
+      renderRafId = null;
+      flushRenderQueue();
     });
+  }
+
+  async function ensureBaseCanvasReady() {
+    if (renderRafId) {
+      cancelAnimationFrame(renderRafId);
+      renderRafId = null;
+    }
+    const baseScale = window.CineRenderer.BASE_SCALE || 2;
+    const baseW = window.CineRenderer.BASE_WIDTH || 1080;
+    const baseH = window.CineRenderer.BASE_HEIGHT || 1350;
+    const expectedW = baseW * baseScale;
+    const expectedH = baseH * baseScale;
+    if (
+      !els.canvas ||
+      els.canvas.width !== expectedW ||
+      els.canvas.height !== expectedH ||
+      renderCompletedVersion !== renderDirtyVersion
+    ) {
+      if (renderCompletedVersion === renderDirtyVersion) {
+        renderDirtyVersion += 1;
+      }
+      await flushRenderQueue();
+    }
   }
 
   function updatePreviewSummary() {
     const activeCount = state.movies.filter((m) => m.visible !== false).length;
-    const scale = Number(state.exportOptions.scale) || 1;
-    els.previewResolutionLabel.textContent = `${1080 * scale} × ${1350 * scale} px`;
+    const baseScale = window.CineRenderer?.BASE_SCALE || 2;
+    const baseW = window.CineRenderer?.BASE_WIDTH || 1080;
+    const baseH = window.CineRenderer?.BASE_HEIGHT || 1350;
+    const exportScale = Number(state.exportOptions.scale) === 1 ? 1 : 2;
+    const exportFmt = (state.exportOptions.format || "png") === "jpeg" ? "JPG" : "PNG";
+
+    if (els.previewResolutionLabel) {
+      els.previewResolutionLabel.textContent = `Base: ${baseW * baseScale} × ${baseH * baseScale} px (${baseScale}×)`;
+    }
+    const mainBtn = document.getElementById("btnExportMain");
+    if (mainBtn) {
+      mainBtn.textContent = `Download ${exportFmt} (${baseW * exportScale} × ${baseH * exportScale})`;
+    }
     els.previewMovieSummary.textContent = `${activeCount} movie${activeCount === 1 ? "" : "s"}`;
     els.movieCountBadge.textContent = String(state.movies.length);
   }
@@ -1788,7 +1848,7 @@
     document.getElementById("showCinemaGrain").checked = state.design.showCinemaGrain;
 
     document.getElementById("exportFormat").value = state.exportOptions.format;
-    document.getElementById("exportScale").value = String(state.exportOptions.scale);
+    document.getElementById("exportScale").value = String(Number(state.exportOptions.scale) === 1 ? 1 : 2);
     document.getElementById("jpgQuality").value = state.exportOptions.jpgQuality;
     document.getElementById("jpgQualityVal").textContent = state.exportOptions.jpgQuality;
     document.getElementById("exportFilename").value = state.exportOptions.filename;
@@ -2108,9 +2168,10 @@
   }
 
   // --- Export 4:5 PNG / JPG ---
-  async function exportScheduleImage(formatOverride = null) {
+  async function exportScheduleImage(formatOverride = null, scaleOverride = null) {
     const format = formatOverride || state.exportOptions.format || "png";
-    const scale = Number(state.exportOptions.scale) || 1;
+    const rawScale = scaleOverride ?? state.exportOptions.scale ?? 2;
+    const scale = Number(rawScale) === 1 ? 1 : 2;
     const quality = Math.max(0.7, Math.min(1, (Number(state.exportOptions.jpgQuality) || 94) / 100));
     const baseName = (state.exportOptions.filename || "movie-schedule-4x5")
       .trim()
@@ -2119,25 +2180,58 @@
     const ext = format === "jpeg" ? "jpg" : "png";
     const mime = format === "jpeg" ? "image/jpeg" : "image/png";
 
-    const offscreen = document.createElement("canvas");
-    await window.CineRenderer.renderScheduleCanvas(offscreen, state, { scale });
+    await ensureBaseCanvasReady();
 
-    offscreen.toBlob(
+    const baseW = window.CineRenderer.BASE_WIDTH || 1080;
+    const baseH = window.CineRenderer.BASE_HEIGHT || 1350;
+    const baseScale = window.CineRenderer.BASE_SCALE || 2;
+    const targetW = baseW * scale;
+    const targetH = baseH * scale;
+
+    let exportCanvas = els.canvas;
+    if (
+      scale !== baseScale ||
+      !exportCanvas ||
+      exportCanvas.width !== targetW ||
+      exportCanvas.height !== targetH
+    ) {
+      const offscreen = document.createElement("canvas");
+      offscreen.width = targetW;
+      offscreen.height = targetH;
+      const octx = offscreen.getContext("2d");
+      if (octx && exportCanvas && exportCanvas.width > 0 && exportCanvas.height > 0) {
+        // Base preview canvas is already rendered at 2x (2160x2700); cleanly downscale for 1x export
+        octx.imageSmoothingEnabled = true;
+        octx.imageSmoothingQuality = "high";
+        octx.drawImage(exportCanvas, 0, 0, targetW, targetH);
+      } else {
+        await window.CineRenderer.renderScheduleCanvas(offscreen, state, { scale });
+      }
+      exportCanvas = offscreen;
+    }
+
+    exportCanvas.toBlob(
       (blob) => {
         if (!blob) {
           showToast("Export failed — could not encode image");
           return;
         }
         saveBlobToUserDevice(blob, `${baseName}.${ext}`, mime);
-        showToast(`Downloaded ${baseName}.${ext} (${1080 * scale}×${1350 * scale} 4:5)`);
+        showToast(`Downloaded ${baseName}.${ext} (${targetW}×${targetH} 4:5)`);
       },
       mime,
       format === "jpeg" ? quality : undefined
     );
   }
 
-  document.getElementById("btnQuickExportPng").addEventListener("click", () => exportScheduleImage("png"));
-  document.getElementById("btnQuickExportJpg").addEventListener("click", () => exportScheduleImage("jpeg"));
+  document.getElementById("btnQuickExportPng1x")?.addEventListener("click", () => exportScheduleImage("png", 1));
+  document.getElementById("btnQuickExportPng2x")?.addEventListener("click", () => exportScheduleImage("png", 2));
+  document.getElementById("btnQuickExportJpg1x")?.addEventListener("click", () => exportScheduleImage("jpeg", 1));
+  document.getElementById("btnQuickExportJpg2x")?.addEventListener("click", () => exportScheduleImage("jpeg", 2));
+  document.getElementById("btnExportPng1x")?.addEventListener("click", () => exportScheduleImage("png", 1));
+  document.getElementById("btnExportPng2x")?.addEventListener("click", () => exportScheduleImage("png", 2));
+  document.getElementById("btnExportJpg1x")?.addEventListener("click", () => exportScheduleImage("jpeg", 1));
+  document.getElementById("btnExportJpg2x")?.addEventListener("click", () => exportScheduleImage("jpeg", 2));
   document.getElementById("btnExportMain").addEventListener("click", () => exportScheduleImage());
 
   // --- Presets & Templates Management ---

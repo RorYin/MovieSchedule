@@ -81,6 +81,18 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("text/html", headers.get("Content-Type", ""))
         self.assertIn(b"CineSchedule Studio", html)
+        self.assertIn(b'width="2160" height="2700"', html)
+        for btn_id in (
+            b"btnQuickExportPng1x",
+            b"btnQuickExportPng2x",
+            b"btnQuickExportJpg1x",
+            b"btnQuickExportJpg2x",
+            b"btnExportPng1x",
+            b"btnExportPng2x",
+            b"btnExportJpg1x",
+            b"btnExportJpg2x",
+        ):
+            self.assertIn(btn_id, html)
 
     def test_static_path_traversal_blocked(self) -> None:
         status, _, _ = self._request("/static/../app.py")

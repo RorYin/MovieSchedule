@@ -1,11 +1,12 @@
 /**
  * CineSchedule 4:5 Canvas Renderer
- * Draws the complete theater movie schedule at exact 4:5 aspect ratio (1080 x 1350 logical px).
+ * Draws the complete theater movie schedule at exact 4:5 aspect ratio (1080 x 1350 logical px, 2160 x 2700 2x base canvas).
  */
 
 window.CineRenderer = (() => {
   const BASE_WIDTH = 1080;
   const BASE_HEIGHT = 1350;
+  const BASE_SCALE = 2;
 
   const LANGUAGE_NAMES = {
     EN: "English",
@@ -3835,7 +3836,7 @@ window.CineRenderer = (() => {
 
   async function renderScheduleCanvas(canvas, state, options = {}) {
     lastFadePosterZones = [];
-    const scale = options.scale || 1;
+    const scale = Number(options.scale) || BASE_SCALE;
     const targetW = BASE_WIDTH * scale;
     const targetH = BASE_HEIGHT * scale;
 
@@ -3906,6 +3907,9 @@ window.CineRenderer = (() => {
     const ctx = canvas.getContext("2d");
     ctx.save();
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.clearRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
 
     drawBackground(ctx, state, palette, bgImg, posterImgs[0] || null);
 
@@ -3999,6 +4003,7 @@ window.CineRenderer = (() => {
   return {
     BASE_WIDTH,
     BASE_HEIGHT,
+    BASE_SCALE,
     formatLanguageFull,
     resolveMovieShowTag,
     resolvePalette,

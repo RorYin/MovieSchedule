@@ -73,11 +73,18 @@
             <span>Export 4:5 ▾</span>
           </button>
           <div id="topExportPanel" class="dropdown-menu hidden">
-            <button id="btnQuickExportPng" class="dropdown-item" type="button">
-              <span>🖼️</span><span>Download PNG (.png)</span>
+            <button id="btnQuickExportPng1x" class="dropdown-item" type="button">
+              <span>🖼️</span><span>Download PNG — 1080 × 1350</span>
             </button>
-            <button id="btnQuickExportJpg" class="dropdown-item" type="button">
-              <span>📷</span><span>Download JPG (.jpg)</span>
+            <button id="btnQuickExportPng2x" class="dropdown-item" type="button">
+              <span>🖼️</span><span>Download PNG — 2160 × 2700 (2×)</span>
+            </button>
+            <div class="dropdown-sep"></div>
+            <button id="btnQuickExportJpg1x" class="dropdown-item" type="button">
+              <span>📷</span><span>Download JPG — 1080 × 1350</span>
+            </button>
+            <button id="btnQuickExportJpg2x" class="dropdown-item" type="button">
+              <span>📷</span><span>Download JPG — 2160 × 2700 (2×)</span>
             </button>
           </div>
         </div>
@@ -770,8 +777,8 @@
                 <label class="field">
                   <span>Resolution (4:5)</span>
                   <select id="exportScale" class="select">
-                    <option value="1">1080 × 1350 px (Standard)</option>
-                    <option value="2">2160 × 2700 px (Ultra HD 2×)</option>
+                    <option value="1">1080 × 1350 px (1× Standard)</option>
+                    <option value="2" selected>2160 × 2700 px (2× Ultra HD)</option>
                   </select>
                 </label>
               </div>
@@ -789,6 +796,15 @@
               <button id="btnExportMain" class="btn btn-primary btn-lg" type="button">
                 Download 4:5 Image
               </button>
+
+              <div class="field-row-2">
+                <button id="btnExportPng1x" class="btn btn-ghost btn-sm" type="button">PNG • 1080×1350</button>
+                <button id="btnExportPng2x" class="btn btn-ghost btn-sm" type="button">PNG • 2160×2700 (2×)</button>
+              </div>
+              <div class="field-row-2">
+                <button id="btnExportJpg1x" class="btn btn-ghost btn-sm" type="button">JPG • 1080×1350</button>
+                <button id="btnExportJpg2x" class="btn btn-ghost btn-sm" type="button">JPG • 2160×2700 (2×)</button>
+              </div>
             </div>
           </div>
         </section>
@@ -799,7 +815,7 @@
         <div class="preview-toolbar">
           <div class="preview-meta">
             <span class="pill-info">Aspect Ratio: <strong>4:5</strong></span>
-            <span id="previewResolutionLabel" class="pill-info">1080 × 1350 px</span>
+            <span id="previewResolutionLabel" class="pill-info">Base: 2160 × 2700 px (2×)</span>
             <span id="previewMovieSummary" class="pill-info">0 movies</span>
           </div>
           <label class="checkbox-label small">
@@ -810,7 +826,7 @@
 
         <div class="canvas-wrapper">
           <div class="canvas-frame">
-            <canvas id="scheduleCanvas" width="1080" height="1350"></canvas>
+            <canvas id="scheduleCanvas" width="2160" height="2700"></canvas>
             <div id="safeGuidesOverlay" class="safe-guides hidden" aria-hidden="true"></div>
           </div>
         </div>
