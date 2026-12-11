@@ -2111,6 +2111,108 @@ window.CineRenderer = (() => {
     }
   }
 
+  function measureSingleMovieHeroTag(ctx, state, maxWidth = 600) {
+    const cfg = state.design?.singleHeroTag;
+    if (!cfg || !cfg.enabled) return null;
+    const text = String(cfg.text || "").trim();
+    if (!text) return null;
+
+    let fontSize = Math.max(12, Math.min(48, Number(cfg.fontSize) || 22));
+    const fontFamily = cfg.fontFamily || "Bebas Neue";
+    let padX = Math.max(14, Math.round(fontSize * 0.92));
+    let padY = Math.max(7, Math.round(fontSize * 0.42));
+
+    ctx.save();
+    ctx.font = getDisplayFont(fontFamily, fontSize, 700);
+    let textW = ctx.measureText(text).width;
+    const safeMaxW = Math.max(120, maxWidth);
+    while (textW + padX * 2 > safeMaxW && fontSize > 11) {
+      fontSize -= 1;
+      padX = Math.max(10, Math.round(fontSize * 0.85));
+      padY = Math.max(6, Math.round(fontSize * 0.4));
+      ctx.font = getDisplayFont(fontFamily, fontSize, 700);
+      textW = ctx.measureText(text).width;
+    }
+    ctx.restore();
+
+    const pillW = Math.min(safeMaxW, Math.round(textW + padX * 2));
+    const pillH = Math.round(fontSize * 1.18 + padY * 2);
+    return {
+      text,
+      fontFamily,
+      fontSize,
+      textColor: cfg.textColor || "#ffffff",
+      bgColor: cfg.bgColor || "#e11d48",
+      position: cfg.position || "above_title",
+      offsetX: Number.isFinite(Number(cfg.offsetX)) ? Number(cfg.offsetX) : 0,
+      offsetY: Number.isFinite(Number(cfg.offsetY)) ? Number(cfg.offsetY) : 0,
+      pillW,
+      pillH,
+      padX,
+    };
+  }
+
+  function drawSingleMovieHeroTagPill(ctx, tagMetrics, cx, topY) {
+    if (!tagMetrics) return;
+    const {
+      text,
+      fontFamily,
+      fontSize,
+      textColor,
+      bgColor,
+      pillW,
+      pillH,
+      padX,
+    } = tagMetrics;
+    const drawX = cx - pillW / 2;
+    const radius = Math.min(16, Math.max(8, Math.round(pillH * 0.34)));
+
+    ctx.save();
+    ctx.shadowColor = rgba(bgColor, 0.52);
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 4;
+
+    roundedRectPath(ctx, drawX, topY, pillW, pillH, radius);
+    ctx.fillStyle = bgColor;
+    ctx.fill();
+
+    ctx.shadowColor = "transparent";
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    const sheen = ctx.createLinearGradient(drawX, topY, drawX, topY + pillH);
+    sheen.addColorStop(0, "rgba(255, 255, 255, 0.16)");
+    sheen.addColorStop(1, "rgba(0, 0, 0, 0.2)");
+    ctx.fillStyle = sheen;
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.42)";
+    ctx.stroke();
+
+    ctx.fillStyle = textColor;
+    ctx.font = getDisplayFont(fontFamily, fontSize, 700);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, cx, topY + pillH / 2 + 1, Math.max(40, pillW - padX * 1.4));
+    ctx.restore();
+  }
+
+  function drawSingleMovieHeroTagAtAnchor(ctx, tagMetrics, bounds, defaultCx, defaultTopY) {
+    if (!tagMetrics) return;
+    let cx = defaultCx;
+    let topY = defaultTopY;
+    if (tagMetrics.position === "top_center") {
+      cx = bounds.x + bounds.w / 2;
+      topY = bounds.y + 28;
+    } else if (tagMetrics.position === "top_left") {
+      cx = bounds.x + 28 + tagMetrics.pillW / 2;
+      topY = bounds.y + 28;
+    } else if (tagMetrics.position === "center_poster") {
+      cx = bounds.x + bounds.w / 2;
+      topY = bounds.y + (bounds.h - tagMetrics.pillH) * 0.42;
+    }
+    drawSingleMovieHeroTagPill(ctx, tagMetrics, cx + tagMetrics.offsetX, topY + tagMetrics.offsetY);
+  }
+
   function renderSingleHeroFillLayout(ctx, movie, pImg, area, state, palette) {
     const radius = Math.max(14, Number(state.design.posterRadius) ?? 18);
     const showMeta = state.design.showMetaBadges !== false;
@@ -2138,32 +2240,23 @@ window.CineRenderer = (() => {
 
     drawMoviePoster(ctx, pImg, movie, cardX, cardY, cardW, cardH, radius, state, palette);
 
-    // Rich bottom gradient overlay inside the hero poster for crisp title & showtime contrast
-    ctx.save();
-    roundedRectPath(ctx, cardX, cardY, cardW, cardH, radius);
-    ctx.clip();
-    const scrimStart = cardY + cardH * 0.44;
-    const scrim = ctx.createLinearGradient(0, scrimStart, 0, cardY + cardH);
-    scrim.addColorStop(0, "rgba(8, 10, 16, 0)");
-    scrim.addColorStop(0.45, "rgba(8, 10, 16, 0.76)");
-    scrim.addColorStop(1, "rgba(8, 10, 16, 0.96)");
-    ctx.fillStyle = scrim;
-    ctx.fillRect(cardX, scrimStart, cardW, cardH - cardH * 0.44);
-    ctx.restore();
-
-    // Redraw top-corner badges cleanly above any rim if needed (already crisp at top of poster)
     const padX = 32;
     const textW = cardW - padX * 2;
     const textX = cardX + padX;
     const bottomPad = 28;
 
+    const tagMetrics = measureSingleMovieHeroTag(ctx, state, textW);
+    const tagAboveTitle = Boolean(tagMetrics && tagMetrics.position === "above_title");
+    const extraTagH = tagAboveTitle ? tagMetrics.pillH + 14 : 0;
+
     const titleSize = getMovieTitleFontSize(34, state);
     ctx.save();
     ctx.font = getDisplayFont(state.design.fontFamily, titleSize, 700);
     const titleLines = wrapLines(ctx, movie.title, textW, 2);
+    ctx.restore();
     const meta = showMeta ? buildMetaString(movie) : "";
 
-    // Measure timing pills to anchor the whole title+meta+timings block cleanly at the bottom
+    // Measure timing pills to anchor the whole tag+title+meta+timings block cleanly at the bottom
     const maxTimingH = Math.min(hasDubbedShows(movie) ? 240 : 180, Math.round(cardH * 0.28));
     let timingBlockH;
     if (hasDubbedShows(movie)) {
@@ -2176,10 +2269,36 @@ window.CineRenderer = (() => {
 
     const titleBlockH = titleLines.length * Math.round(titleSize * 1.15);
     const metaBlockH = meta ? 30 : 8;
-    const totalOverlayH = titleBlockH + metaBlockH + 14 + timingBlockH;
+    const totalOverlayH = extraTagH + titleBlockH + metaBlockH + 14 + timingBlockH;
 
     let cursorY = cardY + cardH - bottomPad - totalOverlayH;
 
+    // Rich bottom gradient overlay inside the hero poster for crisp tag, title & showtime contrast
+    ctx.save();
+    roundedRectPath(ctx, cardX, cardY, cardW, cardH, radius);
+    ctx.clip();
+    const scrimStart = Math.max(cardY, Math.min(cardY + cardH * 0.44, cursorY - 90));
+    const scrim = ctx.createLinearGradient(0, scrimStart, 0, cardY + cardH);
+    scrim.addColorStop(0, "rgba(8, 10, 16, 0)");
+    scrim.addColorStop(0.45, "rgba(8, 10, 16, 0.76)");
+    scrim.addColorStop(1, "rgba(8, 10, 16, 0.96)");
+    ctx.fillStyle = scrim;
+    ctx.fillRect(cardX, scrimStart, cardW, cardY + cardH - scrimStart);
+    ctx.restore();
+
+    if (tagAboveTitle) {
+      drawSingleMovieHeroTagAtAnchor(
+        ctx,
+        tagMetrics,
+        { x: cardX, y: cardY, w: cardW, h: cardH },
+        cardX + cardW / 2,
+        cursorY
+      );
+      cursorY += extraTagH;
+    }
+
+    ctx.save();
+    ctx.font = getDisplayFont(state.design.fontFamily, titleSize, 700);
     ctx.shadowColor = "rgba(0, 0, 0, 0.75)";
     ctx.shadowBlur = 12;
     ctx.fillStyle = "#ffffff";
@@ -2211,6 +2330,16 @@ window.CineRenderer = (() => {
       state.design,
       palette
     );
+
+    if (tagMetrics && !tagAboveTitle) {
+      drawSingleMovieHeroTagAtAnchor(
+        ctx,
+        tagMetrics,
+        { x: cardX, y: cardY, w: cardW, h: cardH },
+        cardX + cardW / 2,
+        cursorY
+      );
+    }
   }
 
   function renderSpotlightLayout(ctx, movies, area, state, palette, posterImgs) {
@@ -2255,14 +2384,30 @@ window.CineRenderer = (() => {
       const textW = cardX + cardW - pad - textX;
       let cursorY = posterY + 20;
 
+      const spotTagMetrics = measureSingleMovieHeroTag(ctx, state, textW);
+      if (spotTagMetrics && spotTagMetrics.position === "above_title") {
+        drawSingleMovieHeroTagAtAnchor(
+          ctx,
+          spotTagMetrics,
+          { x: posterX, y: posterY, w: posterW, h: posterH },
+          textX + spotTagMetrics.pillW / 2,
+          cursorY
+        );
+        cursorY += spotTagMetrics.pillH + 16;
+      } else {
+        ctx.save();
+        ctx.fillStyle = palette.accent;
+        ctx.font = '700 14px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        ctx.fillText("FEATURED PRESENTATION", textX, cursorY);
+        cursorY += 32;
+        ctx.restore();
+      }
+
       ctx.save();
-      ctx.fillStyle = palette.accent;
-      ctx.font = '700 14px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = "left";
       ctx.textBaseline = "top";
-      ctx.fillText("FEATURED PRESENTATION", textX, cursorY);
-      cursorY += 32;
-
       ctx.fillStyle = palette.text;
       const heroTitleSize = getMovieTitleFontSize(34, state);
       ctx.font = getDisplayFont(state.design.fontFamily, heroTitleSize, 700);
@@ -2303,6 +2448,16 @@ window.CineRenderer = (() => {
         state.design,
         palette
       );
+
+      if (spotTagMetrics && spotTagMetrics.position !== "above_title") {
+        drawSingleMovieHeroTagAtAnchor(
+          ctx,
+          spotTagMetrics,
+          { x: posterX, y: posterY, w: posterW, h: posterH },
+          posterX + posterW / 2,
+          posterY + 28
+        );
+      }
       return;
     }
 

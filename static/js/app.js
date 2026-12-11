@@ -139,6 +139,17 @@
         showCinemaGrain: true,
         bgImageDataUrl: "",
         bgImageName: "",
+        singleHeroTag: {
+          enabled: false,
+          text: "NOW SHOWING",
+          textColor: "#ffffff",
+          bgColor: "#e11d48",
+          fontFamily: "Bebas Neue",
+          fontSize: 22,
+          position: "above_title",
+          offsetX: 0,
+          offsetY: 0,
+        },
       },
       exportOptions: {
         format: "png",
@@ -1002,6 +1013,7 @@
     container.innerHTML = "";
     els.emptyMoviesHint.classList.toggle("hidden", state.movies.length > 0);
     updatePreviewSummary();
+    syncSingleMovieTagCardVisibility();
 
     state.movies.forEach((movie, index) => {
       const card = document.createElement("div");
@@ -1685,6 +1697,18 @@
     return btn;
   }
 
+  function syncSingleMovieTagCardVisibility() {
+    const tagCard = document.getElementById("singleMovieTagCard");
+    if (!tagCard) return;
+    const activeCount = state.movies.filter((m) => m.visible !== false).length;
+    const isSingleLayout = state.design?.layoutMode === "single_hero_fill" || activeCount === 1;
+    tagCard.classList.toggle("hidden", !isSingleLayout);
+    const controlsEl = document.getElementById("singleHeroTagControls");
+    if (controlsEl) {
+      controlsEl.classList.toggle("hidden", !Boolean(state.design?.singleHeroTag?.enabled));
+    }
+  }
+
   // --- Header, Footer, Overlay & Design Bindings ---
   function syncVisibilityControls() {
     const hMode = state.header.mode;
@@ -1716,6 +1740,7 @@
     document.getElementById("btnClearBgImage").classList.toggle("hidden", !state.design.bgImageDataUrl);
     document.getElementById("bgImageName").textContent = state.design.bgImageName || "Default theme background";
     syncLayoutLockState();
+    syncSingleMovieTagCardVisibility();
   }
 
   function setSelectValueWithFallback(selectId, desiredValue, fallbackValue) {
@@ -1844,6 +1869,23 @@
     document.getElementById("highlightPoster").checked = state.design.highlightPoster !== false;
     document.getElementById("showMetaBadges").checked = state.design.showMetaBadges;
     document.getElementById("showCinemaGrain").checked = state.design.showCinemaGrain;
+
+    const heroTag = state.design.singleHeroTag || {};
+    document.getElementById("singleHeroTagEnabled").checked = Boolean(heroTag.enabled);
+    document.getElementById("singleHeroTagText").value = heroTag.text ?? "NOW SHOWING";
+    setSelectValueWithFallback("singleHeroTagFont", heroTag.fontFamily || "Bebas Neue", "Bebas Neue");
+    const tagSize = Number.isFinite(Number(heroTag.fontSize)) ? Number(heroTag.fontSize) : 22;
+    document.getElementById("singleHeroTagSize").value = tagSize;
+    document.getElementById("singleHeroTagSizeVal").textContent = tagSize;
+    document.getElementById("singleHeroTagTextColor").value = heroTag.textColor || "#ffffff";
+    document.getElementById("singleHeroTagBgColor").value = heroTag.bgColor || "#e11d48";
+    setSelectValueWithFallback("singleHeroTagPosition", heroTag.position || "above_title", "above_title");
+    const tagOffX = Number.isFinite(Number(heroTag.offsetX)) ? Number(heroTag.offsetX) : 0;
+    const tagOffY = Number.isFinite(Number(heroTag.offsetY)) ? Number(heroTag.offsetY) : 0;
+    document.getElementById("singleHeroTagOffsetX").value = tagOffX;
+    document.getElementById("singleHeroTagOffsetXVal").textContent = tagOffX;
+    document.getElementById("singleHeroTagOffsetY").value = tagOffY;
+    document.getElementById("singleHeroTagOffsetYVal").textContent = tagOffY;
 
     document.getElementById("exportFormat").value = state.exportOptions.format;
     document.getElementById("exportScale").value = String(Number(state.exportOptions.scale) === 1 ? 1 : 2);
@@ -2025,6 +2067,50 @@
   bindInput("posterRadius", "input", (el) => {
     state.design.posterRadius = Number(el.value);
     document.getElementById("posterRadiusVal").textContent = el.value;
+  });
+  function ensureSingleHeroTagCfg() {
+    if (!state.design.singleHeroTag || typeof state.design.singleHeroTag !== "object") {
+      state.design.singleHeroTag = {
+        enabled: false,
+        text: "NOW SHOWING",
+        textColor: "#ffffff",
+        bgColor: "#e11d48",
+        fontFamily: "Bebas Neue",
+        fontSize: 22,
+        position: "above_title",
+        offsetX: 0,
+        offsetY: 0,
+      };
+    }
+    return state.design.singleHeroTag;
+  }
+  bindInput("singleHeroTagEnabled", "change", (el) => { ensureSingleHeroTagCfg().enabled = el.checked; });
+  bindInput("singleHeroTagText", "input", (el) => { ensureSingleHeroTagCfg().text = el.value; });
+  bindInput("singleHeroTagFont", "change", (el) => { ensureSingleHeroTagCfg().fontFamily = el.value; });
+  bindInput("singleHeroTagSize", "input", (el) => {
+    ensureSingleHeroTagCfg().fontSize = Number(el.value);
+    document.getElementById("singleHeroTagSizeVal").textContent = el.value;
+  });
+  bindInput("singleHeroTagTextColor", "input", (el) => { ensureSingleHeroTagCfg().textColor = el.value; });
+  bindInput("singleHeroTagBgColor", "input", (el) => { ensureSingleHeroTagCfg().bgColor = el.value; });
+  bindInput("singleHeroTagPosition", "change", (el) => { ensureSingleHeroTagCfg().position = el.value; });
+  bindInput("singleHeroTagOffsetX", "input", (el) => {
+    ensureSingleHeroTagCfg().offsetX = Number(el.value);
+    document.getElementById("singleHeroTagOffsetXVal").textContent = el.value;
+  });
+  bindInput("singleHeroTagOffsetY", "input", (el) => {
+    ensureSingleHeroTagCfg().offsetY = Number(el.value);
+    document.getElementById("singleHeroTagOffsetYVal").textContent = el.value;
+  });
+  document.getElementById("btnResetSingleHeroTagPos")?.addEventListener("click", () => {
+    const cfg = ensureSingleHeroTagCfg();
+    cfg.offsetX = 0;
+    cfg.offsetY = 0;
+    document.getElementById("singleHeroTagOffsetX").value = 0;
+    document.getElementById("singleHeroTagOffsetXVal").textContent = "0";
+    document.getElementById("singleHeroTagOffsetY").value = 0;
+    document.getElementById("singleHeroTagOffsetYVal").textContent = "0";
+    scheduleRender();
   });
   bindInput("highlightPoster", "change", (el) => { state.design.highlightPoster = el.checked; });
   bindInput("showMetaBadges", "change", (el) => { state.design.showMetaBadges = el.checked; });

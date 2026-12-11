@@ -1362,6 +1362,23 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertIn("syncLayoutLockState", app_js)
         self.assertIn("layoutEl.disabled = locked", app_js)
 
+        # Single movie hero big tag controls and renderer integration
+        for control_id in (
+            "singleMovieTagCard",
+            "singleHeroTagEnabled",
+            "singleHeroTagText",
+            "singleHeroTagFont",
+            "singleHeroTagSize",
+            "singleHeroTagTextColor",
+            "singleHeroTagBgColor",
+            "singleHeroTagPosition",
+            "singleHeroTagOffsetX",
+            "singleHeroTagOffsetY",
+        ):
+            self.assertIn(f'id="{control_id}"', html)
+        self.assertIn("measureSingleMovieHeroTag", js)
+        self.assertIn("drawSingleMovieHeroTagPill", js)
+
 
 if __name__ == "__main__":
     unittest.main()

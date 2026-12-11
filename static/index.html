@@ -798,6 +798,85 @@
             </div>
           </div>
 
+          <!-- Single Movie Hero Big Tag Config (shown only for single-movie layouts) -->
+          <div id="singleMovieTagCard" class="panel-card hidden">
+            <div class="panel-card-header">
+              <h2>Single Movie Hero Tag</h2>
+              <label class="checkbox-label small">
+                <input id="singleHeroTagEnabled" type="checkbox" />
+                <span>Show Big Tag</span>
+              </label>
+            </div>
+            <p class="muted small mb-8">
+              Adds a bold highlight tag above the title (or anywhere on the poster) for single-movie schedules.
+            </p>
+            <div id="singleHeroTagControls" class="form-grid hidden">
+              <label class="field">
+                <span>Tag Text</span>
+                <input id="singleHeroTagText" class="input" type="text" placeholder="BLOCKBUSTER HIT  •  NOW SHOWING" />
+              </label>
+              <div class="field-row-2">
+                <label class="field">
+                  <span>Tag Font</span>
+                  <select id="singleHeroTagFont" class="select">
+                    <option value="Bebas Neue">Bebas Neue (Bold Marquee)</option>
+                    <option value="Oswald">Oswald (Condensed)</option>
+                    <option value="Anton">Anton (Heavy Impact)</option>
+                    <option value="Montserrat">Montserrat (Geometric)</option>
+                    <option value="Plus Jakarta Sans">Plus Jakarta Sans</option>
+                    <option value="Poppins">Poppins</option>
+                    <option value="Cinzel">Cinzel (Classic Cinema)</option>
+                    <option value="Barlow Condensed">Barlow Condensed</option>
+                    <option value="Kanit">Kanit</option>
+                    <option value="Playfair Display">Playfair Display</option>
+                    <option value="Inter">Inter</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Tag Size (<span id="singleHeroTagSizeVal">22</span>px)</span>
+                  <input id="singleHeroTagSize" type="range" min="12" max="44" step="1" value="22" />
+                </label>
+              </div>
+              <div class="field-row-2">
+                <div class="color-grid" style="grid-template-columns: repeat(2, minmax(0, 1fr));">
+                  <label class="color-field">
+                    <span>Text Color</span>
+                    <input id="singleHeroTagTextColor" type="color" value="#ffffff" />
+                  </label>
+                  <label class="color-field">
+                    <span>Highlight Color</span>
+                    <input id="singleHeroTagBgColor" type="color" value="#e11d48" />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Position Anchor</span>
+                  <select id="singleHeroTagPosition" class="select">
+                    <option value="above_title">Above Movie Title</option>
+                    <option value="top_center">Top Center of Poster</option>
+                    <option value="top_left">Top Left of Poster</option>
+                    <option value="center_poster">Middle of Poster</option>
+                  </select>
+                </label>
+              </div>
+              <div class="fade-focus-box">
+                <div class="fade-focus-header">
+                  <span>Tag Position Offset</span>
+                  <button id="btnResetSingleHeroTagPos" class="btn-link" type="button">Reset</button>
+                </div>
+                <div class="slider-grid">
+                  <label class="field">
+                    <span>Move X (<span id="singleHeroTagOffsetXVal">0</span>px)</span>
+                    <input id="singleHeroTagOffsetX" type="range" min="-300" max="300" step="2" value="0" />
+                  </label>
+                  <label class="field">
+                    <span>Move Y (<span id="singleHeroTagOffsetYVal">0</span>px)</span>
+                    <input id="singleHeroTagOffsetY" type="range" min="-420" max="420" step="2" value="0" />
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- Export Panel -->
           <div class="panel-card">
             <div class="panel-card-header">
