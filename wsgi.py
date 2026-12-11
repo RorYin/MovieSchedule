@@ -8,6 +8,7 @@ from typing import Callable, Iterable
 import app
 
 app.load_dotenv()
+_WSGI_SEEDED = False
 
 
 def application(
@@ -15,6 +16,13 @@ def application(
     start_response: Callable[[str, list[tuple[str, str]]], None],
 ) -> Iterable[bytes]:
     """Standard PEP 3333 WSGI callable."""
+    global _WSGI_SEEDED
+    if not _WSGI_SEEDED:
+        _WSGI_SEEDED = True
+        try:
+            app.merge_missing_default_presets()
+        except OSError:
+            pass
     method = environ.get("REQUEST_METHOD", "GET")
     path = environ.get("PATH_INFO", "/") or "/"
     query_string = environ.get("QUERY_STRING", "")

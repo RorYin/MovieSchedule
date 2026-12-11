@@ -1,17 +1,16 @@
 {
   "app": "CineScheduleStudio",
   "version": 1,
-  "exportedAt": "2026-12-10T15:03:35.257Z",
   "preset": {
     "header": {
       "mode": "text",
       "align": "center_stacked",
       "theaterName": "GRAND CINEMAS",
-      "subtitle": "THALLY ROAD, HOSUR • 4 SCREENS • 4K RGB LASER • DOLBY ATMOS",
-      "fromDate": "2026-12-10",
-      "toDate": "2026-12-11",
+      "subtitle": "THALLY ROAD, HOSUR \u2022 4 SCREENS \u2022 4K RGB LASER \u2022 DOLBY ATMOS",
+      "fromDate": "2026-12-11",
+      "toDate": "2026-12-12",
       "showUpdateDate": true,
-      "updateDate": "2026-12-10",
+      "updateDate": "2026-12-11",
       "scheduleTagLabel": "SCHEDULE",
       "dateText": "",
       "fontFamily": "Oswald",
@@ -45,7 +44,7 @@
       "instagramId": "@grandcinemashosur",
       "instagramFontSize": 15,
       "instagramColor": "",
-      "note": "FOR BOX-OFFICE ENQUIRIES : 98948 30437  •  THALLY ROAD, HOSUR",
+      "note": "FOR BOX-OFFICE ENQUIRIES : 98948 30437  \u2022  THALLY ROAD, HOSUR",
       "pngDataUrl": "",
       "pngName": "",
       "pngHeight": 110,
@@ -58,8 +57,8 @@
       "safePadding": 0
     },
     "design": {
-      "theme": "grand_navy",
-      "bgGradientMode": "grand_obsidian",
+      "theme": "velvet",
+      "bgGradientMode": "theme",
       "bgGradStart": "#0d162c",
       "bgGradEnd": "#05070e",
       "customColors": {
@@ -68,11 +67,11 @@
         "accent": "#38bdf8",
         "text": "#ffffff"
       },
-      "layoutMode": "featured_wide_rows",
+      "layoutMode": "split_two_col_strips",
       "fontFamily": "Montserrat",
       "timingSizeMode": "auto",
-      "timingScale": 100,
-      "movieTitleScale": 100,
+      "timingScale": 60,
+      "movieTitleScale": 108,
       "pillStyle": "pipe_text",
       "posterRadius": 14,
       "highlightPoster": true,
@@ -89,16 +88,62 @@
     },
     "movies": [
       {
-        "uid": "bf714344-00d0-4c78-8979-0f64a8e991ab",
+        "uid": "62b2af13-a3f9-431c-8008-2ef76fa78072",
+        "tmdbId": 1404362,
+        "title": "Mr. Bhaarath",
+        "format": "2D",
+        "audioNote": "",
+        "isDciFlat": false,
+        "showTag": "new",
+        "isPremiereShow": false,
+        "certification": "U",
+        "language": "Tamil",
+        "runtime": "2h 13m",
+        "posterUrl": "/api/tmdb/image?path=/dtCv7ukIeiein6GKpIVjSzn6qA5.jpg&size=w780",
+        "customPosterDataUrl": "",
+        "posters": [
+          {
+            "path": "/dtCv7ukIeiein6GKpIVjSzn6qA5.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/dtCv7ukIeiein6GKpIVjSzn6qA5.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/dtCv7ukIeiein6GKpIVjSzn6qA5.jpg&size=w780",
+            "lang": "primary",
+            "aspectRatio": 0.67
+          }
+        ],
+        "backdrops": [
+          {
+            "path": "/45Q19WqB1yRtOjKiyNibPDbRQKT.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/45Q19WqB1yRtOjKiyNibPDbRQKT.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/45Q19WqB1yRtOjKiyNibPDbRQKT.jpg&size=w1280",
+            "lang": "primary",
+            "aspectRatio": 1.78
+          }
+        ],
+        "posterRatioMode": "poster",
+        "timings": [
+          "10:30 AM",
+          "12:30 PM",
+          "03:30 PM",
+          "07:45 PM",
+          "10:45 PM"
+        ],
+        "audioLayout": "auto",
+        "audioShows": [],
+        "visible": true,
+        "keepSeparate": false
+      },
+      {
+        "uid": "ad23cbf9-c182-4b33-9db6-d77b11e25c1a",
         "tmdbId": 1503283,
         "title": "Makkal Kaavalan",
         "format": "2D",
+        "audioNote": "",
         "isDciFlat": false,
         "showTag": "",
         "isPremiereShow": false,
-        "certification": "U/A 16+",
+        "certification": "UA16+",
         "language": "Tamil",
-        "runtime": "2h 26m",
+        "runtime": "2h 27m",
         "posterUrl": "/api/tmdb/image?path=/vlMckLoefoqzdeI6YqhcYyYS6Wz.jpg&size=w780",
         "customPosterDataUrl": "",
         "posters": [
@@ -128,170 +173,406 @@
         ],
         "posterRatioMode": "poster",
         "timings": [
-          "07:10 PM",
-          "10:00 PM"
+          "01:25 PM",
+          "04:35 PM",
+          "07:25 PM"
         ],
-        "visible": true,
         "audioLayout": "auto",
-        "audioShows": []
+        "audioShows": [],
+        "visible": true,
+        "keepSeparate": false
       },
       {
-        "uid": "748a4762-a775-474e-af04-f41509bc086b",
-        "tmdbId": 1475768,
-        "title": "Maatrubhumi:  May War Rest in Peace",
-        "format": "2D",
+        "uid": "23a95f17-1ab1-4f57-b7ba-b7c24a66880f",
+        "tmdbId": 656908,
+        "title": "Ramayana",
+        "format": "3D",
+        "audioNote": "",
         "isDciFlat": false,
         "showTag": "",
         "isPremiereShow": false,
-        "certification": "U/A 16+",
-        "language": "Hindi",
-        "runtime": "2h 32m",
-        "posterUrl": "/api/tmdb/image?path=/lC2rOfqGGFhPHSQ4xrsGd14CajZ.jpg&size=w1280",
+        "certification": "U",
+        "language": "Tamil",
+        "runtime": "3h 15m",
+        "posterUrl": "/api/tmdb/image?path=/vBQ7wks68OhJKlb3RnXSl2yXBXK.jpg&size=w780",
         "customPosterDataUrl": "",
         "posters": [
           {
-            "path": "/si4RdbdCGZSy39N2EzN8dabszim.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/si4RdbdCGZSy39N2EzN8dabszim.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/si4RdbdCGZSy39N2EzN8dabszim.jpg&size=w780",
+            "path": "/vBQ7wks68OhJKlb3RnXSl2yXBXK.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/vBQ7wks68OhJKlb3RnXSl2yXBXK.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/vBQ7wks68OhJKlb3RnXSl2yXBXK.jpg&size=w780",
             "lang": "primary",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/cIVqxRhzCIJPTAE2RhH9rumvYKi.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/cIVqxRhzCIJPTAE2RhH9rumvYKi.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/cIVqxRhzCIJPTAE2RhH9rumvYKi.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/cyYX9qT6df39Sct4FfeBicPyNo2.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/cyYX9qT6df39Sct4FfeBicPyNo2.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/cyYX9qT6df39Sct4FfeBicPyNo2.jpg&size=w780",
+            "lang": "none",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/lgJgvYYb3Em45CgDveojRrkMuQp.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/lgJgvYYb3Em45CgDveojRrkMuQp.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/lgJgvYYb3Em45CgDveojRrkMuQp.jpg&size=w780",
+            "lang": "none",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/hX94xNPYwazKOVGGqL1GiwMSNuY.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/hX94xNPYwazKOVGGqL1GiwMSNuY.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/hX94xNPYwazKOVGGqL1GiwMSNuY.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/hz2Hv8tPToHvQ7HaxzqeLvahmcJ.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/hz2Hv8tPToHvQ7HaxzqeLvahmcJ.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/hz2Hv8tPToHvQ7HaxzqeLvahmcJ.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/oDghSCjiOavqq4fthCWNOUzzLzr.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/oDghSCjiOavqq4fthCWNOUzzLzr.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/oDghSCjiOavqq4fthCWNOUzzLzr.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/pUX0kv966wxjVfxHUkp6lqv9iO5.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/pUX0kv966wxjVfxHUkp6lqv9iO5.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/pUX0kv966wxjVfxHUkp6lqv9iO5.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.65
+          },
+          {
+            "path": "/staoeGDufLErGSTpvD3SXCksXBG.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/staoeGDufLErGSTpvD3SXCksXBG.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/staoeGDufLErGSTpvD3SXCksXBG.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/s9o3BABxHzg71WJ8BUB7evLNMzq.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/s9o3BABxHzg71WJ8BUB7evLNMzq.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/s9o3BABxHzg71WJ8BUB7evLNMzq.jpg&size=w780",
+            "lang": "none",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/wrDKflqwWCF7YSLe73T219KWea5.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/wrDKflqwWCF7YSLe73T219KWea5.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/wrDKflqwWCF7YSLe73T219KWea5.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/yq25N3ZFPk5eE6K6JcIIdnr8EpP.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/yq25N3ZFPk5eE6K6JcIIdnr8EpP.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/yq25N3ZFPk5eE6K6JcIIdnr8EpP.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/A4N1HAOFSnTh9uSpPlnrALifbYf.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/A4N1HAOFSnTh9uSpPlnrALifbYf.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/A4N1HAOFSnTh9uSpPlnrALifbYf.jpg&size=w780",
+            "lang": "none",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/dGvGePlJM6oNMPtLHaTxnatWymF.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/dGvGePlJM6oNMPtLHaTxnatWymF.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/dGvGePlJM6oNMPtLHaTxnatWymF.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/4hqwJQ2SfnEWI5xvecgwnRFJgtS.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/4hqwJQ2SfnEWI5xvecgwnRFJgtS.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/4hqwJQ2SfnEWI5xvecgwnRFJgtS.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/xQvcC6hd19q7oGT3urqK7IADB78.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/xQvcC6hd19q7oGT3urqK7IADB78.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/xQvcC6hd19q7oGT3urqK7IADB78.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.69
+          },
+          {
+            "path": "/cWauYrS8nMjVnxd2NkZg9NbCuYi.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/cWauYrS8nMjVnxd2NkZg9NbCuYi.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/cWauYrS8nMjVnxd2NkZg9NbCuYi.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/ph3ZwiXKMgeoKvZWWWaYlRC71PH.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/ph3ZwiXKMgeoKvZWWWaYlRC71PH.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/ph3ZwiXKMgeoKvZWWWaYlRC71PH.jpg&size=w780",
+            "lang": "en",
             "aspectRatio": 0.67
           }
         ],
         "backdrops": [
           {
-            "path": "/lC2rOfqGGFhPHSQ4xrsGd14CajZ.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/lC2rOfqGGFhPHSQ4xrsGd14CajZ.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/lC2rOfqGGFhPHSQ4xrsGd14CajZ.jpg&size=w1280",
+            "path": "/prbMZ3DPf8taS6JYQd6igPnm2mA.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/prbMZ3DPf8taS6JYQd6igPnm2mA.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/prbMZ3DPf8taS6JYQd6igPnm2mA.jpg&size=w1280",
             "lang": "primary",
             "aspectRatio": 1.78
           },
           {
-            "path": "/rILHQgcOgE3DPsYSFWAuKJ7P0wk.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/rILHQgcOgE3DPsYSFWAuKJ7P0wk.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/rILHQgcOgE3DPsYSFWAuKJ7P0wk.jpg&size=w1280",
+            "path": "/yHVZncPRZr63mezRX20IyKLrSkv.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/yHVZncPRZr63mezRX20IyKLrSkv.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/yHVZncPRZr63mezRX20IyKLrSkv.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/p1VCtvROMZ0g60UqMeTY2e7MTUX.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/p1VCtvROMZ0g60UqMeTY2e7MTUX.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/p1VCtvROMZ0g60UqMeTY2e7MTUX.jpg&size=w1280",
+            "path": "/o8PMOYYbVRMXUmBoVOMuhzMmRpb.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/o8PMOYYbVRMXUmBoVOMuhzMmRpb.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/o8PMOYYbVRMXUmBoVOMuhzMmRpb.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/wgzL9RuFYwTMUOs3BEPesUxqpbp.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/wgzL9RuFYwTMUOs3BEPesUxqpbp.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/wgzL9RuFYwTMUOs3BEPesUxqpbp.jpg&size=w1280",
+            "path": "/mAYpYjhsz92zD2JWhjEglIyrLV.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/mAYpYjhsz92zD2JWhjEglIyrLV.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/mAYpYjhsz92zD2JWhjEglIyrLV.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/Ak0p7EbgNbc2boO3qXbgpb9IQ1T.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/Ak0p7EbgNbc2boO3qXbgpb9IQ1T.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/Ak0p7EbgNbc2boO3qXbgpb9IQ1T.jpg&size=w1280",
+            "path": "/ks72NqTPhpupk207NXiqmZIQQVI.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/ks72NqTPhpupk207NXiqmZIQQVI.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/ks72NqTPhpupk207NXiqmZIQQVI.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/gTZmkAOmsRtpddH9Vj5fLu6LBHi.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/gTZmkAOmsRtpddH9Vj5fLu6LBHi.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/gTZmkAOmsRtpddH9Vj5fLu6LBHi.jpg&size=w1280",
+            "path": "/wE38Vvr1w577h1ndljzaEnXTKQ3.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/wE38Vvr1w577h1ndljzaEnXTKQ3.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/wE38Vvr1w577h1ndljzaEnXTKQ3.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/1ZxupXJTXUkowgBOCYvHFIwW4Na.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/1ZxupXJTXUkowgBOCYvHFIwW4Na.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/1ZxupXJTXUkowgBOCYvHFIwW4Na.jpg&size=w1280",
+            "path": "/kJAklyTOaIu3BTxYGtlw3m1HlHo.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/kJAklyTOaIu3BTxYGtlw3m1HlHo.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/kJAklyTOaIu3BTxYGtlw3m1HlHo.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/t9FKJjknJzx20xAeTtfE7z5pVUg.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/t9FKJjknJzx20xAeTtfE7z5pVUg.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/t9FKJjknJzx20xAeTtfE7z5pVUg.jpg&size=w1280",
+            "path": "/wfGbMf0e9tZhq7ZQ1uKgtWQCKOl.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/wfGbMf0e9tZhq7ZQ1uKgtWQCKOl.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/wfGbMf0e9tZhq7ZQ1uKgtWQCKOl.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/skzjmtO4R1t7BpcDkQHOBxubxLw.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/skzjmtO4R1t7BpcDkQHOBxubxLw.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/skzjmtO4R1t7BpcDkQHOBxubxLw.jpg&size=w1280",
+            "path": "/xmtdDK5FaBgwDPc9oUSRDmBFJfm.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/xmtdDK5FaBgwDPc9oUSRDmBFJfm.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/xmtdDK5FaBgwDPc9oUSRDmBFJfm.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/fgi9koYokVkVsOd0gq1CkS5gAMX.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/fgi9koYokVkVsOd0gq1CkS5gAMX.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/fgi9koYokVkVsOd0gq1CkS5gAMX.jpg&size=w1280",
+            "path": "/f5Lq2ndFETM1V5RNmFhpl2FKrHL.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/f5Lq2ndFETM1V5RNmFhpl2FKrHL.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/f5Lq2ndFETM1V5RNmFhpl2FKrHL.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/at27SvEskr8M42YBJn1xe9E1038.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/at27SvEskr8M42YBJn1xe9E1038.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/at27SvEskr8M42YBJn1xe9E1038.jpg&size=w1280",
+            "path": "/zCYGEG326MprR1jBxOW2FPiv2dP.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/zCYGEG326MprR1jBxOW2FPiv2dP.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/zCYGEG326MprR1jBxOW2FPiv2dP.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/lLARHwOgyyUlUozTfF0F34ziWEL.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/lLARHwOgyyUlUozTfF0F34ziWEL.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/lLARHwOgyyUlUozTfF0F34ziWEL.jpg&size=w1280",
+            "path": "/y8tFY6Rbj1Eev0hPEBCTLZhSSvF.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/y8tFY6Rbj1Eev0hPEBCTLZhSSvF.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/y8tFY6Rbj1Eev0hPEBCTLZhSSvF.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/y8aTIvoIUDpxKCVwGmzP40YITQS.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/y8aTIvoIUDpxKCVwGmzP40YITQS.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/y8aTIvoIUDpxKCVwGmzP40YITQS.jpg&size=w1280",
+            "path": "/oy1XAE5d6GtQui2uSkiCryyjRLQ.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/oy1XAE5d6GtQui2uSkiCryyjRLQ.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/oy1XAE5d6GtQui2uSkiCryyjRLQ.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/ttNM7cqUBIngEiH1EDaCX7K7A1X.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/ttNM7cqUBIngEiH1EDaCX7K7A1X.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/ttNM7cqUBIngEiH1EDaCX7K7A1X.jpg&size=w1280",
+            "path": "/shbnPhKP5MfD5jzQjNpNySY7nJD.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/shbnPhKP5MfD5jzQjNpNySY7nJD.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/shbnPhKP5MfD5jzQjNpNySY7nJD.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/6fbNJvrRiA8dnOM7tqmGfMfBNJf.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/6fbNJvrRiA8dnOM7tqmGfMfBNJf.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/6fbNJvrRiA8dnOM7tqmGfMfBNJf.jpg&size=w1280",
+            "path": "/bkhPaFOiqc9GeLMdf1D44KbozRH.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/bkhPaFOiqc9GeLMdf1D44KbozRH.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/bkhPaFOiqc9GeLMdf1D44KbozRH.jpg&size=w1280",
+            "lang": "none",
+            "aspectRatio": 1.78
+          },
+          {
+            "path": "/oYQIjM49aq1MWanjTSd0A6lHNkT.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/oYQIjM49aq1MWanjTSd0A6lHNkT.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/oYQIjM49aq1MWanjTSd0A6lHNkT.jpg&size=w1280",
+            "lang": "none",
+            "aspectRatio": 1.78
+          },
+          {
+            "path": "/svGHaToRKhlxwTBslsOxuntz0D7.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/svGHaToRKhlxwTBslsOxuntz0D7.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/svGHaToRKhlxwTBslsOxuntz0D7.jpg&size=w1280",
+            "lang": "none",
+            "aspectRatio": 1.78
+          },
+          {
+            "path": "/kWhb5em2Kbjch0yK015elnAKpHo.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/kWhb5em2Kbjch0yK015elnAKpHo.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/kWhb5em2Kbjch0yK015elnAKpHo.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           }
         ],
-        "posterRatioMode": "wide",
+        "posterRatioMode": "poster",
         "timings": [
-          "10:10 PM"
+          "06:30 PM"
+        ],
+        "audioLayout": "same_row",
+        "audioShows": [
+          {
+            "uid": "1bdb53c2-b910-48c9-bbf3-76ff8e9b2cf2",
+            "language": "Kannada",
+            "format": "3D",
+            "audioNote": "",
+            "color": "",
+            "timings": [
+              "06:05 PM"
+            ]
+          }
         ],
         "visible": true,
-        "audioLayout": "auto",
-        "audioShows": [],
-        "posterFocusX": 96,
-        "posterFocusY": 33
+        "keepSeparate": false
       },
       {
-        "uid": "508b1464-a24f-4de9-9d81-4885e208a4ba",
-        "tmdbId": 1654912,
-        "title": "Mayan - Chapter 1",
+        "uid": "217472db-e9b1-45ad-891e-82e6bb3ed647",
+        "tmdbId": null,
+        "title": "Family Boy",
         "format": "2D",
+        "audioNote": "",
         "isDciFlat": false,
-        "showTag": "",
+        "showTag": "new",
         "isPremiereShow": false,
-        "certification": "U/A 16+",
-        "language": "Malayalam",
-        "runtime": "2h 18m",
-        "posterUrl": "/api/tmdb/image?path=/t3IVAsCX0E5Zb43UaBXAB0nArJL.jpg&size=w1280",
+        "certification": "UA13+",
+        "language": "Tamil",
+        "runtime": "2h 2m",
+        "posterUrl": "/api/ticketnew/image?url=https%3A%2F%2Fb.zmtcdn.com%2Fdata%2Fedition_assets%2F17967059198754143.jpg",
+        "customPosterDataUrl": "",
+        "posters": [],
+        "backdrops": [],
+        "posterRatioMode": "poster",
+        "timings": [
+          "10:45 AM"
+        ],
+        "audioLayout": "auto",
+        "audioShows": [],
+        "visible": true,
+        "keepSeparate": false
+      },
+      {
+        "uid": "66fd588a-f491-403a-9fe7-e7497082ddc5",
+        "tmdbId": 1555766,
+        "title": "Pabbar",
+        "format": "2D",
+        "audioNote": "",
+        "isDciFlat": false,
+        "showTag": "new",
+        "isPremiereShow": false,
+        "certification": "UA16+",
+        "language": "Kannada",
+        "runtime": "2h 40m",
+        "posterUrl": "/api/tmdb/image?path=/xNkIzfXVSy1yt4pynu5bEbPHibc.jpg&size=w780",
         "customPosterDataUrl": "",
         "posters": [
           {
-            "path": "/k8dCi7cTeWSDEWoNcu3ZH1U5FI8.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/k8dCi7cTeWSDEWoNcu3ZH1U5FI8.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/k8dCi7cTeWSDEWoNcu3ZH1U5FI8.jpg&size=w780",
+            "path": "/xNkIzfXVSy1yt4pynu5bEbPHibc.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/xNkIzfXVSy1yt4pynu5bEbPHibc.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/xNkIzfXVSy1yt4pynu5bEbPHibc.jpg&size=w780",
+            "lang": "primary",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/oBXkdo20uAQnyeHmlHay7tvE0hA.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/oBXkdo20uAQnyeHmlHay7tvE0hA.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/oBXkdo20uAQnyeHmlHay7tvE0hA.jpg&size=w780",
+            "lang": "none",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/8j2CwiJw4t3BtPpJUH4FHmRs6IX.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/8j2CwiJw4t3BtPpJUH4FHmRs6IX.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/8j2CwiJw4t3BtPpJUH4FHmRs6IX.jpg&size=w780",
+            "lang": "none",
+            "aspectRatio": 0.67
+          }
+        ],
+        "backdrops": [
+          {
+            "path": "/A1vdy3y3b2dBanvwGHfwR19rzQJ.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/A1vdy3y3b2dBanvwGHfwR19rzQJ.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/A1vdy3y3b2dBanvwGHfwR19rzQJ.jpg&size=w1280",
+            "lang": "primary",
+            "aspectRatio": 1.78
+          }
+        ],
+        "posterRatioMode": "poster",
+        "timings": [
+          "01:15 PM"
+        ],
+        "audioLayout": "auto",
+        "audioShows": [],
+        "visible": true,
+        "posterFocusX": 100,
+        "posterFocusY": 0,
+        "keepSeparate": false
+      },
+      {
+        "uid": "f905a2e0-52f3-4e3f-a84f-a423cfb7d50b",
+        "tmdbId": 1654912,
+        "title": "Mayan: Beyond the Shadows",
+        "format": "2D",
+        "audioNote": "",
+        "isDciFlat": false,
+        "showTag": "",
+        "isPremiereShow": false,
+        "certification": "UA16+",
+        "language": "Malayalam",
+        "runtime": "2h 18m",
+        "posterUrl": "/api/tmdb/image?path=/fuJCtKp5eoNNJR00mzrxKXVAOFZ.jpg&size=w780",
+        "customPosterDataUrl": "",
+        "posters": [
+          {
+            "path": "/fuJCtKp5eoNNJR00mzrxKXVAOFZ.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/fuJCtKp5eoNNJR00mzrxKXVAOFZ.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/fuJCtKp5eoNNJR00mzrxKXVAOFZ.jpg&size=w780",
             "lang": "primary",
             "aspectRatio": 0.67
           }
@@ -319,582 +600,307 @@
             "aspectRatio": 1.78
           }
         ],
-        "posterRatioMode": "wide",
+        "posterRatioMode": "poster",
         "timings": [
-          "10:30 PM"
+          "10:00 PM"
         ],
-        "visible": true,
         "audioLayout": "auto",
         "audioShows": [],
-        "posterFocusX": 42,
-        "posterFocusY": 39
+        "visible": true,
+        "keepSeparate": false
       },
       {
-        "uid": "cfe5277c-382a-4653-b9e4-57240605f60f",
-        "tmdbId": 656908,
-        "title": "Ramayana: Rise of a Legend",
-        "format": "3D",
+        "uid": "7fab92f1-1d62-49a5-b92d-3efe4e6f3e00",
+        "tmdbId": 1384528,
+        "title": "O.M: Operation Mole",
+        "format": "2D",
+        "audioNote": "",
         "isDciFlat": false,
         "showTag": "",
         "isPremiereShow": false,
-        "certification": "U",
-        "language": "Hindi",
-        "runtime": "3h 13m",
-        "posterUrl": "/api/tmdb/image?path=/prbMZ3DPf8taS6JYQd6igPnm2mA.jpg&size=w1280",
+        "certification": "UA16+",
+        "language": "Tamil",
+        "runtime": "2h 59m",
+        "posterUrl": "/api/tmdb/image?path=/mDZvQNZbDe61PVkx6jTRWh1I4OQ.jpg&size=w780",
         "customPosterDataUrl": "",
         "posters": [
           {
-            "path": "/vBQ7wks68OhJKlb3RnXSl2yXBXK.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/vBQ7wks68OhJKlb3RnXSl2yXBXK.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/vBQ7wks68OhJKlb3RnXSl2yXBXK.jpg&size=w780",
+            "path": "/mDZvQNZbDe61PVkx6jTRWh1I4OQ.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/mDZvQNZbDe61PVkx6jTRWh1I4OQ.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/mDZvQNZbDe61PVkx6jTRWh1I4OQ.jpg&size=w780",
             "lang": "primary",
             "aspectRatio": 0.67
           },
           {
-            "path": "/cIVqxRhzCIJPTAE2RhH9rumvYKi.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/cIVqxRhzCIJPTAE2RhH9rumvYKi.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/cIVqxRhzCIJPTAE2RhH9rumvYKi.jpg&size=w780",
-            "lang": "en",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/cyYX9qT6df39Sct4FfeBicPyNo2.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/cyYX9qT6df39Sct4FfeBicPyNo2.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/cyYX9qT6df39Sct4FfeBicPyNo2.jpg&size=w780",
+            "path": "/36gB8quSGKNTCrJz03wkB8EVM44.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/36gB8quSGKNTCrJz03wkB8EVM44.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/36gB8quSGKNTCrJz03wkB8EVM44.jpg&size=w780",
             "lang": "none",
             "aspectRatio": 0.67
           },
           {
-            "path": "/lgJgvYYb3Em45CgDveojRrkMuQp.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/lgJgvYYb3Em45CgDveojRrkMuQp.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/lgJgvYYb3Em45CgDveojRrkMuQp.jpg&size=w780",
-            "lang": "none",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/hX94xNPYwazKOVGGqL1GiwMSNuY.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/hX94xNPYwazKOVGGqL1GiwMSNuY.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/hX94xNPYwazKOVGGqL1GiwMSNuY.jpg&size=w780",
+            "path": "/3GHb3gUO4tH8eZEbSNp2AEppdDU.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/3GHb3gUO4tH8eZEbSNp2AEppdDU.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/3GHb3gUO4tH8eZEbSNp2AEppdDU.jpg&size=w780",
             "lang": "en",
             "aspectRatio": 0.67
           },
           {
-            "path": "/hz2Hv8tPToHvQ7HaxzqeLvahmcJ.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/hz2Hv8tPToHvQ7HaxzqeLvahmcJ.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/hz2Hv8tPToHvQ7HaxzqeLvahmcJ.jpg&size=w780",
+            "path": "/gWWedXJXLrEaKCTrC4nMPPumDSb.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/gWWedXJXLrEaKCTrC4nMPPumDSb.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/gWWedXJXLrEaKCTrC4nMPPumDSb.jpg&size=w780",
             "lang": "en",
             "aspectRatio": 0.67
           },
           {
-            "path": "/oDghSCjiOavqq4fthCWNOUzzLzr.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/oDghSCjiOavqq4fthCWNOUzzLzr.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/oDghSCjiOavqq4fthCWNOUzzLzr.jpg&size=w780",
+            "path": "/tFjTBrdLbl1zjbDXGeBNNYnGytz.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/tFjTBrdLbl1zjbDXGeBNNYnGytz.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/tFjTBrdLbl1zjbDXGeBNNYnGytz.jpg&size=w780",
             "lang": "en",
             "aspectRatio": 0.67
           },
           {
-            "path": "/pUX0kv966wxjVfxHUkp6lqv9iO5.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/pUX0kv966wxjVfxHUkp6lqv9iO5.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/pUX0kv966wxjVfxHUkp6lqv9iO5.jpg&size=w780",
-            "lang": "en",
-            "aspectRatio": 0.65
-          },
-          {
-            "path": "/staoeGDufLErGSTpvD3SXCksXBG.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/staoeGDufLErGSTpvD3SXCksXBG.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/staoeGDufLErGSTpvD3SXCksXBG.jpg&size=w780",
+            "path": "/vFnFLqXjf7RQfkNxrrys43BZKxJ.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/vFnFLqXjf7RQfkNxrrys43BZKxJ.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/vFnFLqXjf7RQfkNxrrys43BZKxJ.jpg&size=w780",
             "lang": "en",
             "aspectRatio": 0.67
           },
           {
-            "path": "/s9o3BABxHzg71WJ8BUB7evLNMzq.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/s9o3BABxHzg71WJ8BUB7evLNMzq.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/s9o3BABxHzg71WJ8BUB7evLNMzq.jpg&size=w780",
-            "lang": "none",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/wrDKflqwWCF7YSLe73T219KWea5.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/wrDKflqwWCF7YSLe73T219KWea5.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/wrDKflqwWCF7YSLe73T219KWea5.jpg&size=w780",
+            "path": "/31mG1yHATnrKa2ZGqVSt41PcsOq.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/31mG1yHATnrKa2ZGqVSt41PcsOq.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/31mG1yHATnrKa2ZGqVSt41PcsOq.jpg&size=w780",
             "lang": "en",
             "aspectRatio": 0.67
           },
           {
-            "path": "/yq25N3ZFPk5eE6K6JcIIdnr8EpP.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/yq25N3ZFPk5eE6K6JcIIdnr8EpP.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/yq25N3ZFPk5eE6K6JcIIdnr8EpP.jpg&size=w780",
+            "path": "/bNh2strEWNJpF0WVxvtVy2KQKCs.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/bNh2strEWNJpF0WVxvtVy2KQKCs.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/bNh2strEWNJpF0WVxvtVy2KQKCs.jpg&size=w780",
             "lang": "en",
             "aspectRatio": 0.67
           },
           {
-            "path": "/A4N1HAOFSnTh9uSpPlnrALifbYf.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/A4N1HAOFSnTh9uSpPlnrALifbYf.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/A4N1HAOFSnTh9uSpPlnrALifbYf.jpg&size=w780",
-            "lang": "none",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/dGvGePlJM6oNMPtLHaTxnatWymF.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/dGvGePlJM6oNMPtLHaTxnatWymF.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/dGvGePlJM6oNMPtLHaTxnatWymF.jpg&size=w780",
+            "path": "/q6qEdprwOmiApDFAaezovMvQ2H2.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/q6qEdprwOmiApDFAaezovMvQ2H2.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/q6qEdprwOmiApDFAaezovMvQ2H2.jpg&size=w780",
             "lang": "en",
             "aspectRatio": 0.67
           },
           {
-            "path": "/4hqwJQ2SfnEWI5xvecgwnRFJgtS.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/4hqwJQ2SfnEWI5xvecgwnRFJgtS.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/4hqwJQ2SfnEWI5xvecgwnRFJgtS.jpg&size=w780",
+            "path": "/63UVAONGO90Fpb8FRymJcguXZjk.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/63UVAONGO90Fpb8FRymJcguXZjk.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/63UVAONGO90Fpb8FRymJcguXZjk.jpg&size=w780",
             "lang": "en",
             "aspectRatio": 0.67
           },
           {
-            "path": "/xQvcC6hd19q7oGT3urqK7IADB78.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/xQvcC6hd19q7oGT3urqK7IADB78.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/xQvcC6hd19q7oGT3urqK7IADB78.jpg&size=w780",
-            "lang": "en",
-            "aspectRatio": 0.69
-          },
-          {
-            "path": "/cWauYrS8nMjVnxd2NkZg9NbCuYi.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/cWauYrS8nMjVnxd2NkZg9NbCuYi.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/cWauYrS8nMjVnxd2NkZg9NbCuYi.jpg&size=w780",
+            "path": "/8f1pQYG9UxON4GAKXhNxfeG1rhI.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/8f1pQYG9UxON4GAKXhNxfeG1rhI.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/8f1pQYG9UxON4GAKXhNxfeG1rhI.jpg&size=w780",
             "lang": "en",
             "aspectRatio": 0.67
           },
           {
-            "path": "/ph3ZwiXKMgeoKvZWWWaYlRC71PH.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/ph3ZwiXKMgeoKvZWWWaYlRC71PH.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/ph3ZwiXKMgeoKvZWWWaYlRC71PH.jpg&size=w780",
+            "path": "/1c0CO6rqscn3q2aMgGVHK4R55fM.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/1c0CO6rqscn3q2aMgGVHK4R55fM.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/1c0CO6rqscn3q2aMgGVHK4R55fM.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/3M64U8fIS7xqu14egqhNf0Ka1WT.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/3M64U8fIS7xqu14egqhNf0Ka1WT.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/3M64U8fIS7xqu14egqhNf0Ka1WT.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/cCE6efhPvsgTrOMc5hGRRTkwUCE.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/cCE6efhPvsgTrOMc5hGRRTkwUCE.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/cCE6efhPvsgTrOMc5hGRRTkwUCE.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/c2WFVhjLOnOizXZIIk6zAr1siOk.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/c2WFVhjLOnOizXZIIk6zAr1siOk.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/c2WFVhjLOnOizXZIIk6zAr1siOk.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/ikWQ57ntT6tsm4kdt4w4Tc3G4vX.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/ikWQ57ntT6tsm4kdt4w4Tc3G4vX.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/ikWQ57ntT6tsm4kdt4w4Tc3G4vX.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/2SGqq9DenCzDWXQiQRJtVvMCNTg.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/2SGqq9DenCzDWXQiQRJtVvMCNTg.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/2SGqq9DenCzDWXQiQRJtVvMCNTg.jpg&size=w780",
+            "lang": "en",
+            "aspectRatio": 0.67
+          },
+          {
+            "path": "/3dHXTBtJO00lPrdybfxQZ0W9dEf.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/3dHXTBtJO00lPrdybfxQZ0W9dEf.jpg&size=w342",
+            "url": "/api/tmdb/image?path=/3dHXTBtJO00lPrdybfxQZ0W9dEf.jpg&size=w780",
             "lang": "en",
             "aspectRatio": 0.67
           }
         ],
         "backdrops": [
           {
-            "path": "/prbMZ3DPf8taS6JYQd6igPnm2mA.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/prbMZ3DPf8taS6JYQd6igPnm2mA.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/prbMZ3DPf8taS6JYQd6igPnm2mA.jpg&size=w1280",
+            "path": "/wG2KOxljS6wG5J1s6PGkIPhRLSV.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/wG2KOxljS6wG5J1s6PGkIPhRLSV.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/wG2KOxljS6wG5J1s6PGkIPhRLSV.jpg&size=w1280",
             "lang": "primary",
             "aspectRatio": 1.78
           },
           {
-            "path": "/yHVZncPRZr63mezRX20IyKLrSkv.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/yHVZncPRZr63mezRX20IyKLrSkv.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/yHVZncPRZr63mezRX20IyKLrSkv.jpg&size=w1280",
+            "path": "/9M93SUJaDBAJkXN5GfdoFSjzhSE.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/9M93SUJaDBAJkXN5GfdoFSjzhSE.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/9M93SUJaDBAJkXN5GfdoFSjzhSE.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/o8PMOYYbVRMXUmBoVOMuhzMmRpb.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/o8PMOYYbVRMXUmBoVOMuhzMmRpb.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/o8PMOYYbVRMXUmBoVOMuhzMmRpb.jpg&size=w1280",
+            "path": "/r0CliRoVddOLJ5zVT2Zd8ldbLuu.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/r0CliRoVddOLJ5zVT2Zd8ldbLuu.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/r0CliRoVddOLJ5zVT2Zd8ldbLuu.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/ks72NqTPhpupk207NXiqmZIQQVI.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/ks72NqTPhpupk207NXiqmZIQQVI.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/ks72NqTPhpupk207NXiqmZIQQVI.jpg&size=w1280",
+            "path": "/gJqVeWZF537IUfjHlA7apBAJBBR.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/gJqVeWZF537IUfjHlA7apBAJBBR.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/gJqVeWZF537IUfjHlA7apBAJBBR.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/wE38Vvr1w577h1ndljzaEnXTKQ3.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/wE38Vvr1w577h1ndljzaEnXTKQ3.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/wE38Vvr1w577h1ndljzaEnXTKQ3.jpg&size=w1280",
+            "path": "/zUTF0zPCYFoiEAhCOcROmNurluq.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/zUTF0zPCYFoiEAhCOcROmNurluq.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/zUTF0zPCYFoiEAhCOcROmNurluq.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/kJAklyTOaIu3BTxYGtlw3m1HlHo.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/kJAklyTOaIu3BTxYGtlw3m1HlHo.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/kJAklyTOaIu3BTxYGtlw3m1HlHo.jpg&size=w1280",
+            "path": "/kzOOus3MDF96CSXB3hn2GovpRjr.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/kzOOus3MDF96CSXB3hn2GovpRjr.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/kzOOus3MDF96CSXB3hn2GovpRjr.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/wfGbMf0e9tZhq7ZQ1uKgtWQCKOl.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/wfGbMf0e9tZhq7ZQ1uKgtWQCKOl.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/wfGbMf0e9tZhq7ZQ1uKgtWQCKOl.jpg&size=w1280",
+            "path": "/8PJ2HUCUpsgKopH2Yy0ttQc7Hiy.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/8PJ2HUCUpsgKopH2Yy0ttQc7Hiy.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/8PJ2HUCUpsgKopH2Yy0ttQc7Hiy.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/xmtdDK5FaBgwDPc9oUSRDmBFJfm.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/xmtdDK5FaBgwDPc9oUSRDmBFJfm.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/xmtdDK5FaBgwDPc9oUSRDmBFJfm.jpg&size=w1280",
+            "path": "/8MK0OnDE7lQYBsQE2fhyjScpZuM.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/8MK0OnDE7lQYBsQE2fhyjScpZuM.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/8MK0OnDE7lQYBsQE2fhyjScpZuM.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/f5Lq2ndFETM1V5RNmFhpl2FKrHL.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/f5Lq2ndFETM1V5RNmFhpl2FKrHL.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/f5Lq2ndFETM1V5RNmFhpl2FKrHL.jpg&size=w1280",
+            "path": "/ptgjA4LaJllDzwTeg7GvJrPYBtF.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/ptgjA4LaJllDzwTeg7GvJrPYBtF.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/ptgjA4LaJllDzwTeg7GvJrPYBtF.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/zCYGEG326MprR1jBxOW2FPiv2dP.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/zCYGEG326MprR1jBxOW2FPiv2dP.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/zCYGEG326MprR1jBxOW2FPiv2dP.jpg&size=w1280",
+            "path": "/tNVh0CQ66Yvkn0WgX01g6KiwQlB.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/tNVh0CQ66Yvkn0WgX01g6KiwQlB.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/tNVh0CQ66Yvkn0WgX01g6KiwQlB.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/y8tFY6Rbj1Eev0hPEBCTLZhSSvF.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/y8tFY6Rbj1Eev0hPEBCTLZhSSvF.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/y8tFY6Rbj1Eev0hPEBCTLZhSSvF.jpg&size=w1280",
+            "path": "/w6kgL7I3uh4tN8FWpvGkt1AfKMt.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/w6kgL7I3uh4tN8FWpvGkt1AfKMt.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/w6kgL7I3uh4tN8FWpvGkt1AfKMt.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/oy1XAE5d6GtQui2uSkiCryyjRLQ.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/oy1XAE5d6GtQui2uSkiCryyjRLQ.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/oy1XAE5d6GtQui2uSkiCryyjRLQ.jpg&size=w1280",
+            "path": "/irQ2rfpRYt53sjjlahCl3gpj8DZ.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/irQ2rfpRYt53sjjlahCl3gpj8DZ.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/irQ2rfpRYt53sjjlahCl3gpj8DZ.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/shbnPhKP5MfD5jzQjNpNySY7nJD.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/shbnPhKP5MfD5jzQjNpNySY7nJD.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/shbnPhKP5MfD5jzQjNpNySY7nJD.jpg&size=w1280",
+            "path": "/aPyXOidvPseotHdl8TnZ5hsuxQT.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/aPyXOidvPseotHdl8TnZ5hsuxQT.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/aPyXOidvPseotHdl8TnZ5hsuxQT.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/bkhPaFOiqc9GeLMdf1D44KbozRH.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/bkhPaFOiqc9GeLMdf1D44KbozRH.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/bkhPaFOiqc9GeLMdf1D44KbozRH.jpg&size=w1280",
+            "path": "/ry0hWAd0REWsuNGDQKZYi8vBGQG.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/ry0hWAd0REWsuNGDQKZYi8vBGQG.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/ry0hWAd0REWsuNGDQKZYi8vBGQG.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/oYQIjM49aq1MWanjTSd0A6lHNkT.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/oYQIjM49aq1MWanjTSd0A6lHNkT.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/oYQIjM49aq1MWanjTSd0A6lHNkT.jpg&size=w1280",
+            "path": "/y4tYledZUPw5aQjwPxaOGnRERP9.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/y4tYledZUPw5aQjwPxaOGnRERP9.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/y4tYledZUPw5aQjwPxaOGnRERP9.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/svGHaToRKhlxwTBslsOxuntz0D7.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/svGHaToRKhlxwTBslsOxuntz0D7.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/svGHaToRKhlxwTBslsOxuntz0D7.jpg&size=w1280",
+            "path": "/iu0fJvMLOIzx401c3TnTOudUG93.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/iu0fJvMLOIzx401c3TnTOudUG93.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/iu0fJvMLOIzx401c3TnTOudUG93.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/kWhb5em2Kbjch0yK015elnAKpHo.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/kWhb5em2Kbjch0yK015elnAKpHo.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/kWhb5em2Kbjch0yK015elnAKpHo.jpg&size=w1280",
+            "path": "/y7EVT7qGAUxCkwxjfQKZYr21YZq.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/y7EVT7qGAUxCkwxjfQKZYr21YZq.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/y7EVT7qGAUxCkwxjfQKZYr21YZq.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           },
           {
-            "path": "/osorYdk1AGjwUc4PNKRKrbyKEeT.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/osorYdk1AGjwUc4PNKRKrbyKEeT.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/osorYdk1AGjwUc4PNKRKrbyKEeT.jpg&size=w1280",
+            "path": "/p2iI9NV0Ouufu2RMeU0gZNygOQR.jpg",
+            "thumbUrl": "/api/tmdb/image?path=/p2iI9NV0Ouufu2RMeU0gZNygOQR.jpg&size=w500",
+            "url": "/api/tmdb/image?path=/p2iI9NV0Ouufu2RMeU0gZNygOQR.jpg&size=w1280",
             "lang": "none",
             "aspectRatio": 1.78
           }
         ],
-        "posterRatioMode": "wide",
+        "posterRatioMode": "poster",
         "timings": [
-          "06:00 PM"
+          "11:15 AM"
         ],
-        "visible": true,
         "audioLayout": "auto",
-        "audioShows": []
+        "audioShows": [],
+        "visible": true,
+        "keepSeparate": false
       },
       {
-        "uid": "b576f5de-d800-4be3-bb0e-265e19181fe5",
-        "tmdbId": 656908,
-        "title": "Ramayana: Rise of a Legend",
-        "format": "3D",
-        "isDciFlat": false,
-        "showTag": "",
-        "isPremiereShow": false,
-        "certification": "U",
-        "language": "Hindi",
-        "runtime": "3h 13m",
-        "posterUrl": "/api/tmdb/image?path=/prbMZ3DPf8taS6JYQd6igPnm2mA.jpg&size=w1280",
-        "customPosterDataUrl": "",
-        "posters": [
-          {
-            "path": "/vBQ7wks68OhJKlb3RnXSl2yXBXK.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/vBQ7wks68OhJKlb3RnXSl2yXBXK.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/vBQ7wks68OhJKlb3RnXSl2yXBXK.jpg&size=w780",
-            "lang": "primary",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/cIVqxRhzCIJPTAE2RhH9rumvYKi.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/cIVqxRhzCIJPTAE2RhH9rumvYKi.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/cIVqxRhzCIJPTAE2RhH9rumvYKi.jpg&size=w780",
-            "lang": "en",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/cyYX9qT6df39Sct4FfeBicPyNo2.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/cyYX9qT6df39Sct4FfeBicPyNo2.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/cyYX9qT6df39Sct4FfeBicPyNo2.jpg&size=w780",
-            "lang": "none",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/lgJgvYYb3Em45CgDveojRrkMuQp.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/lgJgvYYb3Em45CgDveojRrkMuQp.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/lgJgvYYb3Em45CgDveojRrkMuQp.jpg&size=w780",
-            "lang": "none",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/hX94xNPYwazKOVGGqL1GiwMSNuY.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/hX94xNPYwazKOVGGqL1GiwMSNuY.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/hX94xNPYwazKOVGGqL1GiwMSNuY.jpg&size=w780",
-            "lang": "en",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/hz2Hv8tPToHvQ7HaxzqeLvahmcJ.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/hz2Hv8tPToHvQ7HaxzqeLvahmcJ.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/hz2Hv8tPToHvQ7HaxzqeLvahmcJ.jpg&size=w780",
-            "lang": "en",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/oDghSCjiOavqq4fthCWNOUzzLzr.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/oDghSCjiOavqq4fthCWNOUzzLzr.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/oDghSCjiOavqq4fthCWNOUzzLzr.jpg&size=w780",
-            "lang": "en",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/pUX0kv966wxjVfxHUkp6lqv9iO5.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/pUX0kv966wxjVfxHUkp6lqv9iO5.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/pUX0kv966wxjVfxHUkp6lqv9iO5.jpg&size=w780",
-            "lang": "en",
-            "aspectRatio": 0.65
-          },
-          {
-            "path": "/staoeGDufLErGSTpvD3SXCksXBG.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/staoeGDufLErGSTpvD3SXCksXBG.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/staoeGDufLErGSTpvD3SXCksXBG.jpg&size=w780",
-            "lang": "en",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/s9o3BABxHzg71WJ8BUB7evLNMzq.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/s9o3BABxHzg71WJ8BUB7evLNMzq.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/s9o3BABxHzg71WJ8BUB7evLNMzq.jpg&size=w780",
-            "lang": "none",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/wrDKflqwWCF7YSLe73T219KWea5.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/wrDKflqwWCF7YSLe73T219KWea5.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/wrDKflqwWCF7YSLe73T219KWea5.jpg&size=w780",
-            "lang": "en",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/yq25N3ZFPk5eE6K6JcIIdnr8EpP.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/yq25N3ZFPk5eE6K6JcIIdnr8EpP.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/yq25N3ZFPk5eE6K6JcIIdnr8EpP.jpg&size=w780",
-            "lang": "en",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/A4N1HAOFSnTh9uSpPlnrALifbYf.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/A4N1HAOFSnTh9uSpPlnrALifbYf.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/A4N1HAOFSnTh9uSpPlnrALifbYf.jpg&size=w780",
-            "lang": "none",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/dGvGePlJM6oNMPtLHaTxnatWymF.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/dGvGePlJM6oNMPtLHaTxnatWymF.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/dGvGePlJM6oNMPtLHaTxnatWymF.jpg&size=w780",
-            "lang": "en",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/4hqwJQ2SfnEWI5xvecgwnRFJgtS.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/4hqwJQ2SfnEWI5xvecgwnRFJgtS.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/4hqwJQ2SfnEWI5xvecgwnRFJgtS.jpg&size=w780",
-            "lang": "en",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/xQvcC6hd19q7oGT3urqK7IADB78.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/xQvcC6hd19q7oGT3urqK7IADB78.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/xQvcC6hd19q7oGT3urqK7IADB78.jpg&size=w780",
-            "lang": "en",
-            "aspectRatio": 0.69
-          },
-          {
-            "path": "/cWauYrS8nMjVnxd2NkZg9NbCuYi.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/cWauYrS8nMjVnxd2NkZg9NbCuYi.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/cWauYrS8nMjVnxd2NkZg9NbCuYi.jpg&size=w780",
-            "lang": "en",
-            "aspectRatio": 0.67
-          },
-          {
-            "path": "/ph3ZwiXKMgeoKvZWWWaYlRC71PH.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/ph3ZwiXKMgeoKvZWWWaYlRC71PH.jpg&size=w342",
-            "url": "/api/tmdb/image?path=/ph3ZwiXKMgeoKvZWWWaYlRC71PH.jpg&size=w780",
-            "lang": "en",
-            "aspectRatio": 0.67
-          }
-        ],
-        "backdrops": [
-          {
-            "path": "/prbMZ3DPf8taS6JYQd6igPnm2mA.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/prbMZ3DPf8taS6JYQd6igPnm2mA.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/prbMZ3DPf8taS6JYQd6igPnm2mA.jpg&size=w1280",
-            "lang": "primary",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/yHVZncPRZr63mezRX20IyKLrSkv.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/yHVZncPRZr63mezRX20IyKLrSkv.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/yHVZncPRZr63mezRX20IyKLrSkv.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/o8PMOYYbVRMXUmBoVOMuhzMmRpb.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/o8PMOYYbVRMXUmBoVOMuhzMmRpb.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/o8PMOYYbVRMXUmBoVOMuhzMmRpb.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/ks72NqTPhpupk207NXiqmZIQQVI.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/ks72NqTPhpupk207NXiqmZIQQVI.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/ks72NqTPhpupk207NXiqmZIQQVI.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/wE38Vvr1w577h1ndljzaEnXTKQ3.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/wE38Vvr1w577h1ndljzaEnXTKQ3.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/wE38Vvr1w577h1ndljzaEnXTKQ3.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/kJAklyTOaIu3BTxYGtlw3m1HlHo.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/kJAklyTOaIu3BTxYGtlw3m1HlHo.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/kJAklyTOaIu3BTxYGtlw3m1HlHo.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/wfGbMf0e9tZhq7ZQ1uKgtWQCKOl.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/wfGbMf0e9tZhq7ZQ1uKgtWQCKOl.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/wfGbMf0e9tZhq7ZQ1uKgtWQCKOl.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/xmtdDK5FaBgwDPc9oUSRDmBFJfm.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/xmtdDK5FaBgwDPc9oUSRDmBFJfm.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/xmtdDK5FaBgwDPc9oUSRDmBFJfm.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/f5Lq2ndFETM1V5RNmFhpl2FKrHL.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/f5Lq2ndFETM1V5RNmFhpl2FKrHL.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/f5Lq2ndFETM1V5RNmFhpl2FKrHL.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/zCYGEG326MprR1jBxOW2FPiv2dP.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/zCYGEG326MprR1jBxOW2FPiv2dP.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/zCYGEG326MprR1jBxOW2FPiv2dP.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/y8tFY6Rbj1Eev0hPEBCTLZhSSvF.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/y8tFY6Rbj1Eev0hPEBCTLZhSSvF.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/y8tFY6Rbj1Eev0hPEBCTLZhSSvF.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/oy1XAE5d6GtQui2uSkiCryyjRLQ.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/oy1XAE5d6GtQui2uSkiCryyjRLQ.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/oy1XAE5d6GtQui2uSkiCryyjRLQ.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/shbnPhKP5MfD5jzQjNpNySY7nJD.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/shbnPhKP5MfD5jzQjNpNySY7nJD.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/shbnPhKP5MfD5jzQjNpNySY7nJD.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/bkhPaFOiqc9GeLMdf1D44KbozRH.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/bkhPaFOiqc9GeLMdf1D44KbozRH.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/bkhPaFOiqc9GeLMdf1D44KbozRH.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/oYQIjM49aq1MWanjTSd0A6lHNkT.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/oYQIjM49aq1MWanjTSd0A6lHNkT.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/oYQIjM49aq1MWanjTSd0A6lHNkT.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/svGHaToRKhlxwTBslsOxuntz0D7.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/svGHaToRKhlxwTBslsOxuntz0D7.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/svGHaToRKhlxwTBslsOxuntz0D7.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/kWhb5em2Kbjch0yK015elnAKpHo.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/kWhb5em2Kbjch0yK015elnAKpHo.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/kWhb5em2Kbjch0yK015elnAKpHo.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          },
-          {
-            "path": "/osorYdk1AGjwUc4PNKRKrbyKEeT.jpg",
-            "thumbUrl": "/api/tmdb/image?path=/osorYdk1AGjwUc4PNKRKrbyKEeT.jpg&size=w500",
-            "url": "/api/tmdb/image?path=/osorYdk1AGjwUc4PNKRKrbyKEeT.jpg&size=w1280",
-            "lang": "none",
-            "aspectRatio": 1.78
-          }
-        ],
-        "posterRatioMode": "wide",
-        "timings": [
-          "06:25 PM"
-        ],
-        "visible": true,
-        "audioLayout": "auto",
-        "audioShows": []
-      },
-      {
-        "uid": "d898ab47-96b7-4508-9d68-e16b97334e5b",
+        "uid": "5c74e0d6-e444-4384-b16b-0d6f71e2766d",
         "tmdbId": 1213227,
         "title": "Train",
         "format": "2D",
+        "audioNote": "",
         "isDciFlat": false,
         "showTag": "",
         "isPremiereShow": false,
-        "certification": "U/A 16+",
+        "certification": "UA16+",
         "language": "Tamil",
         "runtime": "2h 27m",
-        "posterUrl": "/api/tmdb/image?path=/fUoV7p1nzoajpGFsEMRfAPD4T8.jpg&size=w1280",
+        "posterUrl": "/api/tmdb/image?path=/kdR0jx7i8AmRn3UijWLb9j7osi2.jpg&size=w780",
         "customPosterDataUrl": "",
         "posters": [
           {
@@ -1040,28 +1046,28 @@
             "aspectRatio": 1.78
           }
         ],
-        "posterRatioMode": "wide",
+        "posterRatioMode": "poster",
         "timings": [
-          "10:20 PM"
+          "04:25 PM"
         ],
-        "visible": true,
         "audioLayout": "auto",
         "audioShows": [],
-        "posterFocusX": 31,
-        "posterFocusY": 9
+        "visible": true,
+        "keepSeparate": false
       },
       {
-        "uid": "9de92788-fbf2-4041-b854-cead18ff39e1",
+        "uid": "96745113-4940-4e08-9e47-86cdcc189dc8",
         "tmdbId": 1395627,
         "title": "Vrushakarma",
         "format": "2D",
+        "audioNote": "",
         "isDciFlat": false,
         "showTag": "",
         "isPremiereShow": false,
-        "certification": "UA",
+        "certification": "UA16+",
         "language": "Telugu",
-        "runtime": "2h 54m",
-        "posterUrl": "/api/tmdb/image?path=/q5GrH7opo6RBVGsJTiIwmFrMxRb.jpg&size=w1280",
+        "runtime": "3h 8m",
+        "posterUrl": "/api/tmdb/image?path=/amNYQ0qy5NNn29ZRXdy9RdwIp1G.jpg&size=w780",
         "customPosterDataUrl": "",
         "posters": [
           {
@@ -1123,13 +1129,14 @@
             "aspectRatio": 1.78
           }
         ],
-        "posterRatioMode": "wide",
+        "posterRatioMode": "poster",
         "timings": [
-          "07:00 PM"
+          "02:45 PM"
         ],
-        "visible": true,
         "audioLayout": "auto",
-        "audioShows": []
+        "audioShows": [],
+        "visible": true,
+        "keepSeparate": false
       }
     ]
   },

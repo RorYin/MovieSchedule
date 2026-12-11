@@ -1325,22 +1325,35 @@ def read_presets_store() -> list[dict[str, Any]]:
 
 
 def merge_missing_default_presets() -> int:
-    """Append any newly shipped presets into PRESETS_PATH without overwriting existing presets."""
+    """Append newly shipped presets (and refresh unedited shipped ones) into PRESETS_PATH."""
     defaults = read_default_presets()
     if not defaults:
         return 0
     existing = read_presets_store()
-    existing_ids = {str(p.get("id") or "").strip() for p in existing if isinstance(p, dict)}
-    added = 0
+    existing_by_id: dict[str, int] = {}
+    for idx, item in enumerate(existing):
+        if isinstance(item, dict):
+            pid = str(item.get("id") or "").strip()
+            if pid and pid not in existing_by_id:
+                existing_by_id[pid] = idx
+    changed = 0
     for item in defaults:
         pid = str(item.get("id") or "").strip()
-        if pid and pid not in existing_ids:
+        if not pid:
+            continue
+        if pid not in existing_by_id:
             existing.append(item)
-            existing_ids.add(pid)
-            added += 1
-    if added or not PRESETS_PATH.is_file():
+            existing_by_id[pid] = len(existing) - 1
+            changed += 1
+        else:
+            cur_idx = existing_by_id[pid]
+            cur_item = existing[cur_idx]
+            if not cur_item.get("userModified"):
+                existing[cur_idx] = item
+                changed += 1
+    if changed or not PRESETS_PATH.is_file():
         write_presets_store(existing)
-    return added
+    return changed
 
 
 def write_presets_store(presets: list[dict[str, Any]]) -> None:
@@ -1420,6 +1433,7 @@ def list_templates(owner_scope: str | None = None) -> list[dict[str, Any]]:
                 {
                     "filename": p.name,
                     "name": _template_display_name(p.name, payload),
+                    "owner": owner,
                     "sizeBytes": p.stat().st_size,
                 }
             )
@@ -1445,6 +1459,7 @@ def load_template_file(filename: str, owner_scope: str | None = None) -> dict[st
     return {
         "filename": target.name,
         "name": _template_display_name(target.name, payload),
+        "owner": owner,
         "data": payload,
     }
 
@@ -1478,9 +1493,11 @@ def save_template_file(raw_filename: str, raw_json: Any, owner_scope: str | None
     if owner_scope and owner_scope != "*":
         wrapped["owner"] = owner_scope
     target.write_text(json.dumps(wrapped, indent=2), encoding="utf-8")
+    saved_owner = _extract_template_owner(wrapped, filename, payload)
     return {
         "filename": filename,
         "name": _template_display_name(filename, payload),
+        "owner": saved_owner,
         "data": payload,
     }
 
@@ -1915,8 +1932,10 @@ def dispatch_request(
                         entry["owner"] = owner_val
 
                 if existing_idx is not None:
+                    entry["userModified"] = True
                     presets[existing_idx] = entry
                 else:
+                    entry["userModified"] = True
                     presets.insert(0, entry)
                 presets = presets[:100]
                 write_presets_store(presets)
@@ -2044,6 +2063,10 @@ class MovieScheduleHandler(BaseHTTPRequestHandler):
 def create_server(host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:
     """Create and configure the ThreadingHTTPServer instance."""
     load_dotenv()
+    try:
+        merge_missing_default_presets()
+    except OSError:
+        pass
     return ThreadingHTTPServer((host, port), MovieScheduleHandler)
 
 

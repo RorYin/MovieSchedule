@@ -2234,6 +2234,82 @@
   // --- Presets & Templates Management ---
   let templatesCache = [];
   let presetsCache = [];
+  let templatePayloadByFilename = {};
+  let templatePayloadByOwner = {};
+  let defaultTemplatePayload = null;
+
+  function registerTemplatePayload(meta, data) {
+    if (!data || typeof data !== "object") return;
+    if (meta?.filename) templatePayloadByFilename[meta.filename] = data;
+    const owner = String(meta?.owner || "").trim();
+    if (owner) templatePayloadByOwner[owner] = data;
+    if (!defaultTemplatePayload) defaultTemplatePayload = data;
+  }
+
+  async function ensureTemplatePayloadForOwner(owner) {
+    const cleanOwner = String(owner || cinemaCtx?.id || "").trim();
+    if (cleanOwner && templatePayloadByOwner[cleanOwner]) {
+      return templatePayloadByOwner[cleanOwner];
+    }
+    const meta =
+      (cleanOwner && templatesCache.find((t) => t.owner === cleanOwner)) ||
+      templatesCache[0];
+    if (meta?.filename) {
+      if (templatePayloadByFilename[meta.filename]) {
+        registerTemplatePayload(meta, templatePayloadByFilename[meta.filename]);
+        return templatePayloadByFilename[meta.filename];
+      }
+      try {
+        const resp = await apiFetch(`/api/templates/${encodeURIComponent(meta.filename)}`, { cache: "no-store" });
+        if (resp.ok) {
+          const loaded = await resp.json();
+          if (loaded?.data) {
+            registerTemplatePayload(loaded, loaded.data);
+            return loaded.data;
+          }
+        }
+      } catch (_) {}
+    }
+    return defaultTemplatePayload;
+  }
+
+  function resolvePresetPayloadWithTemplateBranding(rawPreset, tplSource) {
+    if (!rawPreset || typeof rawPreset !== "object") return rawPreset;
+    if (!rawPreset.useTemplateHeaderFooter && !rawPreset.preserveCurrentMovies) {
+      return rawPreset;
+    }
+    const resolved = JSON.parse(JSON.stringify(rawPreset));
+    const hasCurrentMovies = Array.isArray(state?.movies) && state.movies.length > 0;
+
+    if (rawPreset.useTemplateHeaderFooter && tplSource && typeof tplSource === "object") {
+      if (tplSource.header) {
+        const tplHeader = JSON.parse(JSON.stringify(tplSource.header));
+        if (hasCurrentMovies && state.header) {
+          for (const dateKey of ["fromDate", "toDate", "updateDate", "dateText", "scheduleTagLabel", "showUpdateDate"]) {
+            if (state.header[dateKey] !== undefined && state.header[dateKey] !== "") {
+              tplHeader[dateKey] = state.header[dateKey];
+            }
+          }
+        }
+        resolved.header = tplHeader;
+      }
+      if (tplSource.footer) {
+        resolved.footer = JSON.parse(JSON.stringify(tplSource.footer));
+      }
+      if (!(resolved.fullOverlay && resolved.fullOverlay.pngDataUrl) && tplSource.fullOverlay) {
+        resolved.fullOverlay = JSON.parse(JSON.stringify(tplSource.fullOverlay));
+      }
+    }
+
+    if (rawPreset.preserveCurrentMovies) {
+      if (hasCurrentMovies) {
+        resolved.movies = JSON.parse(JSON.stringify(state.movies));
+      } else if ((!Array.isArray(resolved.movies) || !resolved.movies.length) && Array.isArray(tplSource?.movies)) {
+        resolved.movies = JSON.parse(JSON.stringify(tplSource.movies));
+      }
+    }
+    return resolved;
+  }
 
   function isDefaultSelectionKey(val) {
     return !val || val === "__default__" || val === "__user_default__";
@@ -2259,14 +2335,21 @@
   }
 
   async function saveStateToTarget(targetKey) {
-    const uploadPayload = await compactStateImagesForUpload(state);
-
     if (targetKey.startsWith("preset:")) {
       const presetId = targetKey.slice("preset:".length);
       const preset = presetsCache.find((p) => p.id === presetId);
       if (!preset) {
         throw new Error("Selected preset could not be found");
       }
+      const isStylePreset = Boolean(preset.data?.useTemplateHeaderFooter || preset.data?.preserveCurrentMovies);
+      const uploadPayload = isStylePreset
+        ? {
+            useTemplateHeaderFooter: true,
+            preserveCurrentMovies: true,
+            design: (await compactStateImagesForUpload({ design: state.design })).design,
+          }
+        : await compactStateImagesForUpload(state);
+
       const resp = await apiFetch("/api/presets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2283,9 +2366,15 @@
       localStorage.setItem(ACTIVE_TEMPLATE_KEY, targetKey);
       populateTopTemplateSelect(templatesCache, presetsCache, targetKey);
       renderPresetsList(presetsCache);
-      showToast(`Saved changes to "${preset.name}"`);
+      showToast(
+        isStylePreset
+          ? `Saved style "${preset.name}" (Header & Footer follow template)`
+          : `Saved changes to "${preset.name}"`
+      );
       return true;
     }
+
+    const uploadPayload = await compactStateImagesForUpload(state);
 
     if (!isDefaultSelectionKey(targetKey)) {
       const resp = await apiFetch("/api/templates", {
@@ -2302,6 +2391,7 @@
       if (!resp.ok) throw new Error(data.error || "Could not save template");
       templatesCache = data.templates || [];
       const saved = data.template;
+      registerTemplatePayload(saved, saved.data);
       localStorage.setItem(ACTIVE_TEMPLATE_KEY, saved.filename);
       populateTopTemplateSelect(templatesCache, presetsCache, saved.filename);
       renderTemplatesFolderList(templatesCache);
@@ -2357,12 +2447,9 @@
       loadBtn.type = "button";
       loadBtn.className = "btn btn-secondary btn-xs";
       loadBtn.textContent = isActive ? "Reload" : "Load";
-      loadBtn.addEventListener("click", () => {
-        localStorage.setItem(ACTIVE_TEMPLATE_KEY, presetKey);
-        applyTemplateData(preset.data);
-        populateTopTemplateSelect(templatesCache, presetsCache, presetKey);
+      loadBtn.addEventListener("click", async () => {
+        await selectAndLoadTemplate(presetKey);
         closeModal("presetsModal");
-        showToast(`Loaded preset "${preset.name}"`);
       });
 
       const saveHereBtn = document.createElement("button");
@@ -2436,6 +2523,9 @@
       const presetData = await presetResp.json();
       templatesCache = tplData.templates || [];
       presetsCache = presetData.presets || [];
+      if (tplData.firstTemplate?.data) {
+        registerTemplatePayload(tplData.firstTemplate, tplData.firstTemplate.data);
+      }
 
       const matchesTemplate = currentKey && templatesCache.some((t) => t.filename === currentKey);
       const matchesPreset = currentKey && currentKey.startsWith("preset:") && presetsCache.some((p) => `preset:${p.id}` === currentKey);
@@ -2463,13 +2553,15 @@
         const presetId = targetKey.slice("preset:".length);
         const freshPreset = presetsCache.find((p) => p.id === presetId);
         if (freshPreset) {
-          applyTemplateData(freshPreset.data);
+          const tplSource = await ensureTemplatePayloadForOwner(freshPreset.owner);
+          applyTemplateData(resolvePresetPayloadWithTemplateBranding(freshPreset.data, tplSource));
           showToast(`Refreshed "${freshPreset.name}" from server`);
         }
       } else {
         const resp = await apiFetch(`/api/templates/${encodeURIComponent(targetKey)}`, { cache: "no-store" });
         const loaded = await resp.json();
         if (!resp.ok) throw new Error(loaded.error || "Could not load template");
+        registerTemplatePayload(loaded, loaded.data);
         applyTemplateData(loaded.data);
         showToast(`Refreshed "${loaded.name || loaded.filename}" from server`);
       }
@@ -2772,7 +2864,8 @@
         return;
       }
       localStorage.setItem(ACTIVE_TEMPLATE_KEY, filename);
-      applyTemplateData(preset.data);
+      const tplSource = await ensureTemplatePayloadForOwner(preset.owner);
+      applyTemplateData(resolvePresetPayloadWithTemplateBranding(preset.data, tplSource));
       document.getElementById("topTemplateSelect").value = filename;
       updateSaveChangesButtonState();
       if (!silent) showToast(`Loaded preset "${preset.name}"`);
@@ -2786,6 +2879,7 @@
       }
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || "Could not load template");
+      registerTemplatePayload(data, data.data);
       localStorage.setItem(ACTIVE_TEMPLATE_KEY, data.filename);
       applyTemplateData(data.data);
       document.getElementById("topTemplateSelect").value = data.filename;
@@ -2808,6 +2902,9 @@
       const presets = presetData.presets || [];
       templatesCache = templates;
       presetsCache = presets;
+      if (data.firstTemplate?.data) {
+        registerTemplatePayload(data.firstTemplate, data.firstTemplate.data);
+      }
       const storedActive = localStorage.getItem(ACTIVE_TEMPLATE_KEY);
 
       if (!templates.length && !presets.length) {
@@ -2832,7 +2929,8 @@
         const firstPresetKey = `preset:${presets[0].id}`;
         localStorage.setItem(ACTIVE_TEMPLATE_KEY, firstPresetKey);
         populateTopTemplateSelect(templates, presets, firstPresetKey);
-        applyTemplateData(presets[0].data);
+        const tplSource = await ensureTemplatePayloadForOwner(presets[0].owner);
+        applyTemplateData(resolvePresetPayloadWithTemplateBranding(presets[0].data, tplSource));
       } else {
         localStorage.removeItem(ACTIVE_TEMPLATE_KEY);
         populateTopTemplateSelect(templates, presets, "");

@@ -1044,20 +1044,32 @@ class MovieScheduleServerTests(unittest.TestCase):
             seeded = app.read_presets_store()
             self.assertEqual(len(seeded), len(shipped_list))
             grand_visible = app.filter_presets_for_scope(seeded, "grand-cinemas")
-            self.assertGreaterEqual(len(grand_visible), 6)
+            self.assertEqual(len(grand_visible), 25)
+            self.assertTrue(all(p["data"].get("useTemplateHeaderFooter") for p in grand_visible))
             rag_visible = app.filter_presets_for_scope(seeded, "raghavendra-cinemas")
-            self.assertEqual([p["id"] for p in rag_visible], ["raghavendra-cinemas"])
+            self.assertEqual(len(rag_visible), 25)
+            self.assertIn("raghavendra-cinemas", [p["id"] for p in rag_visible])
 
             # Existing custom preset stays intact when merging missing shipped presets
-            custom_only = [{"id": "custom-grand", "name": "Custom", "owner": "grand-cinemas", "data": {}}]
+            custom_only = [
+                {"id": "custom-grand", "name": "Custom", "owner": "grand-cinemas", "data": {}},
+                {
+                    "id": "grand-cinemas",
+                    "name": "Edited Grand",
+                    "owner": "grand-cinemas",
+                    "userModified": True,
+                    "data": {"customFlag": 1},
+                },
+            ]
             app.write_presets_store(custom_only)
             added = app.merge_missing_default_presets()
-            self.assertEqual(added, len(shipped_list))
+            self.assertEqual(added, len(shipped_list) - 1)
             merged = app.read_presets_store()
-            ids = [p["id"] for p in merged]
-            self.assertIn("custom-grand", ids)
-            self.assertIn("grand-cinemas-4col-fade", ids)
-            self.assertIn("raghavendra-cinemas", ids)
+            by_id = {p["id"]: p for p in merged}
+            self.assertIn("custom-grand", by_id)
+            self.assertEqual(by_id["grand-cinemas"]["data"], {"customFlag": 1})
+            self.assertIn("grand-cinemas-4col-fade", by_id)
+            self.assertIn("raghavendra-cinemas", by_id)
 
     def test_bookmyshow_import_raghavendra_guard_text_and_initial_state(self) -> None:
         import bookmyshow_import
@@ -1328,6 +1340,21 @@ class MovieScheduleServerTests(unittest.TestCase):
         ):
             self.assertIn(f'value="{layout_id}"', html)
             self.assertIn(f'layout === "{layout_id}"', js)
+
+        # Every layoutMode option in index.html must exist as a shipped style preset for both cinemas
+        import re as _re
+        layout_select_match = _re.search(r'<select id="layoutMode"[^>]*>(.*?)</select>', html, _re.DOTALL)
+        self.assertIsNotNone(layout_select_match)
+        layout_ids = _re.findall(r'<option value="([^"]+)"', layout_select_match.group(1))
+        self.assertGreaterEqual(len(layout_ids), 25)
+        shipped = json.loads(self._orig_default_presets_path.read_text(encoding="utf-8"))
+        for owner in ("grand-cinemas", "raghavendra-cinemas"):
+            owner_layouts = {
+                p["data"]["design"]["layoutMode"]
+                for p in shipped
+                if p.get("owner") == owner and isinstance(p.get("data"), dict)
+            }
+            self.assertEqual(owner_layouts, set(layout_ids))
 
 
 if __name__ == "__main__":
