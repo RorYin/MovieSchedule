@@ -1312,6 +1312,23 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertEqual(clubbed_cross[0]["timings"], ["06:00 PM", "09:30 PM"])
         self.assertEqual([s["language"] for s in clubbed_cross[0]["audioShows"]], ["Kannada", "Hindi"])
 
+    def test_ui_tab_order_and_16_movie_simple_layouts_present(self):
+        html = (app.STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        js = (app.STATIC_DIR / "js" / "renderer.js").read_text(encoding="utf-8")
+
+        pos_movies = html.find('data-tab="movies"')
+        pos_design = html.find('data-tab="design"')
+        pos_branding = html.find('data-tab="branding"')
+        self.assertTrue(0 < pos_movies < pos_design < pos_branding)
+
+        for layout_id in (
+            "clean_timetable_rows",
+            "simple_two_col_divider",
+            "simple_3col_tiles",
+        ):
+            self.assertIn(f'value="{layout_id}"', html)
+            self.assertIn(f'layout === "{layout_id}"', js)
+
 
 if __name__ == "__main__":
     unittest.main()

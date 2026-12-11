@@ -4378,6 +4378,348 @@ window.CineRenderer = (() => {
     return out;
   }
 
+  function drawCompactThumbWithBorder(ctx, pImg, movie, x, y, w, h, radius, state, palette) {
+    if (w >= 54 && h >= 80) {
+      drawMoviePoster(ctx, pImg, movie, x, y, w, h, radius, state, palette);
+      return;
+    }
+    if (pImg) {
+      drawImageCover(ctx, pImg, x, y, w, h, radius);
+    } else {
+      drawPosterPlaceholder(ctx, x, y, w, h, radius, palette, "");
+    }
+    ctx.save();
+    roundedRectPath(ctx, x, y, w, h, radius);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = palette.cardBorder;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function buildClampedTimingDesign(state, maxRowH) {
+    const rawScale = Number(state.design?.timingScale) || 105;
+    if (maxRowH < 72) {
+      return { ...state.design, timingScale: Math.min(rawScale, 72) };
+    }
+    if (maxRowH < 96) {
+      return { ...state.design, timingScale: Math.min(rawScale, 84) };
+    }
+    if (maxRowH < 130) {
+      return { ...state.design, timingScale: Math.min(rawScale, 94) };
+    }
+    return state.design;
+  }
+
+  function renderCleanTimetableRowsLayout(ctx, movies, area, state, palette, posterImgs) {
+    const list = movies.slice(0, 16);
+    const count = list.length;
+    const gapY = count >= 13 ? 4 : count >= 9 ? 6 : 8;
+    const { cardH: rowH, cards } = computeDenseGridCards(list, area, 1, 0, gapY, 128);
+
+    const rawRadius = Number(state.design?.posterRadius);
+    const radius = Number.isFinite(rawRadius) ? rawRadius : 14;
+    const rowRadius = Math.min(10, Math.max(4, Math.round(radius * 0.55)));
+    const showMeta = state.design.showMetaBadges !== false;
+    const timingDesign = buildClampedTimingDesign(state, rowH);
+    const zebraFill = palette.isLight ? "rgba(0, 0, 0, 0.036)" : "rgba(255, 255, 255, 0.042)";
+
+    for (let idx = 0; idx < cards.length; idx += 1) {
+      const { movie, index: i, x: rowX, y: rowY, w: rowW } = cards[idx];
+      const pImg = posterImgs[i];
+
+      if (idx % 2 === 0) {
+        ctx.save();
+        roundedRectPath(ctx, rowX, rowY, rowW, rowH, rowRadius);
+        ctx.fillStyle = zebraFill;
+        ctx.fill();
+        ctx.restore();
+      }
+      if (idx < cards.length - 1) {
+        const divY = Math.round(rowY + rowH + gapY / 2) + 0.5;
+        ctx.save();
+        ctx.strokeStyle = palette.cardBorder;
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(rowX + 4, divY);
+        ctx.lineTo(rowX + rowW - 4, divY);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const padY = Math.max(5, Math.round(rowH * 0.09));
+      const padX = 10;
+      const thumbH = Math.max(24, rowH - padY * 2);
+      const thumbW = Math.round(thumbH * (2 / 3));
+      const thumbRadius = Math.min(6, rowRadius);
+      drawCompactThumbWithBorder(ctx, pImg, movie, rowX + padX, rowY + padY, thumbW, thumbH, thumbRadius, state, palette);
+
+      const contentX = rowX + padX + thumbW + 14;
+      const availW = rowX + rowW - padX - contentX;
+      const leftW = Math.round(availW * 0.4);
+      const sepX = contentX + leftW + 10;
+      const rightX = sepX + 12;
+      const rightW = Math.max(80, rowX + rowW - padX - rightX);
+
+      ctx.save();
+      ctx.strokeStyle = palette.cardBorder;
+      ctx.globalAlpha = 0.5;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(sepX + 0.5, rowY + padY + 2);
+      ctx.lineTo(sepX + 0.5, rowY + rowH - padY - 2);
+      ctx.stroke();
+      ctx.restore();
+
+      const maxTitleLines = rowH >= 78 ? 2 : 1;
+      const baseTitleSize = rowH >= 96 ? 21 : rowH >= 74 ? 18 : rowH >= 60 ? 16 : 14.5;
+      const titleSize = getMovieTitleFontSize(baseTitleSize, state);
+      ctx.save();
+      ctx.font = getDisplayFont(state.design.fontFamily, titleSize, 700);
+      ctx.fillStyle = palette.text;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      const lines = wrapLines(ctx, movie.title, leftW, maxTitleLines);
+      const lineStep = Math.round(titleSize * 1.12);
+      const meta = showMeta ? buildMetaString(movie) : "";
+      const metaSize = rowH >= 74 ? 12 : 10.5;
+      const textBlockH = lines.length * lineStep + (meta ? metaSize + 6 : 0);
+      let textY = rowY + Math.max(padY, (rowH - textBlockH) / 2);
+
+      for (const line of lines) {
+        ctx.fillText(line, contentX, textY, leftW);
+        textY += lineStep;
+      }
+      if (meta) {
+        ctx.fillStyle = palette.muted;
+        ctx.font = `600 ${metaSize}px "Plus Jakarta Sans", "Inter", sans-serif`;
+        ctx.fillText(meta, contentX, textY + 3, leftW);
+      }
+      ctx.restore();
+
+      const timingAvailH = Math.max(24, rowH - padY * 2);
+      const measuredTimingH = drawMovieShowtimeGroups(
+        ctx,
+        movie,
+        rightX,
+        rowY + padY,
+        rightW,
+        timingAvailH,
+        { centerAlign: false, pillStyle: state.design.pillStyle, dryRun: true },
+        timingDesign,
+        palette
+      );
+      const timingY = rowY + padY + Math.max(0, (timingAvailH - measuredTimingH) / 2);
+      drawMovieShowtimeGroups(
+        ctx,
+        movie,
+        rightX,
+        timingY,
+        rightW,
+        timingAvailH,
+        { centerAlign: false, pillStyle: state.design.pillStyle },
+        timingDesign,
+        palette
+      );
+    }
+  }
+
+  function renderSimpleTwoColDividerLayout(ctx, movies, area, state, palette, posterImgs) {
+    const list = movies.slice(0, 16);
+    const count = list.length;
+    const cols = count === 1 ? 1 : 2;
+    const gapX = 28;
+    const gapY = count >= 13 ? 10 : count >= 9 ? 14 : 18;
+    const { cardH, rows, cards } = computeDenseGridCards(list, area, cols, gapX, gapY, 190);
+
+    const rawRadius = Number(state.design?.posterRadius);
+    const radius = Number.isFinite(rawRadius) ? rawRadius : 14;
+    const thumbRadius = Math.min(10, Math.max(4, Math.round(radius * 0.7)));
+    const showMeta = state.design.showMetaBadges !== false;
+    const timingDesign = buildClampedTimingDesign(state, cardH);
+
+    // Subtle open-canvas divider rules (no boxes)
+    ctx.save();
+    ctx.strokeStyle = palette.cardBorder;
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.65;
+    if (cols === 2 && cards.length >= 2) {
+      const topY = cards[0].y + 4;
+      const lastCard = cards[cards.length - 1];
+      const botY = lastCard.y + cardH - 4;
+      const centerX = Math.round(area.x + area.w / 2) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(centerX, topY);
+      ctx.lineTo(centerX, botY);
+      ctx.stroke();
+    }
+    for (let r = 0; r < rows - 1; r += 1) {
+      const rowFirst = cards[r * cols];
+      if (!rowFirst) continue;
+      const lineY = Math.round(rowFirst.y + cardH + gapY / 2) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(area.x + 2, lineY);
+      ctx.lineTo(area.x + area.w - 2, lineY);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    for (const item of cards) {
+      const { movie, index: i, x: cellX, y: cellY, w: cellW } = item;
+      const pImg = posterImgs[i];
+
+      const pad = Math.max(4, Math.round(cardH * 0.05));
+      const thumbH = Math.max(40, cardH - pad * 2);
+      const thumbW = Math.min(Math.round(cellW * 0.28), Math.round(thumbH * (2 / 3)));
+      const adjThumbH = Math.min(thumbH, Math.round(thumbW * 1.5));
+      const thumbY = cellY + Math.round((cardH - adjThumbH) / 2);
+
+      drawCompactThumbWithBorder(ctx, pImg, movie, cellX + 2, thumbY, thumbW, adjThumbH, thumbRadius, state, palette);
+
+      const contentX = cellX + 2 + thumbW + (cols === 1 ? 18 : 13);
+      const contentW = cellX + cellW - 2 - contentX;
+
+      const baseTitle = cardH >= 150 ? 21 : cardH >= 120 ? 17.5 : 15;
+      const titleSize = getMovieTitleFontSize(baseTitle, state);
+      ctx.save();
+      ctx.font = getDisplayFont(state.design.fontFamily, titleSize, 700);
+      ctx.fillStyle = palette.text;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      const maxLines = cardH >= 132 ? 2 : 1;
+      const lines = wrapLines(ctx, movie.title, contentW, maxLines);
+      const lineStep = Math.round(titleSize * 1.12);
+      let cursorY = cellY + pad;
+      for (const line of lines) {
+        ctx.fillText(line, contentX, cursorY, contentW);
+        cursorY += lineStep;
+      }
+
+      const meta = showMeta ? buildMetaString(movie) : "";
+      if (meta) {
+        ctx.fillStyle = palette.accent;
+        ctx.font = `600 ${cardH >= 125 ? 12 : 10.5}px "Plus Jakarta Sans", "Inter", sans-serif`;
+        ctx.fillText(meta, contentX, cursorY + 2, contentW);
+        cursorY += cardH >= 125 ? 18 : 14;
+      } else {
+        cursorY += 4;
+      }
+      ctx.restore();
+
+      const availTimingH = Math.max(26, cellY + cardH - pad - cursorY);
+      drawMovieShowtimeGroups(
+        ctx,
+        movie,
+        contentX,
+        cursorY,
+        contentW,
+        availTimingH,
+        { centerAlign: false, pillStyle: state.design.pillStyle, maxPerRow: cols === 1 ? 5 : 3 },
+        timingDesign,
+        palette
+      );
+    }
+  }
+
+  function renderSimple3ColTilesLayout(ctx, movies, area, state, palette, posterImgs) {
+    const list = movies.slice(0, 16);
+    const count = list.length;
+    const cols = count === 1 ? 1 : count === 2 ? 2 : 3;
+    const gapX = 14;
+    const gapY = count >= 13 ? 11 : count >= 10 ? 13 : 16;
+    const { cardH, cards } = computeDenseGridCards(list, area, cols, gapX, gapY, 240);
+
+    const rawRadius = Number(state.design?.posterRadius);
+    const radius = Number.isFinite(rawRadius) ? rawRadius : 14;
+    const cardRadius = Math.min(18, Math.max(8, Math.round(radius * 0.85)));
+    const showMeta = state.design.showMetaBadges !== false;
+    const timingDesign = buildClampedTimingDesign(state, cardH >= 165 ? 135 : 92);
+
+    for (const item of cards) {
+      const { movie, index: i, x: cardX, y: cardY, w: cardW } = item;
+      const pImg = posterImgs[i];
+
+      ctx.save();
+      if (state.design?.highlightPoster !== false) {
+        ctx.shadowColor = palette.isLight ? "rgba(0, 0, 0, 0.1)" : "rgba(0, 0, 0, 0.32)";
+        ctx.shadowBlur = 12;
+        ctx.shadowOffsetY = 4;
+      }
+      roundedRectPath(ctx, cardX, cardY, cardW, cardH, cardRadius);
+      ctx.fillStyle = palette.card;
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      roundedRectPath(ctx, cardX, cardY, cardW, cardH, cardRadius);
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = palette.cardBorder;
+      ctx.stroke();
+      ctx.restore();
+
+      const innerPad = Math.max(8, Math.round(cardH * 0.065));
+      const posterH = cardH - innerPad * 2;
+      const posterW = Math.min(Math.round(cardW * 0.34), Math.round(posterH * (2 / 3)));
+      const posterX = cardX + innerPad;
+      const posterY = cardY + innerPad;
+
+      drawCompactThumbWithBorder(
+        ctx,
+        pImg,
+        movie,
+        posterX,
+        posterY,
+        posterW,
+        posterH,
+        Math.min(radius, 12),
+        state,
+        palette
+      );
+
+      const contentX = posterX + posterW + (cols === 3 ? 11 : 15);
+      const contentW = cardX + cardW - innerPad - contentX;
+
+      const baseTitle = cardH >= 185 ? 19.5 : cardH >= 150 ? 16.5 : 14.5;
+      const titleSize = getMovieTitleFontSize(baseTitle, state);
+      ctx.save();
+      ctx.fillStyle = palette.text;
+      ctx.font = getDisplayFont(state.design.fontFamily, titleSize, 700);
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      const lines = wrapLines(ctx, movie.title, contentW, cardH >= 155 ? 2 : 1);
+      const lineStep = Math.round(titleSize * 1.12);
+      let cursorY = posterY + 1;
+      for (const line of lines) {
+        ctx.fillText(line, contentX, cursorY, contentW);
+        cursorY += lineStep;
+      }
+
+      const meta = showMeta ? buildMetaString(movie) : "";
+      if (meta) {
+        ctx.fillStyle = palette.muted;
+        ctx.font = `600 ${cardH >= 155 ? 11.5 : 10}px "Plus Jakarta Sans", "Inter", sans-serif`;
+        ctx.fillText(meta, contentX, cursorY + 2, contentW);
+        cursorY += cardH >= 155 ? 18 : 14;
+      } else {
+        cursorY += 5;
+      }
+      ctx.restore();
+
+      const availTimingH = Math.max(28, cardY + cardH - innerPad - cursorY);
+      drawMovieShowtimeGroups(
+        ctx,
+        movie,
+        contentX,
+        cursorY,
+        contentW,
+        availTimingH,
+        { centerAlign: false, pillStyle: state.design.pillStyle, maxPerRow: cols === 3 ? 2 : 3 },
+        timingDesign,
+        palette
+      );
+    }
+  }
+
   async function renderScheduleCanvas(canvas, state, options = {}) {
     lastFadePosterZones = [];
     const scale = Number(options.scale) || BASE_SCALE;
@@ -4508,6 +4850,12 @@ window.CineRenderer = (() => {
         renderGridLayout(ctx, activeMovies, area, 4, state, palette, posterImgs);
       } else if (layout === "compact_2col_rows") {
         renderCompact2ColRowsLayout(ctx, activeMovies, area, state, palette, posterImgs);
+      } else if (layout === "clean_timetable_rows") {
+        renderCleanTimetableRowsLayout(ctx, activeMovies, area, state, palette, posterImgs);
+      } else if (layout === "simple_two_col_divider") {
+        renderSimpleTwoColDividerLayout(ctx, activeMovies, area, state, palette, posterImgs);
+      } else if (layout === "simple_3col_tiles") {
+        renderSimple3ColTilesLayout(ctx, activeMovies, area, state, palette, posterImgs);
       } else if (layout === "split_two_col_strips") {
         renderSplitTwoColStripsLayout(ctx, activeMovies, area, state, palette, posterImgs);
       } else if (layout === "metro_board_list") {
