@@ -19,6 +19,7 @@
       layout === "poster_fade_grid_4" ||
       layout === "featured_wide_rows" ||
       layout === "wide_banner_rows" ||
+      layout === "adaptive_audio_rows" ||
       layout === "split_two_col_strips" ||
       layout === "bento_hero_grid" ||
       layout === "diagonal_poster_cards" ||
@@ -662,14 +663,16 @@
     };
     const normalizedTitle = String(movie.title || "").trim().toLowerCase().replace(/\s+/g, " ");
     const normalizedLang = String(movie.language || "").trim().toLowerCase();
+    const normalizedFmt = String(movie.format || "2D").trim().toLowerCase();
     const match = normalizedTitle
       ? state.movies.find(
           (m) =>
             !m.keepSeparate &&
             String(m.title || "").trim().toLowerCase().replace(/\s+/g, " ") === normalizedTitle &&
-            normalizedLang &&
-            String(m.language || "").trim().toLowerCase() &&
-            String(m.language || "").trim().toLowerCase() !== normalizedLang
+            ((normalizedLang &&
+              String(m.language || "").trim().toLowerCase() &&
+              String(m.language || "").trim().toLowerCase() !== normalizedLang) ||
+              String(m.format || "2D").trim().toLowerCase() !== normalizedFmt)
         )
       : null;
 
@@ -1202,7 +1205,28 @@
         scheduleRender();
       });
 
-      flagsRow.append(flatLabel, showTagSelect);
+      const primaryNoteSelect = document.createElement("select");
+      primaryNoteSelect.className = "select select-xs";
+      primaryNoteSelect.title = "Audio / Caption note for the primary track (e.g. CC)";
+      for (const [nv, nl] of [
+        ["", "Audio Note: Standard"],
+        ["CC", "CC"],
+        ["Subtitled", "Subtitled"],
+      ]) {
+        const opt = document.createElement("option");
+        opt.value = nv;
+        opt.textContent = nl;
+        primaryNoteSelect.appendChild(opt);
+      }
+      primaryNoteSelect.value = ["", "CC", "Subtitled"].includes(String(movie.audioNote || ""))
+        ? String(movie.audioNote || "")
+        : "";
+      primaryNoteSelect.addEventListener("change", (e) => {
+        movie.audioNote = e.target.value;
+        scheduleRender();
+      });
+
+      flagsRow.append(flatLabel, primaryNoteSelect, showTagSelect);
       fields.appendChild(flagsRow);
 
       // Poster actions row
@@ -3291,6 +3315,7 @@
       tmdbId: m.tmdbId || null,
       title: m.title || "Untitled",
       format: m.format || "2D",
+      audioNote: m.audioNote || "",
       isDciFlat: false,
       showTag: m.showTag || (m.isNew ? "new" : ""),
       isPremiereShow: false,

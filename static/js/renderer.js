@@ -995,12 +995,22 @@ window.CineRenderer = (() => {
     const primaryTimings = Array.isArray(movie?.timings) ? movie.timings : [];
     const extras = Array.isArray(movie?.audioShows) ? movie.audioShows : [];
     if (!extras.length) {
+      if (movie?.audioNote) {
+        return [
+          {
+            label: formatAudioTrackHeader(movie?.language || "Original", movie?.format || "2D", movie.audioNote),
+            timings: primaryTimings,
+            isAlternate: false,
+            color: "",
+          },
+        ];
+      }
       return [{ label: "", timings: primaryTimings, isAlternate: false, color: "" }];
     }
     const tracks = [];
     if (primaryTimings.length || movie?.language || movie?.format) {
       tracks.push({
-        label: formatAudioTrackHeader(movie?.language || "Original", movie?.format || "2D", ""),
+        label: formatAudioTrackHeader(movie?.language || "Original", movie?.format || "2D", movie?.audioNote || ""),
         timings: primaryTimings,
         isAlternate: false,
         color: "",
@@ -1023,58 +1033,135 @@ window.CineRenderer = (() => {
 
   function drawMovieShowtimeGroups(ctx, movie, x, y, maxWidth, availHeight, options, design, palette) {
     const tracks = getMovieAudioTracks(movie);
-    if (tracks.length <= 1) {
+    if (tracks.length <= 1 && !tracks[0]?.label) {
       return drawTimingPills(ctx, tracks[0]?.timings || [], x, y, maxWidth, availHeight, options, design, palette);
     }
 
-    const { centerAlign = false, pillStyle = "filled", maxPerRow = Infinity, dryRun = false } = options || {};
+    const {
+      centerAlign = false,
+      pillStyle = "filled",
+      maxPerRow = Infinity,
+      dryRun = false,
+      unclamped = false,
+    } = options || {};
     const count = tracks.length;
     const pref = String(movie?.audioLayout || "auto");
     let cols = 1;
-    if (pref === "same_row") {
-      cols = count >= 3 ? (maxWidth >= 560 ? Math.min(4, count) : 2) : Math.min(2, count);
-    } else if (pref === "new_row") {
-      cols = 1;
-    } else {
-      const useTwoCols =
-        maxWidth >= 230 &&
-        ((count === 2 && availHeight < 165) || (count >= 3 && maxWidth >= 360));
-      cols = useTwoCols ? 2 : 1;
+    if (count > 1) {
+      if (pref === "same_row") {
+        if (maxWidth >= 560 && (count >= 7 || (count >= 5 && !unclamped && availHeight < 215))) {
+          cols = 3;
+        } else if (maxWidth >= 280) {
+          cols = 2;
+        }
+      } else if (pref === "new_row") {
+        cols = 1;
+      } else {
+        if (maxWidth >= 560 && count >= 7) {
+          cols = 3;
+        } else {
+          const useTwoCols =
+            maxWidth >= 230 &&
+            (count >= 3 || (count === 2 && (availHeight < 175 || maxWidth >= 360)));
+          cols = useTwoCols ? 2 : 1;
+        }
+      }
     }
     const rows = Math.ceil(count / cols);
-    const colGap = cols >= 2 ? (maxWidth >= 540 ? 22 : maxWidth >= 420 ? 16 : 10) : 0;
-    const rowGap = rows >= 3 ? 8 : cols === 1 ? 10 : 12;
+    const colGap = cols >= 3 ? 14 : cols === 2 ? (maxWidth >= 540 ? 22 : maxWidth >= 420 ? 16 : 10) : 0;
+    const baseRowGap = rows >= 3 ? 8 : cols === 1 ? 10 : 12;
     const colW = cols >= 2 ? (maxWidth - colGap * (cols - 1)) / cols : maxWidth;
-    const maxSlotH = Math.max(36, (availHeight - rowGap * (rows - 1)) / rows);
+    const maxSlotH = Math.max(32, (availHeight - baseRowGap * (rows - 1)) / rows);
 
-    const compactDesign = maxSlotH < 78
-      ? { ...design, timingScale: Math.min(Number(design?.timingScale) || 105, colW < 140 ? 78 : 90) }
+    const compactDesign = !unclamped && (maxSlotH < 78 || rows >= 3)
+      ? {
+          ...design,
+          timingScale: Math.min(Number(design?.timingScale) || 105, rows >= 3 ? 78 : colW < 140 ? 78 : 90),
+        }
       : design;
 
-    const labelFontSize = maxSlotH >= 85 && colW >= 220 ? 12.5 : colW >= 150 ? 10.5 : 9;
-    const labelH = Math.round(labelFontSize * 1.45);
-    const trackMaxPerRow = colW < 140 ? 1 : colW < 210 ? 2 : maxPerRow;
+    const labelFontSize =
+      cols >= 3
+        ? 10.5
+        : rows >= 3
+          ? (colW >= 220 ? 11.5 : 10)
+          : (maxSlotH >= 85 && colW >= 220 ? 12.5 : colW >= 150 ? 10.5 : 9.5);
+    const labelH = Math.round(labelFontSize * 1.42);
+    const trackMaxPerRow = colW < 140 ? 1 : colW < 230 ? 2 : maxPerRow;
 
-    // Measure minimum timing font across tracks so single-slot and multi-slot tracks match size
-    let uniformFontCap = Infinity;
-    for (const tr of tracks) {
-      if (!tr.timings || !tr.timings.length) continue;
-      const measured = pillStyle === "pipe_text"
-        ? computePipeTimingLayout(ctx, tr.timings, colW, Math.max(24, maxSlotH - labelH), compactDesign, trackMaxPerRow)
-        : computeSmartTimingLayout(ctx, tr.timings, colW, Math.max(24, maxSlotH - labelH), compactDesign, trackMaxPerRow);
-      if (measured && measured.fontSize) {
-        uniformFontCap = Math.min(uniformFontCap, measured.fontSize);
+    function measureGridPass(fontCapOverride, rowGapPx) {
+      let uniformCap = Infinity;
+      for (const tr of tracks) {
+        if (!tr.timings || !tr.timings.length) continue;
+        const measured = pillStyle === "pipe_text"
+          ? computePipeTimingLayout(ctx, tr.timings, colW, Math.max(24, maxSlotH - labelH), compactDesign, trackMaxPerRow, fontCapOverride)
+          : computeSmartTimingLayout(ctx, tr.timings, colW, Math.max(24, maxSlotH - labelH), compactDesign, trackMaxPerRow, fontCapOverride);
+        if (measured && measured.fontSize) {
+          uniformCap = Math.min(uniformCap, measured.fontSize);
+        }
       }
+      if (!Number.isFinite(uniformCap)) {
+        uniformCap = fontCapOverride;
+      }
+
+      const rowHeights = [];
+      let totalH = 0;
+      for (let r = 0; r < rows; r += 1) {
+        const rowItems = Math.min(cols, count - r * cols);
+        let rowMaxPills = 0;
+        for (let c = 0; c < rowItems; c += 1) {
+          const tr = tracks[r * cols + c];
+          const pillH = drawTimingPills(
+            ctx,
+            tr.timings,
+            0,
+            0,
+            colW,
+            unclamped ? 420 : Math.max(22, maxSlotH * 1.6 - labelH),
+            {
+              centerAlign,
+              pillStyle,
+              maxPerRow: trackMaxPerRow,
+              maxFontSize: uniformCap,
+              dryRun: true,
+            },
+            compactDesign,
+            palette
+          );
+          rowMaxPills = Math.max(rowMaxPills, pillH);
+        }
+        const rowH = labelH + rowMaxPills;
+        rowHeights.push({ rowH, rowMaxPills });
+        totalH += rowH + (r < rows - 1 ? rowGapPx : 0);
+      }
+      return { uniformCap, rowHeights, totalH, rowGapPx };
+    }
+
+    let chosen = measureGridPass(Infinity, baseRowGap);
+    if (!unclamped && chosen.totalH > availHeight) {
+      let gapTry = Math.max(5, baseRowGap - 3);
+      for (let cap = Math.max(8, Math.floor(chosen.uniformCap) - 1); cap >= 8; cap -= 1) {
+        const attempt = measureGridPass(cap, gapTry);
+        chosen = attempt;
+        if (attempt.totalH <= availHeight) {
+          break;
+        }
+      }
+    }
+
+    if (dryRun) {
+      return unclamped ? chosen.totalH : Math.min(availHeight, chosen.totalH);
     }
 
     let curRowY = y;
     let altCounter = 0;
     for (let r = 0; r < rows; r += 1) {
-      const remRows = rows - r;
-      const remAvail = Math.max(36, y + availHeight - curRowY - rowGap * (remRows - 1));
-      const rowBudgetH = Math.min(maxSlotH * 1.35, remAvail / remRows);
       const rowItems = Math.min(cols, count - r * cols);
-      let rowMaxPillsH = 0;
+      const { rowH, rowMaxPills } = chosen.rowHeights[r];
+      const remSpace = y + availHeight - curRowY;
+      if (r > 0 && remSpace < Math.min(28, rowH * 0.55)) {
+        break;
+      }
 
       for (let c = 0; c < rowItems; c += 1) {
         const track = tracks[r * cols + c];
@@ -1091,58 +1178,50 @@ window.CineRenderer = (() => {
           : x;
         const slotX = rowStartX + c * (colW + colGap);
 
-        if (!dryRun) {
-          ctx.save();
-          ctx.fillStyle = labelColor;
-          ctx.font = `700 ${labelFontSize}px "Plus Jakarta Sans", "Inter", sans-serif`;
-          ctx.textAlign = centerAlign ? "center" : "left";
-          ctx.textBaseline = "top";
-          ctx.fillText(track.label, centerAlign ? slotX + colW / 2 : slotX, curRowY, colW);
-          ctx.restore();
-        }
+        ctx.save();
+        ctx.fillStyle = labelColor;
+        ctx.font = `700 ${labelFontSize}px "Plus Jakarta Sans", "Inter", sans-serif`;
+        ctx.textAlign = centerAlign ? "center" : "left";
+        ctx.textBaseline = "top";
+        ctx.fillText(track.label, centerAlign ? slotX + colW / 2 : slotX, curRowY, colW);
+        ctx.restore();
 
-        const drawnPillsH = drawTimingPills(
+        drawTimingPills(
           ctx,
           track.timings,
           slotX,
           curRowY + labelH,
           colW,
-          Math.max(24, rowBudgetH - labelH),
+          Math.max(20, Math.min(rowMaxPills + 4, y + availHeight - (curRowY + labelH))),
           {
             centerAlign,
             pillStyle,
             maxPerRow: trackMaxPerRow,
-            maxFontSize: uniformFontCap,
-            dryRun,
+            maxFontSize: chosen.uniformCap,
+            dryRun: false,
           },
           compactDesign,
           trackPalette
         );
-        rowMaxPillsH = Math.max(rowMaxPillsH, drawnPillsH);
       }
 
-      const rowContentH = labelH + rowMaxPillsH;
-      if (!dryRun && cols >= 2 && rowItems >= 2) {
-        const rowSpanW = rowItems * colW + (rowItems - 1) * colGap;
-        const rowStartX = rowItems < cols && centerAlign ? x + (maxWidth - rowSpanW) / 2 : x;
+      if (cols === 2 && rows === 1 && rowItems === 2) {
+        const divX = x + colW + colGap / 2;
         ctx.save();
         ctx.strokeStyle = palette.divider || "rgba(255,255,255,0.16)";
         ctx.globalAlpha = 0.7;
         ctx.lineWidth = 1;
-        for (let c = 0; c < rowItems - 1; c += 1) {
-          const divX = rowStartX + (c + 1) * colW + c * colGap + colGap / 2;
-          ctx.beginPath();
-          ctx.moveTo(divX, curRowY + 2);
-          ctx.lineTo(divX, Math.min(y + availHeight, curRowY + rowContentH - 2));
-          ctx.stroke();
-        }
+        ctx.beginPath();
+        ctx.moveTo(divX, curRowY + 2);
+        ctx.lineTo(divX, Math.min(y + availHeight, curRowY + rowH - 2));
+        ctx.stroke();
         ctx.restore();
       }
 
-      curRowY += rowContentH + rowGap;
+      curRowY += rowH + chosen.rowGapPx;
     }
 
-    return Math.min(availHeight, Math.max(0, curRowY - y - rowGap));
+    return Math.min(availHeight, Math.max(0, curRowY - y - chosen.rowGapPx));
   }
 
   function parseLocalIsoDate(iso) {
@@ -1732,9 +1811,15 @@ window.CineRenderer = (() => {
     return parts.join("  •  ");
   }
 
-  function resolveLayout(requestedLayout, count) {
+  function resolveLayout(requestedLayout, count, movies = []) {
     if (requestedLayout && requestedLayout !== "auto") return requestedLayout;
     if (count <= 1) return "spotlight";
+    const hasHeavyAudioVariants = (movies || []).some(
+      (m) => Array.isArray(m?.audioShows) && m.audioShows.length >= 2
+    );
+    if (hasHeavyAudioVariants && count <= 6) {
+      return "adaptive_audio_rows";
+    }
     if (count === 2) return "two_rows_below";
     if (count === 3) return "rows";
     if (count === 4) return "four_grid_2x2";
@@ -2506,18 +2591,107 @@ window.CineRenderer = (() => {
     };
   }
 
+  function computeAdaptiveRowHeights(ctx, movies, area, gapY, state, timingPalette, opts = {}) {
+    const count = movies.length;
+    if (!count) return { heights: [], totalH: 0 };
+    const availH = Math.max(120, area.h - gapY * (count - 1));
+    const equalH = availH / count;
+    const minCardH = Math.max(82, Math.min(opts.minCardH ?? 138, equalH));
+    const maxCardH = opts.maxCardH ?? 540;
+    const posterRatio = opts.posterRatio ?? 0.40;
+    const contentRatio = opts.contentRatio ?? 0.89;
+    const padRightRatio = opts.padRightRatio ?? 0.09;
+    const baseTitleOverride = opts.baseTitleSize;
+    const forceProportional = Boolean(opts.forceProportional);
+
+    const cardW = area.w;
+    const posterZoneW = Math.round(cardW * posterRatio);
+    const contentX = area.x + Math.round(posterZoneW * contentRatio);
+    const padRight = Math.max(22, Math.round(Math.min(200, equalH) * padRightRatio));
+    const contentW = Math.max(160, area.x + cardW - padRight - contentX);
+    const showMeta = state.design.showMetaBadges !== false;
+
+    const neededHeights = [];
+    let anyHeavy = false;
+    for (let i = 0; i < count; i += 1) {
+      const m = movies[i];
+      const tracks = getMovieAudioTracks(m);
+      if (tracks.length >= 2) anyHeavy = true;
+      const baseTitle = baseTitleOverride || (count <= 3 ? 28 : count <= 5 ? 24 : 20);
+      const titleFontSize = getMovieTitleFontSize(baseTitle, state);
+      ctx.save();
+      ctx.font = getDisplayFont(state.design.fontFamily, titleFontSize, 700);
+      const lines = wrapLines(ctx, m.title, contentW, 2);
+      ctx.restore();
+      const titleH = lines.length * Math.round(titleFontSize * 1.12);
+      const meta = showMeta ? buildMetaString(m) : "";
+      const metaH = meta ? 28 : 8;
+      const timingsH = drawMovieShowtimeGroups(
+        ctx,
+        m,
+        0,
+        0,
+        contentW,
+        700,
+        { centerAlign: false, pillStyle: state.design.pillStyle, maxPerRow: opts.maxPerRow || Infinity, dryRun: true, unclamped: true },
+        state.design,
+        timingPalette
+      );
+      const padY = tracks.length >= 3 ? 18 : 16;
+      const reqH = Math.ceil(padY * 2 + titleH + metaH + timingsH + 4);
+      neededHeights.push(reqH);
+    }
+
+    if (!forceProportional && !anyHeavy && Math.max(...neededHeights) <= Math.min(maxCardH, equalH)) {
+      const h = Math.min(opts.uniformMaxH ?? maxCardH, equalH);
+      return { heights: movies.map(() => h), totalH: count * h + gapY * (count - 1) };
+    }
+
+    let heights = neededHeights.map((req) => Math.min(maxCardH, Math.max(minCardH, req)));
+    let sumH = heights.reduce((a, b) => a + b, 0);
+
+    if (sumH < availH) {
+      const extra = availH - sumH;
+      const weights = heights.map((h, idx) => (neededHeights[idx] > equalH ? 1.5 : 1.0));
+      const wSum = weights.reduce((a, b) => a + b, 0);
+      heights = heights.map((h, idx) => Math.min(maxCardH, h + extra * (weights[idx] / wSum)));
+    } else if (sumH > availH) {
+      const overflow = sumH - availH;
+      const slacks = heights.map((h) => Math.max(0, h - minCardH));
+      const slackSum = slacks.reduce((a, b) => a + b, 0);
+      if (slackSum > 0) {
+        const shrinkRatio = Math.min(1, overflow / slackSum);
+        heights = heights.map((h, idx) => h - slacks[idx] * shrinkRatio);
+      } else {
+        const scaleDown = availH / sumH;
+        heights = heights.map((h) => h * scaleDown);
+      }
+    }
+
+    heights = heights.map((h) => Math.round(h));
+    const totalH = heights.reduce((a, b) => a + b, 0) + gapY * (count - 1);
+    return { heights, totalH };
+  }
+
   function renderPosterFadeRowsLayout(ctx, movies, area, state, palette, posterImgs) {
     const count = movies.length;
     const gapY = count >= 4 ? 14 : 18;
-    const cardH = Math.min(295, (area.h - gapY * (count - 1)) / count);
-    const totalH = count * cardH + (count - 1) * gapY;
+    const fadePalette = buildFadeCardPalette(palette);
+    const { heights: cardHeights, totalH } = computeAdaptiveRowHeights(
+      ctx,
+      movies,
+      area,
+      gapY,
+      state,
+      fadePalette,
+      { minCardH: count >= 5 ? 94 : 124, maxCardH: 540, uniformMaxH: 295, posterRatio: 0.46, contentRatio: 0.89 }
+    );
     let curY = area.y + Math.max(0, (area.h - totalH) / 2);
 
     const rawRadius = Number(state.design?.posterRadius);
     const radius = Number.isFinite(rawRadius) ? rawRadius : 14;
     const cardRadius = Math.min(22, Math.max(12, radius + 4));
     const showMeta = state.design.showMetaBadges !== false;
-    const fadePalette = buildFadeCardPalette(palette);
     const fadeBaseHex = "#08090c";
 
     for (let i = 0; i < count; i += 1) {
@@ -2525,6 +2699,7 @@ window.CineRenderer = (() => {
       const pImg = posterImgs[i];
       const cardX = area.x;
       const cardW = area.w;
+      const cardH = cardHeights[i];
 
       if (state.design?.highlightPoster !== false) {
         ctx.save();
@@ -2610,11 +2785,11 @@ window.CineRenderer = (() => {
       ctx.restore();
 
       const contentX = cardX + Math.round(posterZoneW * 0.89);
-      const padRight = Math.max(22, Math.round(cardH * 0.09));
-      const padY = Math.max(14, Math.round(cardH * 0.11));
+      const padRight = Math.max(22, Math.round(Math.min(260, cardH) * 0.09));
+      const padY = Math.max(12, Math.round(Math.min(220, cardH) * 0.10));
       const contentW = cardX + cardW - padRight - contentX;
 
-      const titleFontSize = getMovieTitleFontSize(cardH >= 230 ? 31 : cardH >= 180 ? 26 : 22, state);
+      const titleFontSize = getMovieTitleFontSize(cardH >= 230 ? 31 : cardH >= 165 ? 25 : 21, state);
       ctx.save();
       ctx.fillStyle = palette.isLight ? "#f5c451" : palette.accent;
       ctx.font = getDisplayFont(state.design.fontFamily, titleFontSize, 700);
@@ -2622,24 +2797,38 @@ window.CineRenderer = (() => {
       ctx.textBaseline = "top";
       const lines = wrapLines(ctx, movie.title, contentW, 2);
       const lineStep = Math.round(titleFontSize * 1.12);
-      let textCursorY = curY + padY;
+      const meta = showMeta ? buildMetaString(movie) : "";
+      const metaH = meta ? (cardH >= 180 ? 30 : 24) : 8;
+      const estTimingsH = drawMovieShowtimeGroups(
+        ctx,
+        movie,
+        0,
+        0,
+        contentW,
+        Math.max(36, cardH - padY * 2 - lines.length * lineStep - metaH),
+        { centerAlign: false, pillStyle: state.design.pillStyle, dryRun: true },
+        state.design,
+        fadePalette
+      );
+      const totalContentH = lines.length * lineStep + metaH + estTimingsH;
+      let textCursorY = curY + Math.max(padY, Math.round((cardH - totalContentH) / 2));
+
       for (const line of lines) {
         ctx.fillText(line, contentX, textCursorY);
         textCursorY += lineStep;
       }
 
-      const meta = showMeta ? buildMetaString(movie) : "";
       if (meta) {
         ctx.fillStyle = "#d5d8e2";
-        ctx.font = `600 ${cardH >= 200 ? 15.5 : 13.5}px "Plus Jakarta Sans", "Inter", sans-serif`;
-        ctx.fillText(meta, contentX, textCursorY + 4, contentW);
-        textCursorY += cardH >= 200 ? 34 : 26;
+        ctx.font = `600 ${cardH >= 180 ? 15 : 13}px "Plus Jakarta Sans", "Inter", sans-serif`;
+        ctx.fillText(meta, contentX, textCursorY + 3, contentW);
+        textCursorY += metaH;
       } else {
-        textCursorY += 10;
+        textCursorY += metaH;
       }
       ctx.restore();
 
-      const availTimingH = Math.max(38, curY + cardH - padY - textCursorY);
+      const availTimingH = Math.max(34, curY + cardH - padY - textCursorY);
       drawMovieShowtimeGroups(
         ctx,
         movie,
@@ -3001,21 +3190,29 @@ window.CineRenderer = (() => {
   function renderWideBannerRowsLayout(ctx, movies, area, state, palette, posterImgs) {
     const count = movies.length;
     const gapY = count >= 4 ? 14 : 20;
-    const cardH = Math.min(285, (area.h - gapY * (count - 1)) / count);
-    const totalH = count * cardH + (count - 1) * gapY;
+    const fadePalette = buildFadeCardPalette(palette);
+    const { heights: cardHeights, totalH } = computeAdaptiveRowHeights(
+      ctx,
+      movies,
+      area,
+      gapY,
+      state,
+      fadePalette,
+      { minCardH: count >= 5 ? 94 : 124, maxCardH: 540, uniformMaxH: 285, posterRatio: 0.52, contentRatio: 0.94 }
+    );
     let curY = area.y + Math.max(0, (area.h - totalH) / 2);
 
     const rawRadius = Number(state.design?.posterRadius);
     const radius = Number.isFinite(rawRadius) ? rawRadius : 14;
     const cardRadius = Math.min(22, Math.max(10, radius + 4));
     const showMeta = state.design.showMetaBadges !== false;
-    const fadePalette = buildFadeCardPalette(palette);
 
     for (let i = 0; i < count; i += 1) {
       const movie = movies[i];
       const pImg = posterImgs[i];
       const cardX = area.x;
       const cardW = area.w;
+      const cardH = cardHeights[i];
       const tint = resolveFadeCardBaseColor(pImg);
       const panelHex = typeof tint === "string" ? tint : tint.hex;
       const panelRgba = typeof tint === "string" ? (a) => `rgba(8, 9, 12, ${a})` : tint.rgba;
@@ -3146,6 +3343,185 @@ window.CineRenderer = (() => {
           fadePalette
         );
       }
+
+      curY += cardH + gapY;
+    }
+  }
+
+  function renderAdaptiveAudioRowsLayout(ctx, movies, area, state, palette, posterImgs) {
+    const list = movies.slice(0, 12);
+    const count = list.length;
+    if (!count) return;
+
+    const gapY = count >= 6 ? 11 : count >= 4 ? 14 : 18;
+    const fadePalette = buildFadeCardPalette(palette);
+    const posterRatio = 0.37;
+    const contentRatio = 0.90;
+    const { heights: cardHeights, totalH } = computeAdaptiveRowHeights(
+      ctx,
+      list,
+      area,
+      gapY,
+      state,
+      fadePalette,
+      {
+        minCardH: count >= 6 ? 90 : count >= 4 ? 116 : 146,
+        maxCardH: 580,
+        uniformMaxH: 300,
+        posterRatio,
+        contentRatio,
+        padRightRatio: 0.08,
+        baseTitleSize: count >= 6 ? 21 : 26,
+        maxPerRow: 3,
+        forceProportional: true,
+      }
+    );
+
+    let curY = area.y + Math.max(0, (area.h - totalH) / 2);
+    const rawRadius = Number(state.design?.posterRadius);
+    const radius = Number.isFinite(rawRadius) ? rawRadius : 14;
+    const cardRadius = Math.min(22, Math.max(12, radius + 4));
+    const showMeta = state.design.showMetaBadges !== false;
+    const cardBaseHex = palette.isLight ? "#101726" : "#0b101d";
+
+    for (let i = 0; i < count; i += 1) {
+      const movie = list[i];
+      const pImg = posterImgs[i];
+      const cardX = area.x;
+      const cardW = area.w;
+      const cardH = cardHeights[i];
+
+      if (state.design?.highlightPoster !== false) {
+        ctx.save();
+        ctx.shadowColor = "rgba(0, 0, 0, 0.48)";
+        ctx.shadowBlur = 18;
+        ctx.shadowOffsetY = 7;
+        roundedRectPath(ctx, cardX, curY, cardW, cardH, cardRadius);
+        ctx.fillStyle = cardBaseHex;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const posterZoneW = Math.round(cardW * posterRatio);
+
+      ctx.save();
+      roundedRectPath(ctx, cardX, curY, cardW, cardH, cardRadius);
+      ctx.clip();
+
+      const cardGrad = ctx.createLinearGradient(cardX, curY, cardX + cardW, curY + cardH);
+      cardGrad.addColorStop(0, "#0b1120");
+      cardGrad.addColorStop(1, "#0e172a");
+      ctx.fillStyle = cardGrad;
+      ctx.fillRect(cardX, curY, cardW, cardH);
+
+      if (pImg) {
+        const focus = resolveFadeFocus(movie, 0.22);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(cardX, curY, posterZoneW, cardH);
+        ctx.clip();
+        const metrics = drawCoverAligned(
+          ctx,
+          pImg,
+          cardX,
+          curY,
+          posterZoneW,
+          cardH,
+          focus.alignX,
+          focus.alignY,
+          focus.zoom
+        );
+        ctx.restore();
+        lastFadePosterZones.push({
+          uid: movie.uid,
+          x: cardX,
+          y: curY,
+          w: posterZoneW,
+          h: cardH,
+          defaultY: 22,
+          overflowW: metrics.overflowW,
+          overflowH: metrics.overflowH,
+        });
+      } else {
+        drawPosterPlaceholder(ctx, cardX, curY, posterZoneW, cardH, 0, fadePalette, movie.title);
+      }
+
+      const fadeStartX = cardX + Math.round(posterZoneW * 0.48);
+      const fadeEndX = cardX + posterZoneW + 10;
+      const hFade = ctx.createLinearGradient(fadeStartX, curY, fadeEndX, curY);
+      hFade.addColorStop(0, "rgba(11, 17, 32, 0)");
+      hFade.addColorStop(0.55, "rgba(11, 17, 32, 0.68)");
+      hFade.addColorStop(0.88, "rgba(11, 17, 32, 0.96)");
+      hFade.addColorStop(1, "rgba(12, 19, 34, 1)");
+      ctx.fillStyle = hFade;
+      ctx.fillRect(fadeStartX, curY, cardX + cardW - fadeStartX, cardH);
+
+      drawShowTagBadge(ctx, movie, cardX + 5, curY + 5, Math.min(220, posterZoneW * 0.65), cardH);
+      drawTopRightPosterBadges(ctx, movie, cardX + cardW - 224, curY + 5, 218, cardH);
+      ctx.restore();
+
+      ctx.save();
+      roundedRectPath(ctx, cardX, curY, cardW, cardH, cardRadius);
+      ctx.lineWidth = 1.15;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.stroke();
+      ctx.restore();
+
+      const contentX = cardX + Math.round(posterZoneW * contentRatio);
+      const padRight = Math.max(20, Math.round(Math.min(220, cardH) * 0.09));
+      const padY = Math.max(12, cardH >= 260 ? 18 : 13);
+      const contentW = cardX + cardW - padRight - contentX;
+
+      const tracks = getMovieAudioTracks(movie);
+      const baseTitle = tracks.length >= 4 ? 27 : cardH >= 200 ? 27 : cardH >= 145 ? 24 : 21;
+      const titleFontSize = getMovieTitleFontSize(baseTitle, state);
+      ctx.save();
+      ctx.fillStyle = palette.isLight ? "#f5c451" : palette.accent;
+      ctx.font = getDisplayFont(state.design.fontFamily, titleFontSize, 700);
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      const lines = wrapLines(ctx, movie.title, contentW, 2);
+      const lineStep = Math.round(titleFontSize * 1.12);
+      const meta = showMeta ? buildMetaString(movie) : "";
+      const metaH = meta ? 24 : 6;
+      const measuredTimingsH = drawMovieShowtimeGroups(
+        ctx,
+        movie,
+        0,
+        0,
+        contentW,
+        Math.max(36, cardH - padY * 2 - lines.length * lineStep - metaH),
+        { centerAlign: false, pillStyle: state.design.pillStyle, maxPerRow: 3, dryRun: true },
+        state.design,
+        fadePalette
+      );
+      const blockH = lines.length * lineStep + metaH + measuredTimingsH;
+      let textCursorY = curY + Math.max(padY, Math.round((cardH - blockH) / 2));
+
+      for (const line of lines) {
+        ctx.fillText(line, contentX, textCursorY, contentW);
+        textCursorY += lineStep;
+      }
+      if (meta) {
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = `600 ${cardH >= 180 ? 14.5 : 12.5}px "Plus Jakarta Sans", "Inter", sans-serif`;
+        ctx.fillText(meta, contentX, textCursorY + 2, contentW);
+      }
+      textCursorY += metaH;
+      ctx.restore();
+
+      const availTimingH = Math.max(30, curY + cardH - padY - textCursorY);
+      drawMovieShowtimeGroups(
+        ctx,
+        movie,
+        contentX,
+        textCursorY,
+        contentW,
+        availTimingH,
+        { centerAlign: false, pillStyle: state.design.pillStyle, maxPerRow: 3 },
+        state.design,
+        fadePalette
+      );
 
       curY += cardH + gapY;
     }
@@ -3926,17 +4302,26 @@ window.CineRenderer = (() => {
       const titleKey = String(m?.title || "").trim().toLowerCase().replace(/\s+/g, " ");
       const langFull = formatLanguageFull(m?.language || "");
       const langKey = langFull.toLowerCase();
+      const fmtVal = String(m?.format || "2D").trim() || "2D";
+      const fmtKey = fmtVal.toLowerCase();
+      const noteVal = String(m?.audioNote || "").trim();
+      const noteKey = noteVal.toLowerCase();
       const existing = titleKey && !m?.keepSeparate ? byTitle.get(titleKey) : null;
       if (existing) {
         const primaryLangKey = formatLanguageFull(existing.language || "").toLowerCase();
-        if (langKey && primaryLangKey && langKey !== primaryLangKey) {
+        const primaryFmtKey = String(existing.format || "2D").trim().toLowerCase();
+        const primaryNoteKey = String(existing.audioNote || "").trim().toLowerCase();
+        const variantDiffers =
+          (langKey && primaryLangKey && langKey !== primaryLangKey) ||
+          (fmtKey && primaryFmtKey && fmtKey !== primaryFmtKey) ||
+          (noteKey !== primaryNoteKey);
+        if (variantDiffers) {
           if (!Array.isArray(existing.audioShows)) existing.audioShows = [];
-          const fmt = String(m.format || existing.format || "2D").trim() || "2D";
           const incomingTracks = [
             {
-              language: langFull,
-              format: fmt,
-              audioNote: "",
+              language: langFull || formatLanguageFull(existing.language || ""),
+              format: fmtVal,
+              audioNote: noteVal,
               color: "",
               timings: Array.isArray(m.timings) ? [...m.timings] : [],
             },
@@ -3944,11 +4329,13 @@ window.CineRenderer = (() => {
           ];
           for (const tr of incomingTracks) {
             const trLang = formatLanguageFull(tr.language || "");
-            const trFmt = String(tr.format || fmt).trim() || "2D";
+            const trFmt = String(tr.format || fmtVal).trim() || "2D";
+            const trNote = String(tr.audioNote || "").trim();
             const match = existing.audioShows.find(
               (s) =>
                 formatLanguageFull(s.language || "").toLowerCase() === trLang.toLowerCase() &&
-                String(s.format || "2D").trim().toLowerCase() === trFmt.toLowerCase()
+                String(s.format || "2D").trim().toLowerCase() === trFmt.toLowerCase() &&
+                String(s.audioNote || "").trim().toLowerCase() === trNote.toLowerCase()
             );
             if (match) {
               const seen = new Set(match.timings || []);
@@ -3963,6 +4350,7 @@ window.CineRenderer = (() => {
                 ...tr,
                 language: trLang,
                 format: trFmt,
+                audioNote: trNote,
                 timings: Array.isArray(tr.timings) ? [...tr.timings] : [],
               });
             }
@@ -4101,7 +4489,7 @@ window.CineRenderer = (() => {
       ctx.fillText("Search TMDB or upload a custom movie poster from the left panel", BASE_WIDTH / 2, BASE_HEIGHT / 2 + 24);
       ctx.restore();
     } else {
-      const layout = resolveLayout(state.design?.layoutMode, activeMovies.length);
+      const layout = resolveLayout(state.design?.layoutMode, activeMovies.length, activeMovies);
       if (layout === "single_hero_fill") {
         renderSingleHeroFillLayout(ctx, activeMovies[0], posterImgs[0], area, state, palette);
       } else if (layout === "two_cols_only") {
@@ -4134,6 +4522,8 @@ window.CineRenderer = (() => {
         renderFeaturedWideRowsLayout(ctx, activeMovies, area, state, palette, posterImgs);
       } else if (layout === "wide_banner_rows") {
         renderWideBannerRowsLayout(ctx, activeMovies, area, state, palette, posterImgs);
+      } else if (layout === "adaptive_audio_rows") {
+        renderAdaptiveAudioRowsLayout(ctx, activeMovies, area, state, palette, posterImgs);
       } else if (layout === "spotlight") {
         renderSpotlightLayout(ctx, activeMovies, area, state, palette, posterImgs);
       } else if (layout === "poster_fade_rows") {

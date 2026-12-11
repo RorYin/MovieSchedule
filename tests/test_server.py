@@ -81,6 +81,7 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("text/html", headers.get("Content-Type", ""))
         self.assertIn(b"CineSchedule Studio", html)
+        self.assertIn(b'value="adaptive_audio_rows"', html)
         self.assertIn(b'width="2160" height="2700"', html)
         for btn_id in (
             b"btnQuickExportPng1x",
@@ -1255,6 +1256,20 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertEqual(deduped_text["movies"][0]["title"], "Jailer 2")
         self.assertEqual(deduped_text["movies"][0]["language"], "Tamil")
         self.assertEqual(deduped_text["movies"][0]["timings"], ["06:00 PM", "09:30 PM"])
+
+        # Same-title variants differing by format or CC note club cleanly into one card
+        variants = [
+            {"title": "Ramayana", "language": "Tamil", "format": "3D", "audioNote": "", "timings": ["06:30 AM"]},
+            {"title": "Ramayana", "language": "Tamil", "format": "2D", "audioNote": "", "timings": ["06:15 AM"]},
+            {"title": "Ramayana", "language": "Kannada", "format": "3D", "audioNote": "CC", "timings": ["06:45 AM"]},
+            {"title": "Ramayana", "language": "Kannada", "format": "2D", "audioNote": "CC", "timings": ["06:50 AM"]},
+        ]
+        clubbed_variants = app._club_ticketnew_movies_by_title(variants)
+        self.assertEqual(len(clubbed_variants), 1)
+        self.assertEqual(clubbed_variants[0]["audioLayout"], "same_row")
+        self.assertEqual(len(clubbed_variants[0]["audioShows"]), 3)
+        self.assertEqual(clubbed_variants[0]["audioShows"][0]["format"], "2D")
+        self.assertEqual(clubbed_variants[0]["audioShows"][1]["audioNote"], "CC")
 
 
 if __name__ == "__main__":

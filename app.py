@@ -1027,15 +1027,23 @@ def _club_ticketnew_movies_by_title(movies: list[dict[str, Any]]) -> list[dict[s
 
         if existing is not None:
             primary_lang_key = str(existing.get("language") or "").strip().lower()
-            if lang_key and primary_lang_key and lang_key != primary_lang_key:
+            primary_fmt_key = str(existing.get("format") or "2D").strip().lower()
+            primary_note_key = str(existing.get("audioNote") or "").strip().lower()
+            fmt_val = str(item.get("format") or existing.get("format") or "2D").strip() or "2D"
+            note_val = str(item.get("audioNote") or "").strip()
+            if (
+                (lang_key and primary_lang_key and lang_key != primary_lang_key)
+                or (fmt_val.lower() != primary_fmt_key)
+                or (note_val.lower() != primary_note_key)
+            ):
                 audio_shows = existing.setdefault("audioShows", [])
-                fmt_val = str(item.get("format") or existing.get("format") or "2D").strip() or "2D"
                 matched_track = next(
                     (
                         s
                         for s in audio_shows
                         if str(s.get("language") or "").strip().lower() == lang_key
                         and str(s.get("format") or "").strip().lower() == fmt_val.lower()
+                        and str(s.get("audioNote") or "").strip().lower() == note_val.lower()
                     ),
                     None,
                 )
@@ -1051,7 +1059,7 @@ def _club_ticketnew_movies_by_title(movies: list[dict[str, Any]]) -> list[dict[s
                         {
                             "language": lang_val,
                             "format": fmt_val,
-                            "audioNote": "",
+                            "audioNote": note_val,
                             "timings": extra_timings,
                         }
                     )
