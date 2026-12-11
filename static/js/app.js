@@ -661,41 +661,14 @@
       audioShows: [],
       visible: true,
     };
-    const normalizedTitle = String(movie.title || "").trim().toLowerCase().replace(/\s+/g, " ");
-    const normalizedLang = String(movie.language || "").trim().toLowerCase();
-    const normalizedFmt = String(movie.format || "2D").trim().toLowerCase();
-    const match = normalizedTitle
-      ? state.movies.find(
-          (m) =>
-            !m.keepSeparate &&
-            String(m.title || "").trim().toLowerCase().replace(/\s+/g, " ") === normalizedTitle &&
-            ((normalizedLang &&
-              String(m.language || "").trim().toLowerCase() &&
-              String(m.language || "").trim().toLowerCase() !== normalizedLang) ||
-              String(m.format || "2D").trim().toLowerCase() !== normalizedFmt)
-        )
-      : null;
-
-    if (match) {
-      if (!Array.isArray(match.audioShows)) match.audioShows = [];
-      match.audioShows.push({
-        uid: cryptoRandomId(),
-        language: movie.language,
-        format: movie.format || match.format || "2D",
-        audioNote: "",
-        color: "",
-        timings: ["11:00 AM", "2:30 PM"],
-      });
-      if (!match.audioLayout || match.audioLayout === "auto") {
-        match.audioLayout = "same_row";
-      }
-      renderMoviesList();
-      scheduleRender();
-      showToast(`Clubbed ${movie.language} audio show into "${match.title}" (same row)`);
+    const { matched, movie: targetMovie } = mergeMoviesIntoCards(state.movies, [movie], {
+      mutateBase: true,
+    });
+    renderMoviesList();
+    scheduleRender();
+    if (matched) {
+      showToast(`Clubbed ${movie.language} (${movie.format}) into "${targetMovie.title}"`);
     } else {
-      state.movies.push(movie);
-      renderMoviesList();
-      scheduleRender();
       showToast(`Added "${movie.title}"`);
     }
     if (triggerBtn) {
@@ -3306,6 +3279,107 @@
     el.style.borderColor = isError ? "rgba(240, 82, 82, 0.45)" : "";
   }
 
+  function mergeMoviesIntoCards(baseList, incomingList, { mutateBase = false } = {}) {
+    const normalizeClubTitle = (t) =>
+      String(t || "")
+        .replace(/\s*[\(\[].*?[\)\]]\s*/g, " ")
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, " ");
+    const mergeTimes = (dest, src) => {
+      const seen = new Set(dest);
+      for (const t of src || []) {
+        if (t && !seen.has(t)) {
+          seen.add(t);
+          dest.push(t);
+        }
+      }
+    };
+    const out = mutateBase && Array.isArray(baseList) ? baseList : Array.isArray(baseList) ? baseList.slice() : [];
+    let lastMatched = false;
+    let lastTarget = null;
+    for (const m of incomingList || []) {
+      const mKey = normalizeClubTitle(m.title);
+      const existing = !m.keepSeparate
+        ? out.find(
+            (ex) =>
+              !ex.keepSeparate &&
+              ((ex.tmdbId && m.tmdbId && Number(ex.tmdbId) === Number(m.tmdbId)) ||
+                (mKey && normalizeClubTitle(ex.title) === mKey))
+          )
+        : null;
+      if (!existing) {
+        out.push(m);
+        lastMatched = false;
+        lastTarget = m;
+        continue;
+      }
+      lastMatched = true;
+      lastTarget = existing;
+      if (!Array.isArray(existing.timings)) existing.timings = [];
+      if (!Array.isArray(existing.audioShows)) existing.audioShows = [];
+      const pLang = window.CineRenderer.formatLanguageFull(existing.language || "").toLowerCase();
+      const pFmt = String(existing.format || "2D").trim().toLowerCase();
+      const pNote = String(existing.audioNote || "").trim().toLowerCase();
+      const mLang = window.CineRenderer.formatLanguageFull(m.language || "");
+      const mFmt = String(m.format || existing.format || "2D").trim() || "2D";
+      const mNote = String(m.audioNote || "").trim();
+
+      const addTrack = (langVal, fmtVal, noteVal, timesVal, colorVal = "") => {
+        if (
+          (!langVal || !pLang || langVal.toLowerCase() === pLang) &&
+          fmtVal.toLowerCase() === pFmt &&
+          noteVal.toLowerCase() === pNote
+        ) {
+          mergeTimes(existing.timings, timesVal);
+          return;
+        }
+        const hit = existing.audioShows.find(
+          (s) =>
+            window.CineRenderer.formatLanguageFull(s.language || "").toLowerCase() === langVal.toLowerCase() &&
+            String(s.format || "2D").trim().toLowerCase() === fmtVal.toLowerCase() &&
+            String(s.audioNote || "").trim().toLowerCase() === noteVal.toLowerCase()
+        );
+        if (hit) {
+          if (!Array.isArray(hit.timings)) hit.timings = [];
+          mergeTimes(hit.timings, timesVal);
+        } else {
+          existing.audioShows.push({
+            uid: cryptoRandomId(),
+            language: langVal || window.CineRenderer.formatLanguageFull(existing.language || "") || "Tamil",
+            format: fmtVal,
+            audioNote: noteVal,
+            color: colorVal,
+            timings: Array.isArray(timesVal) ? timesVal.slice() : [],
+          });
+        }
+        if (!existing.audioLayout || existing.audioLayout === "auto") {
+          existing.audioLayout = "same_row";
+        }
+      };
+
+      addTrack(mLang, mFmt, mNote, m.timings);
+      for (const s of m.audioShows || []) {
+        addTrack(
+          window.CineRenderer.formatLanguageFull(s.language || mLang),
+          String(s.format || mFmt).trim() || "2D",
+          String(s.audioNote || "").trim(),
+          s.timings,
+          s.color || ""
+        );
+      }
+      if (!existing.tmdbId && m.tmdbId) {
+        existing.tmdbId = m.tmdbId;
+        if (m.posterUrl) existing.posterUrl = m.posterUrl;
+        if (Array.isArray(m.posters) && m.posters.length) existing.posters = m.posters;
+        if (Array.isArray(m.backdrops) && m.backdrops.length) existing.backdrops = m.backdrops;
+      }
+      if (!existing.runtime && m.runtime) existing.runtime = m.runtime;
+      if (!existing.certification && m.certification) existing.certification = m.certification;
+    }
+    return { movies: out, matched: lastMatched, movie: lastTarget };
+  }
+
   function applyImportedSchedulePayload(
     data,
     { replaceMovies = true, syncHeaderDate = true, providerLabel = "TicketNew", noticeFn = showTicketNewNotice } = {}
@@ -3348,7 +3422,7 @@
       return false;
     }
 
-    state.movies = replaceMovies ? scrapedMovies : [...state.movies, ...scrapedMovies];
+    state.movies = mergeMoviesIntoCards(replaceMovies ? [] : state.movies, scrapedMovies).movies;
 
     if (syncHeaderDate) {
       const range = data.scheduleRange || {};

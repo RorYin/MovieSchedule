@@ -1271,6 +1271,47 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertEqual(clubbed_variants[0]["audioShows"][0]["format"], "2D")
         self.assertEqual(clubbed_variants[0]["audioShows"][1]["audioNote"], "CC")
 
+        # Same tmdbId across localized titles and parenthetical titles club into one single card;
+        # duplicate entries with identical primary language/format merge timings cleanly
+        cross_lang = [
+            {
+                "title": "Ramayana",
+                "tmdbId": 9991,
+                "language": "Tamil",
+                "format": "3D",
+                "audioNote": "",
+                "timings": ["06:00 PM"],
+            },
+            {
+                "title": "Ramayana: The Legend",
+                "tmdbId": 9991,
+                "language": "Kannada",
+                "format": "3D",
+                "audioNote": "",
+                "timings": ["11:20 AM"],
+            },
+            {
+                "title": "Ramayana (Hindi)",
+                "tmdbId": None,
+                "language": "Hindi",
+                "format": "3D",
+                "audioNote": "",
+                "timings": ["02:15 PM"],
+            },
+            {
+                "title": "Ramayana",
+                "tmdbId": 9991,
+                "language": "Tamil",
+                "format": "3D",
+                "audioNote": "",
+                "timings": ["06:00 PM", "09:30 PM"],
+            },
+        ]
+        clubbed_cross = app._club_ticketnew_movies_by_title(cross_lang)
+        self.assertEqual(len(clubbed_cross), 1)
+        self.assertEqual(clubbed_cross[0]["timings"], ["06:00 PM", "09:30 PM"])
+        self.assertEqual([s["language"] for s in clubbed_cross[0]["audioShows"]], ["Kannada", "Hindi"])
+
 
 if __name__ == "__main__":
     unittest.main()

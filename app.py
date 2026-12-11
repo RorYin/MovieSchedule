@@ -1014,75 +1014,130 @@ def _enrich_single_ticketnew_movie(
     return out
 
 
+def _club_title_norm_key(title: str) -> str:
+    cleaned = re.sub(r"\s*[\(\[].*?[\)\]]\s*", " ", str(title or "")).strip()
+    return re.sub(r"\s+", " ", cleaned.lower())
+
+
 def _club_ticketnew_movies_by_title(movies: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Merge duplicate TicketNew movie cards that share the exact same title and differ in language."""
+    """Merge duplicate movie cards sharing the same TMDB id or title into one multi-audio card."""
     clubbed: list[dict[str, Any]] = []
     by_title: dict[str, dict[str, Any]] = {}
+    by_tmdb: dict[int, dict[str, Any]] = {}
+
+    def _merge_timings(target: list[str], extra: list[str]) -> None:
+        seen = set(target)
+        for t in extra:
+            if t not in seen:
+                seen.add(t)
+                target.append(t)
+
+    def _add_or_merge_alt(existing: dict[str, Any], lang_v: str, fmt_v: str, note_v: str, timings_v: list[str], color_v: str = "") -> None:
+        audio_shows = existing.setdefault("audioShows", [])
+        l_low = lang_v.strip().lower()
+        f_low = (fmt_v or "2D").strip().lower()
+        n_low = note_v.strip().lower()
+        matched_track = next(
+            (
+                s
+                for s in audio_shows
+                if str(s.get("language") or "").strip().lower() == l_low
+                and str(s.get("format") or "2D").strip().lower() == f_low
+                and str(s.get("audioNote") or "").strip().lower() == n_low
+            ),
+            None,
+        )
+        if matched_track is not None:
+            _merge_timings(matched_track.setdefault("timings", []), timings_v)
+        else:
+            track_obj: dict[str, Any] = {
+                "language": lang_v or str(existing.get("language") or "Tamil"),
+                "format": fmt_v or "2D",
+                "audioNote": note_v,
+                "timings": list(timings_v),
+            }
+            if color_v:
+                track_obj["color"] = color_v
+            audio_shows.append(track_obj)
+        existing["audioLayout"] = "same_row"
 
     for item in movies:
-        title_key = re.sub(r"\s+", " ", str(item.get("title") or "").strip().lower())
+        raw_title = str(item.get("title") or "").strip()
+        title_key = _club_title_norm_key(raw_title)
+        raw_tmdb = item.get("tmdbId")
+        tmdb_key = int(raw_tmdb) if isinstance(raw_tmdb, int) and raw_tmdb > 0 else None
+
         lang_val = str(item.get("language") or "").strip()
         lang_key = lang_val.lower()
-        existing = by_title.get(title_key) if title_key else None
+        fmt_val = str(item.get("format") or "2D").strip() or "2D"
+        note_val = str(item.get("audioNote") or "").strip()
+
+        existing = None
+        if not item.get("keepSeparate"):
+            if tmdb_key is not None and tmdb_key in by_tmdb:
+                existing = by_tmdb[tmdb_key]
+            elif title_key and title_key in by_title:
+                existing = by_title[title_key]
 
         if existing is not None:
             primary_lang_key = str(existing.get("language") or "").strip().lower()
             primary_fmt_key = str(existing.get("format") or "2D").strip().lower()
             primary_note_key = str(existing.get("audioNote") or "").strip().lower()
-            fmt_val = str(item.get("format") or existing.get("format") or "2D").strip() or "2D"
-            note_val = str(item.get("audioNote") or "").strip()
-            if (
-                (lang_key and primary_lang_key and lang_key != primary_lang_key)
-                or (fmt_val.lower() != primary_fmt_key)
-                or (note_val.lower() != primary_note_key)
-            ):
-                audio_shows = existing.setdefault("audioShows", [])
-                matched_track = next(
-                    (
-                        s
-                        for s in audio_shows
-                        if str(s.get("language") or "").strip().lower() == lang_key
-                        and str(s.get("format") or "").strip().lower() == fmt_val.lower()
-                        and str(s.get("audioNote") or "").strip().lower() == note_val.lower()
-                    ),
-                    None,
+            is_same_primary = (
+                (not lang_key or not primary_lang_key or lang_key == primary_lang_key)
+                and fmt_val.lower() == primary_fmt_key
+                and note_val.lower() == primary_note_key
+            )
+            extra_timings = list(item.get("timings") or [])
+            if is_same_primary:
+                _merge_timings(existing.setdefault("timings", []), extra_timings)
+            else:
+                _add_or_merge_alt(
+                    existing,
+                    lang_val or str(existing.get("language") or ""),
+                    fmt_val,
+                    note_val,
+                    extra_timings,
                 )
-                extra_timings = list(item.get("timings") or [])
-                if matched_track is not None:
-                    seen = set(matched_track.get("timings") or [])
-                    for t in extra_timings:
-                        if t not in seen:
-                            seen.add(t)
-                            matched_track.setdefault("timings", []).append(t)
+
+            for sub in item.get("audioShows") or []:
+                s_lang = str(sub.get("language") or lang_val).strip()
+                s_fmt = str(sub.get("format") or fmt_val).strip() or "2D"
+                s_note = str(sub.get("audioNote") or "").strip()
+                s_times = list(sub.get("timings") or [])
+                if (
+                    s_lang.lower() == primary_lang_key
+                    and s_fmt.lower() == primary_fmt_key
+                    and s_note.lower() == primary_note_key
+                ):
+                    _merge_timings(existing.setdefault("timings", []), s_times)
                 else:
-                    audio_shows.append(
-                        {
-                            "language": lang_val,
-                            "format": fmt_val,
-                            "audioNote": note_val,
-                            "timings": extra_timings,
-                        }
-                    )
-                existing["audioLayout"] = "same_row"
-                if item.get("isNew"):
-                    existing["isNew"] = True
-                    existing["showTag"] = existing.get("showTag") or item.get("showTag") or "new"
-                if existing.get("posterSource") != "tmdb" and item.get("posterSource") == "tmdb":
-                    for k in ("tmdbId", "posterUrl", "posters", "backdrops", "posterSource"):
-                        if item.get(k):
-                            existing[k] = item[k]
-                if not existing.get("runtime") and item.get("runtime"):
-                    existing["runtime"] = item["runtime"]
-                if not existing.get("certification") and item.get("certification"):
-                    existing["certification"] = item["certification"]
-                continue
+                    _add_or_merge_alt(existing, s_lang, s_fmt, s_note, s_times, str(sub.get("color") or ""))
+
+            if item.get("isNew"):
+                existing["isNew"] = True
+                existing["showTag"] = existing.get("showTag") or item.get("showTag") or "new"
+            if existing.get("posterSource") != "tmdb" and item.get("posterSource") == "tmdb":
+                for k in ("tmdbId", "posterUrl", "posters", "backdrops", "posterSource"):
+                    if item.get(k):
+                        existing[k] = item[k]
+                if tmdb_key is not None and tmdb_key not in by_tmdb:
+                    by_tmdb[tmdb_key] = existing
+            if not existing.get("runtime") and item.get("runtime"):
+                existing["runtime"] = item["runtime"]
+            if not existing.get("certification") and item.get("certification"):
+                existing["certification"] = item["certification"]
+            continue
 
         entry = dict(item)
         entry["audioShows"] = [dict(s) for s in (item.get("audioShows") or [])]
         entry.setdefault("audioLayout", "same_row" if entry["audioShows"] else "auto")
         clubbed.append(entry)
-        if title_key and title_key not in by_title:
-            by_title[title_key] = entry
+        if not entry.get("keepSeparate"):
+            if title_key and title_key not in by_title:
+                by_title[title_key] = entry
+            if tmdb_key is not None and tmdb_key not in by_tmdb:
+                by_tmdb[tmdb_key] = entry
 
     return clubbed
 
