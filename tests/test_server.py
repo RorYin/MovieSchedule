@@ -1356,6 +1356,12 @@ class MovieScheduleServerTests(unittest.TestCase):
             }
             self.assertEqual(owner_layouts, set(layout_ids))
 
+        # Layout mode lock UI & JS guard exist for style presets
+        app_js = (app.STATIC_DIR / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('id="layoutModeLockHint"', html)
+        self.assertIn("syncLayoutLockState", app_js)
+        self.assertIn("layoutEl.disabled = locked", app_js)
+
 
 if __name__ == "__main__":
     unittest.main()

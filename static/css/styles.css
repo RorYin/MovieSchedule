@@ -476,6 +476,13 @@ code {
   border-color: var(--accent);
 }
 
+.select:disabled,
+.input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background: var(--surface-2);
+}
+
 .select-sm {
   width: auto;
   padding: 5px 8px;

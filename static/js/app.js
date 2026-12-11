@@ -1715,6 +1715,7 @@
 
     document.getElementById("btnClearBgImage").classList.toggle("hidden", !state.design.bgImageDataUrl);
     document.getElementById("bgImageName").textContent = state.design.bgImageName || "Default theme background";
+    syncLayoutLockState();
   }
 
   function setSelectValueWithFallback(selectId, desiredValue, fallbackValue) {
@@ -2006,6 +2007,7 @@
   bindInput("colorAccent", "input", (el) => { state.design.customColors.accent = el.value; });
   bindInput("colorText", "input", (el) => { state.design.customColors.text = el.value; });
   bindInput("layoutMode", "change", (el) => {
+    if (el.disabled) return;
     state.design.layoutMode = el.value;
     renderMoviesList();
   });
@@ -2319,6 +2321,24 @@
     return document.getElementById("topTemplateSelect")?.value || localStorage.getItem(ACTIVE_TEMPLATE_KEY) || "";
   }
 
+  function syncLayoutLockState() {
+    const layoutEl = document.getElementById("layoutMode");
+    if (!layoutEl) return;
+    const selectedKey = getSelectedPresetKey();
+    let locked = false;
+    if (selectedKey.startsWith("preset:")) {
+      const presetId = selectedKey.slice("preset:".length);
+      const preset = presetsCache.find((p) => p.id === presetId);
+      locked = Boolean(preset?.data?.useTemplateHeaderFooter || preset?.data?.preserveCurrentMovies);
+    }
+    layoutEl.disabled = locked;
+    layoutEl.title = locked
+      ? "Layout Mode is locked for this style preset. Select a template or another preset at the top to change layout."
+      : "";
+    const hintEl = document.getElementById("layoutModeLockHint");
+    if (hintEl) hintEl.classList.toggle("hidden", !locked);
+  }
+
   function updateSaveChangesButtonState() {
     const btn = document.getElementById("btnSaveChanges");
     const refreshBtn = document.getElementById("btnRefreshPreset");
@@ -2332,6 +2352,7 @@
       btn.title = "Save current setup as a new preset or template";
       if (refreshBtn) refreshBtn.title = "Reload presets and templates from server";
     }
+    syncLayoutLockState();
   }
 
   async function saveStateToTarget(targetKey) {
