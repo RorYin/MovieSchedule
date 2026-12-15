@@ -22,7 +22,7 @@ import webbrowser
 from pathlib import Path
 
 APP_TITLE = "CineSchedule Studio"
-DESKTOP_BUILD_VERSION = "1.0.27"
+DESKTOP_BUILD_VERSION = "1.0.28"
 DEFAULT_PORT = 8000
 
 
@@ -287,6 +287,79 @@ def _find_chromium_app_browser() -> str | None:
     return None
 
 
+
+_BMS_CAPTURE_JS = """(function () {
+  try {
+    var st = null;
+    try {
+      if (typeof window.__INITIAL_STATE__ === "object" && window.__INITIAL_STATE__) {
+        st = JSON.parse(JSON.stringify(window.__INITIAL_STATE__));
+      }
+    } catch (_) { st = null; }
+    return {
+      url: location.href || "",
+      initialState: st,
+      pageText: document.body ? (document.body.innerText || "") : "",
+      html: document.documentElement ? (document.documentElement.outerHTML || "") : ""
+    };
+  } catch (err) {
+    return null;
+  }
+})();"""
+
+_BMS_BAR_INJECT_JS = """(function () {
+  function ensureBar() {
+    if (!document.body || document.getElementById("__cs_bms_bar")) return;
+    var bar = document.createElement("div");
+    bar.id = "__cs_bms_bar";
+    bar.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#0e1422;color:#f8fafc;border-bottom:1px solid #2a3650;padding:8px 14px;display:flex;align-items:center;gap:10px;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,0.45);";
+
+    function mkBtn(label, bg, fg, fn) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.style.cssText = "border:1px solid rgba(255,255,255,0.16);border-radius:8px;padding:6px 12px;font-size:12.5px;font-weight:700;cursor:pointer;background:" + bg + ";color:" + fg + ";";
+      b.addEventListener("click", fn);
+      return b;
+    }
+
+    var closeBtn = mkBtn("Close", "#182235", "#e2e8f0", function () {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.closeImporter) {
+        window.pywebview.api.closeImporter();
+      }
+    });
+    var title = document.createElement("div");
+    title.textContent = "BookMyShow \u2014 Raghavendra (Wait for timings to appear, then click Import Shown Schedule)";
+    title.style.cssText = "flex:1;font-size:12.5px;font-weight:600;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+    var reloadBtn = mkBtn("Reload", "#182235", "#e2e8f0", function () {
+      window.location.reload();
+    });
+    var importBtn = mkBtn("Import Shown Schedule", "#f2b749", "#0b0f19", function () {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.importShownSchedule) {
+        importBtn.disabled = true;
+        importBtn.textContent = "Importing...";
+        window.pywebview.api.importShownSchedule();
+        setTimeout(function () {
+          if (document.body.contains(importBtn)) {
+            importBtn.disabled = false;
+            importBtn.textContent = "Import Shown Schedule";
+          }
+        }, 2500);
+      }
+    });
+
+    bar.appendChild(closeBtn);
+    bar.appendChild(title);
+    bar.appendChild(reloadBtn);
+    bar.appendChild(importBtn);
+    document.body.prepend(bar);
+    document.body.style.paddingTop = "54px";
+  }
+  ensureBar();
+  setTimeout(ensureBar, 700);
+  setTimeout(ensureBar, 1800);
+})();"""
+
 def _launch_with_pywebview(base_url: str, data_root: Path, icon_path: Path | None) -> bool:
     try:
         import webview
@@ -299,6 +372,8 @@ def _launch_with_pywebview(base_url: str, data_root: Path, icon_path: Path | Non
 
     chooser_html = _build_chooser_html(base_url)
     win_ref: dict[str, object] = {}
+    bms_win_ref: dict[str, object] = {}
+    bms_lock = threading.Lock()
 
     def _go(route: str) -> None:
         win = win_ref.get("window")
@@ -315,6 +390,129 @@ def _launch_with_pywebview(base_url: str, data_root: Path, icon_path: Path | Non
         if win is not None:
             win.evaluate_js("window.location.reload()")
 
+    def _close_bms_window() -> None:
+        with bms_lock:
+            bwin = bms_win_ref.get("window")
+            bms_win_ref["window"] = None
+        if bwin is not None:
+            try:
+                bwin.destroy()
+            except Exception:
+                pass
+        mwin = win_ref.get("window")
+        if mwin is not None:
+            try:
+                mwin.show()
+            except Exception:
+                pass
+
+    def _reload_bms_window() -> None:
+        with bms_lock:
+            bwin = bms_win_ref.get("window")
+        if bwin is not None:
+            try:
+                bwin.evaluate_js("window.location.reload()")
+            except Exception:
+                pass
+
+    def _capture_bms_schedule() -> None:
+        with bms_lock:
+            bwin = bms_win_ref.get("window")
+        if bwin is None:
+            return
+        try:
+            capture = bwin.evaluate_js(_BMS_CAPTURE_JS)
+        except Exception:
+            capture = None
+        if not isinstance(capture, dict) or (
+            not (capture.get("pageText") or "").strip() and not (capture.get("html") or "").strip()
+        ):
+            try:
+                bwin.evaluate_js("window.alert('Page is still loading ? wait until showtimes appear, then click Import Shown Schedule.');")
+            except Exception:
+                pass
+            return
+        _close_bms_window()
+        mwin = win_ref.get("window")
+        if mwin is not None:
+            try:
+                mwin.evaluate_js(
+                    f"window.__receiveBookMyShowCapture && window.__receiveBookMyShowCapture({json.dumps(capture)});"
+                )
+            except Exception:
+                pass
+
+    class BmsImporterApi:
+        def importShownSchedule(self) -> None:
+            threading.Thread(target=_capture_bms_schedule, daemon=True).start()
+
+        def closeImporter(self) -> None:
+            threading.Thread(target=_close_bms_window, daemon=True).start()
+
+    bms_api = BmsImporterApi()
+
+    def _open_bms_window(target_url: str) -> None:
+        cleaned = (target_url or "").strip()
+        if not cleaned.startswith(("http://", "https://")):
+            return
+        with bms_lock:
+            existing = bms_win_ref.get("window")
+        if existing is not None:
+            try:
+                existing.show()
+                existing.load_url(cleaned)
+                return
+            except Exception:
+                with bms_lock:
+                    bms_win_ref["window"] = None
+
+        bms_menu = [
+            Menu(
+                "BookMyShow",
+                [
+                    MenuAction("Import Shown Schedule", _capture_bms_schedule),
+                    MenuAction("Reload Page", _reload_bms_window),
+                    MenuAction("Close", _close_bms_window),
+                ],
+            )
+        ]
+        bwin = webview.create_window(
+            "BookMyShow \u2014 Raghavendra",
+            url=cleaned,
+            js_api=bms_api,
+            width=1160,
+            height=820,
+            min_size=(760, 560),
+            background_color="#0b0f19",
+            text_select=True,
+            zoomable=True,
+            menu=bms_menu,
+        )
+        if bwin is None:
+            return
+        with bms_lock:
+            bms_win_ref["window"] = bwin
+
+        def _on_loaded() -> None:
+            try:
+                bwin.evaluate_js(_BMS_BAR_INJECT_JS)
+            except Exception:
+                pass
+
+        def _on_closed() -> None:
+            with bms_lock:
+                if bms_win_ref.get("window") is bwin:
+                    bms_win_ref["window"] = None
+
+        bwin.events.loaded += _on_loaded
+        bwin.events.closed += _on_closed
+
+    class StudioDesktopApi:
+        def openBookMyShowImporter(self, url: str) -> None:
+            threading.Thread(target=_open_bms_window, args=(str(url or ""),), daemon=True).start()
+
+    studio_api = StudioDesktopApi()
+
     menu_items = [
         Menu(
             "Workspace",
@@ -330,6 +528,7 @@ def _launch_with_pywebview(base_url: str, data_root: Path, icon_path: Path | Non
     window = webview.create_window(
         APP_TITLE,
         html=chooser_html,
+        js_api=studio_api,
         width=1360,
         height=860,
         min_size=(960, 640),

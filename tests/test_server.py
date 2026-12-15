@@ -1178,6 +1178,33 @@ class MovieScheduleServerTests(unittest.TestCase):
                     headers={"Cookie": rag_cookie, "X-Cinema-Scope": "raghavendra-cinemas"},
                     body={"pageText": sample_text, "date": "2026-12-11"},
                 )
+                with patch(
+                    "bookmyshow_import.fetch_raghavendra_bms_html",
+                    side_effect=RuntimeError("BookMyShow blocked server fetch (HTTP 403)."),
+                ):
+                    st_bms_err, _, err_body = self._request(
+                        "/api/bookmyshow/import",
+                        method="POST",
+                        headers={"Cookie": rag_cookie, "X-Cinema-Scope": "raghavendra-cinemas"},
+                        body={"fetchUrl": True, "date": "2026-12-11"},
+                    )
+                    self.assertEqual(st_bms_err, 502)
+                    self.assertIn("403", json.loads(err_body)["error"])
+                with patch(
+                    "bookmyshow_import.fetch_raghavendra_bms_html",
+                    return_value=(
+                        "https://in.bookmyshow.com/cinemas/BANG/sri-raghavendra-cinemas-hoskote/buytickets/RTHT/20261211",
+                        "<html><body>" + sample_text.replace("\n", "<br>") + "</body></html>",
+                    ),
+                ):
+                    st_bms_ok, _, ok_body = self._request(
+                        "/api/bookmyshow/import",
+                        method="POST",
+                        headers={"Cookie": rag_cookie, "X-Cinema-Scope": "raghavendra-cinemas"},
+                        body={"fetchUrl": True, "date": "2026-12-11"},
+                    )
+                    self.assertEqual(st_bms_ok, 200)
+                    self.assertEqual(len(json.loads(ok_body)["movies"]), 2)
         self.assertEqual(status, 200)
         payload = json.loads(body)
         self.assertEqual(payload["source"], "bookmyshow")
@@ -1677,6 +1704,15 @@ class MovieScheduleServerTests(unittest.TestCase):
             app.save_tmdb_key_to_env("runtime_only_key", data_root / ".env")
             self.assertFalse((data_root / ".env").exists())
             self.assertEqual(os.environ.get("TMDB_API_KEY"), "runtime_only_key")
+
+        index_html = (app.STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        app_js = (app.STATIC_DIR / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("Copy outerHTML", index_html)
+        self.assertIn("Open &amp; Import", index_html)
+        self.assertIn("openBookMyShowImporter", app_js)
+        self.assertIn("fetchUrl: true", app_js)
+        self.assertIn("Import Shown Schedule", desktop_launcher._BMS_BAR_INJECT_JS)
+        self.assertIn("window.__INITIAL_STATE__", desktop_launcher._BMS_CAPTURE_JS)
 
         html = desktop_launcher._build_chooser_html("http://127.0.0.1:8000")
         for expected in ("/grand", "/raghavendra"):

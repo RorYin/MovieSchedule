@@ -9,8 +9,12 @@ from __future__ import annotations
 
 import html as html_lib
 import json
+import os
 import re
+import ssl
+import urllib.error
 import urllib.parse
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -781,3 +785,45 @@ def parse_bookmyshow_payload(
         "movies": movies,
         "totalShowtimes": total_showtimes,
     }
+
+
+def fetch_raghavendra_bms_html(requested_date: str | None = None, timeout: float = 15.0) -> tuple[str, str]:
+    """Attempt server-side fetch of the BookMyShow Sri Raghavendra Cinemas page."""
+    target_url = build_raghavendra_bms_url(requested_date)
+    req = urllib.request.Request(
+        target_url,
+        headers={
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-IN,en;q=0.9",
+            "Referer": "https://in.bookmyshow.com/",
+        },
+        method="GET",
+    )
+    ca_file = (os.environ.get("SSL_CERT_FILE") or "").strip()
+    ctx = ssl.create_default_context(cafile=ca_file) if ca_file else None
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+            raw_html = resp.read().decode("utf-8", errors="replace")
+            final_url = resp.geturl() or target_url
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(
+            f"BookMyShow blocked server fetch (HTTP {exc.code}). Open BMS Tab and paste the page HTML below."
+        ) from exc
+    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+        raise RuntimeError(
+            f"Could not reach BookMyShow from server: {exc}. Open BMS Tab and paste the page HTML below."
+        ) from exc
+
+    lowered = raw_html.lower()
+    if (
+        "__initial_state__" not in lowered
+        and ("cf-browser-verification" in lowered or "attention required" in lowered or "just a moment..." in lowered)
+    ):
+        raise RuntimeError(
+            "BookMyShow returned an anti-bot verification page. Open BMS Tab and paste the page HTML below."
+        )
+    return final_url, raw_html

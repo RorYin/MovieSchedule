@@ -3437,8 +3437,8 @@
         bmsDateEl.value = getTodayIso();
       }
       const openBtn = document.getElementById("btnBmsOpenImporter");
-      if (openBtn && !window.AndroidBridge?.openBookMyShowImporter) {
-        openBtn.textContent = "Open BookMyShow ↗";
+      if (openBtn) {
+        openBtn.textContent = "Open & Import";
       }
     }
     if (activeCinemaMeta?.name) {
@@ -3821,12 +3821,15 @@
 
   document.getElementById("btnBmsOpenImporter")?.addEventListener("click", () => {
     const url = buildRaghavendraBmsUrl();
+    const selectedDate = document.getElementById("bookMyShowDateInput")?.value || "";
     if (window.AndroidBridge && typeof window.AndroidBridge.openBookMyShowImporter === "function") {
       showBookMyShowNotice("Opened BookMyShow — once movies appear on screen, tap 'Import Shown Schedule'.");
       window.AndroidBridge.openBookMyShowImporter(url);
+    } else if (window.pywebview?.api && typeof window.pywebview.api.openBookMyShowImporter === "function") {
+      showBookMyShowNotice("Opened BookMyShow inside Desktop App — wait until movies appear, then click 'Import Shown Schedule'.");
+      window.pywebview.api.openBookMyShowImporter(url);
     } else {
-      window.open(url, "_blank", "noopener");
-      showBookMyShowNotice("Opened BookMyShow tab — press Ctrl+A then Ctrl+C on the page, paste above, and click Import.");
+      importBookMyShowPayload({ fetchUrl: true, url, date: selectedDate });
     }
   });
 

@@ -2144,13 +2144,24 @@ def dispatch_request(
                 )
             try:
                 body = _parse_json_body(raw_body)
+                raw_input = str(body.get("rawInput") or "")
+                initial_state = body.get("initialState") if isinstance(body.get("initialState"), dict) else None
+                html_str = str(body.get("html") or "")
+                page_text = str(body.get("pageText") or "")
+                req_date = str(body.get("date") or "").strip() or None
+                bms_url = str(body.get("url") or "")
+                if bool(body.get("fetchUrl")) and not any([raw_input.strip(), initial_state, html_str.strip(), page_text.strip()]):
+                    try:
+                        bms_url, html_str = bookmyshow_import.fetch_raghavendra_bms_html(requested_date=req_date)
+                    except (RuntimeError, ConnectionError, OSError) as exc:
+                        return _json_response({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
                 parsed = bookmyshow_import.parse_bookmyshow_payload(
-                    raw_input=str(body.get("rawInput") or ""),
-                    initial_state=body.get("initialState") if isinstance(body.get("initialState"), dict) else None,
-                    html=str(body.get("html") or ""),
-                    page_text=str(body.get("pageText") or ""),
-                    requested_date=str(body.get("date") or "").strip() or None,
-                    url=str(body.get("url") or ""),
+                    raw_input=raw_input,
+                    initial_state=initial_state,
+                    html=html_str,
+                    page_text=page_text,
+                    requested_date=req_date,
+                    url=bms_url,
                 )
                 tmdb_keys = get_tmdb_key_candidates(_get_header(req_headers, "X-TMDB-Key"))
                 enriched = enrich_ticketnew_schedule_with_tmdb(parsed, tmdb_keys)
