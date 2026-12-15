@@ -1671,6 +1671,8 @@ def dispatch_request(
     if upper_method == "GET":
         if path == "/":
             return _serve_static_file("index.html")
+        if path in ("/admin/subscriptions", "/subscriptions"):
+            return _serve_static_file("subscriptions.html")
         if path.startswith("/static/"):
             return _serve_static_file(path[len("/static/") :])
 
@@ -1734,21 +1736,6 @@ def dispatch_request(
             return _json_response({"subscription": get_cinema_subscription_status(cid, force_refresh=force)})
 
     if upper_method == "POST":
-        if path == "/api/subscription/razorpay/webhook":
-            if subscriptions.is_remote_client_mode():
-                return _json_response(
-                    {"error": "Webhooks are only processed on the central authority server."},
-                    HTTPStatus.BAD_REQUEST,
-                )
-            try:
-                sig = _get_header(req_headers, "X-Razorpay-Signature")
-                res = subscriptions.verify_and_apply_razorpay_webhook(raw_body, sig, SUBSCRIPTIONS_PATH)
-                return _json_response(res)
-            except PermissionError as exc:
-                return _json_response({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
-            except (ValueError, json.JSONDecodeError) as exc:
-                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
-
         if path == "/api/auth/login":
             try:
                 body = _parse_json_body(raw_body) if raw_body else {}
@@ -1809,104 +1796,6 @@ def dispatch_request(
                 extra_headers=[_session_cookie_header("", 0, cookie_name)],
             )
 
-        if path == "/api/subscription/upi/submit":
-            _, authenticated, active_scope, cinema_meta = resolve_request_auth(
-                req_headers,
-                requested_cinema=requested_cinema,
-            )
-            try:
-                body = _parse_json_body(raw_body)
-            except (ValueError, json.JSONDecodeError) as exc:
-                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
-            target_raw = str(
-                body.get("cinema")
-                or (cinema_meta["id"] if cinema_meta else "")
-                or (active_scope if active_scope and active_scope != "*" else "")
-            ).strip()
-            target_meta = resolve_cinema(target_raw) if target_raw else None
-            if target_meta is None:
-                return _json_response({"error": "Valid cinema id is required."}, HTTPStatus.BAD_REQUEST)
-            cid = target_meta["id"]
-            sync_ok = (not subscriptions.is_remote_client_mode()) and subscriptions.verify_sync_request_headers(
-                cid,
-                _get_header(req_headers, "X-Subscription-Timestamp"),
-                _get_header(req_headers, "X-Subscription-Signature"),
-            )
-            user_ok = authenticated and active_scope in (cid, "*")
-            if not user_ok and not sync_ok:
-                return _json_response({"error": "Authentication required."}, HTTPStatus.UNAUTHORIZED)
-            utr = str(body.get("utr") or "").strip()
-            try:
-                if subscriptions.is_remote_client_mode():
-                    forwarded = subscriptions.remote_request_json(
-                        "/api/subscription/upi/submit",
-                        cinema_id=cid,
-                        method="POST",
-                        body={"cinema": cid, "utr": utr},
-                    )
-                    subscriptions.clear_remote_cache(cid)
-                    return _json_response(forwarded)
-                payment_entry, sub_status = subscriptions.submit_upi_utr(
-                    cid,
-                    str(target_meta.get("name") or cid),
-                    utr,
-                    SUBSCRIPTIONS_PATH,
-                )
-                return _json_response({"ok": True, "payment": payment_entry, "subscription": sub_status})
-            except ValueError as exc:
-                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
-            except (RuntimeError, ConnectionError, urllib.error.HTTPError, urllib.error.URLError) as exc:
-                return _json_response({"error": f"Could not reach subscription server: {exc}"}, HTTPStatus.BAD_GATEWAY)
-
-        if path == "/api/subscription/razorpay/create-link":
-            _, authenticated, active_scope, cinema_meta = resolve_request_auth(
-                req_headers,
-                requested_cinema=requested_cinema,
-            )
-            try:
-                body = _parse_json_body(raw_body) if raw_body else {}
-            except (ValueError, json.JSONDecodeError) as exc:
-                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
-            target_raw = str(
-                body.get("cinema")
-                or (cinema_meta["id"] if cinema_meta else "")
-                or (active_scope if active_scope and active_scope != "*" else "")
-            ).strip()
-            target_meta = resolve_cinema(target_raw) if target_raw else None
-            if target_meta is None:
-                return _json_response({"error": "Valid cinema id is required."}, HTTPStatus.BAD_REQUEST)
-            cid = target_meta["id"]
-            sync_ok = (not subscriptions.is_remote_client_mode()) and subscriptions.verify_sync_request_headers(
-                cid,
-                _get_header(req_headers, "X-Subscription-Timestamp"),
-                _get_header(req_headers, "X-Subscription-Signature"),
-            )
-            user_ok = authenticated and active_scope in (cid, "*")
-            if not user_ok and not sync_ok:
-                return _json_response({"error": "Authentication required."}, HTTPStatus.UNAUTHORIZED)
-            callback_url = str(body.get("callbackUrl") or "").strip()
-            try:
-                if subscriptions.is_remote_client_mode():
-                    forwarded = subscriptions.remote_request_json(
-                        "/api/subscription/razorpay/create-link",
-                        cinema_id=cid,
-                        method="POST",
-                        body={"cinema": cid, "callbackUrl": callback_url},
-                    )
-                    subscriptions.clear_remote_cache(cid)
-                    return _json_response(forwarded)
-                link_info = subscriptions.create_razorpay_payment_link(
-                    cid,
-                    str(target_meta.get("name") or cid),
-                    SUBSCRIPTIONS_PATH,
-                    callback_url=callback_url,
-                )
-                return _json_response({"ok": True, **link_info})
-            except ValueError as exc:
-                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
-            except (RuntimeError, ConnectionError, urllib.error.HTTPError, urllib.error.URLError) as exc:
-                return _json_response({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
-
     if path.startswith("/api/"):
         _, authenticated, active_scope, _ = resolve_request_auth(req_headers, requested_cinema=requested_cinema)
         if not authenticated and path in ("/api/tmdb/image", "/api/ticketnew/image"):
@@ -1940,12 +1829,31 @@ def dispatch_request(
                     {"error": "Admin subscription controls are only available to master login on the authority server."},
                     HTTPStatus.FORBIDDEN,
                 )
+            json_data = subscriptions.export_synced_subscriptions_json(get_cinema_registry(), SUBSCRIPTIONS_PATH)
             return _json_response(
                 {
                     "enforced": subscriptions.is_subscription_enforced(),
                     "subscriptions": list_all_cinema_subscriptions(),
+                    "rawJson": json_data,
                 }
             )
+
+        if path == "/api/subscription/admin/json":
+            if active_scope != "*" or subscriptions.is_remote_client_mode():
+                return _json_response(
+                    {"error": "Admin subscription controls are only available to master login on the authority server."},
+                    HTTPStatus.FORBIDDEN,
+                )
+            return _json_response(subscriptions.export_synced_subscriptions_json(get_cinema_registry(), SUBSCRIPTIONS_PATH))
+
+        if path == "/api/subscription/admin/qr":
+            if active_scope != "*":
+                return _json_response({"error": "Master access required."}, HTTPStatus.FORBIDDEN)
+            qr_text = str((query.get("text") or [""])[0]).strip()
+            try:
+                return _json_response(subscriptions.build_qr_matrix(qr_text))
+            except ValueError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
         if path == "/api/config":
             server_key = os.environ.get("TMDB_API_KEY") or os.environ.get("TMDB_READ_ACCESS_TOKEN") or ""
@@ -2102,22 +2010,47 @@ def dispatch_request(
                     cinema_name=str(meta.get("name") or meta["id"]),
                     sub_path=SUBSCRIPTIONS_PATH,
                     enabled=body["enabled"] if "enabled" in body else None,
+                    remaining_days=int(body["remainingDays"]) if body.get("remainingDays") is not None else None,
                     extend_days=int(body["extendDays"]) if body.get("extendDays") else None,
                     set_expires_at=body.get("setExpiresAt"),
                     amount_inr=int(body["amountInr"]) if body.get("amountInr") is not None else None,
-                    plan_days=int(body["planDays"]) if body.get("planDays") is not None else None,
                     note=body.get("note"),
-                    approve_payment_id=str(body.get("approvePaymentId") or "").strip() or None,
-                    reject_payment_id=str(body.get("rejectPaymentId") or "").strip() or None,
                 )
                 return _json_response(
                     {
                         "ok": True,
                         "subscription": updated,
                         "subscriptions": list_all_cinema_subscriptions(),
+                        "rawJson": subscriptions.export_synced_subscriptions_json(
+                            get_cinema_registry(), SUBSCRIPTIONS_PATH
+                        ),
                     }
                 )
             except (ValueError, KeyError, TypeError) as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+
+        if path == "/api/subscription/admin/json":
+            if active_scope != "*" or subscriptions.is_remote_client_mode():
+                return _json_response(
+                    {"error": "Admin subscription controls are only available to master login on the authority server."},
+                    HTTPStatus.FORBIDDEN,
+                )
+            try:
+                body = _parse_json_body(raw_body)
+                raw_obj = body.get("data") if isinstance(body.get("data"), dict) else body
+                saved_store = subscriptions.save_raw_subscriptions_json(
+                    raw_obj,
+                    get_cinema_registry(),
+                    SUBSCRIPTIONS_PATH,
+                )
+                return _json_response(
+                    {
+                        "ok": True,
+                        "rawJson": saved_store,
+                        "subscriptions": list_all_cinema_subscriptions(),
+                    }
+                )
+            except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
         if path == "/api/config":

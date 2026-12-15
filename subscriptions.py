@@ -1,28 +1,49 @@
-"""Per-cinema subscription management, UPI deep-link/UTR flow, Razorpay links & remote sync."""
+"""Per-cinema remaining-days subscription store, PythonAnywhere sync, and ISO-18004 QR generator."""
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import json
 import math
 import os
-import re
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-UTR_RE = re.compile(r"^[A-Za-z0-9]{8,24}$")
-IST_TZ = timezone(timedelta(hours=5, minutes=30))
 REMOTE_CHECK_CACHE_TTL_SECONDS = 15.0
-
 _REMOTE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+
+# ISO/IEC 18004 Version 1-10 parameters for Error Correction Level M:
+# (total_codewords, data_blocks_spec, ec_codewords_per_block, alignment_coords)
+_QR_M_SPECS: dict[int, tuple[int, tuple[tuple[int, int], ...], int, tuple[int, ...]]] = {
+    1: (26, ((1, 16),), 10, ()),
+    2: (44, ((1, 28),), 16, (6, 18)),
+    3: (70, ((1, 44),), 26, (6, 22)),
+    4: (100, ((2, 32),), 18, (6, 26)),
+    5: (134, ((2, 43),), 24, (6, 30)),
+    6: (172, ((4, 27),), 16, (6, 34)),
+    7: (196, ((4, 31),), 18, (6, 22, 38)),
+    8: (242, ((2, 38), (2, 39)), 22, (6, 24, 42)),
+    9: (292, ((3, 36), (2, 37)), 22, (6, 26, 46)),
+    10: (346, ((4, 43), (1, 44)), 26, (6, 28, 50)),
+}
+
+_GF_EXP = [0] * 512
+_GF_LOG = [0] * 256
+_x = 1
+for _i in range(255):
+    _GF_EXP[_i] = _x
+    _GF_LOG[_x] = _i
+    _x <<= 1
+    if _x & 0x100:
+        _x ^= 0x11D
+for _i in range(255, 512):
+    _GF_EXP[_i] = _GF_EXP[_i - 255]
 
 
 def _utc_now() -> datetime:
@@ -52,7 +73,7 @@ def get_subscription_server_url() -> str:
 
 
 def is_remote_client_mode() -> bool:
-    """Return True when this instance checks subscriptions against a remote PythonAnywhere server."""
+    """Return True when this instance fetches subscription access status from PythonAnywhere."""
     return bool(get_subscription_server_url())
 
 
@@ -72,7 +93,7 @@ def get_subscription_sync_secret() -> str:
 
 
 def get_default_plan_config() -> tuple[int, int]:
-    """Return (default_price_inr, default_plan_days) from environment."""
+    """Return (default_price_inr, default_days) from environment."""
     try:
         price = max(1, int(float(os.environ.get("SUBSCRIPTION_DEFAULT_PRICE_INR") or "499")))
     except ValueError:
@@ -82,22 +103,6 @@ def get_default_plan_config() -> tuple[int, int]:
     except ValueError:
         days = 30
     return price, days
-
-
-def get_upi_merchant_config() -> tuple[str, str]:
-    """Return (upi_vpa, upi_payee_name) configured in environment."""
-    vpa = (os.environ.get("UPI_VPA") or "").strip()
-    payee = (os.environ.get("UPI_PAYEE_NAME") or "CineSchedule Studio").strip() or "CineSchedule Studio"
-    return vpa, payee
-
-
-def get_razorpay_credentials() -> tuple[str, str, str]:
-    """Return (key_id, key_secret, webhook_secret) from environment."""
-    return (
-        (os.environ.get("RAZORPAY_KEY_ID") or "").strip(),
-        (os.environ.get("RAZORPAY_KEY_SECRET") or "").strip(),
-        (os.environ.get("RAZORPAY_WEBHOOK_SECRET") or "").strip(),
-    )
 
 
 def _urlopen_with_cert(req: urllib.request.Request, timeout: float = 10.0):
@@ -122,7 +127,7 @@ def verify_sync_request_headers(
     signature_hdr: str | None,
     max_skew_seconds: int = 300,
 ) -> bool:
-    """Verify HMAC signature on remote client sync requests when SUBSCRIPTION_SYNC_SECRET is set."""
+    """Verify HMAC signature on remote sync requests when SUBSCRIPTION_SYNC_SECRET is set."""
     secret = get_subscription_sync_secret()
     if not secret:
         return True
@@ -141,7 +146,7 @@ def verify_sync_request_headers(
 
 
 def read_subscriptions_store(sub_path: Path) -> dict[str, dict[str, Any]]:
-    """Read subscriptions map {cinema_id: record} from disk."""
+    """Read subscriptions map {cinema_id: record} from JSON file on disk."""
     if not sub_path.is_file():
         return {}
     try:
@@ -158,29 +163,43 @@ def read_subscriptions_store(sub_path: Path) -> dict[str, dict[str, Any]]:
 
 
 def write_subscriptions_store(sub_path: Path, store: dict[str, dict[str, Any]]) -> None:
-    """Persist subscriptions store JSON to disk."""
+    """Persist formatted subscriptions JSON to disk."""
     sub_path.parent.mkdir(parents=True, exist_ok=True)
     sub_path.write_text(json.dumps(store, indent=2), encoding="utf-8")
 
 
-def build_upi_intent_url(
-    cinema_id: str,
-    cinema_name: str,
-    amount_inr: int | float,
-    vpa: str,
-    payee_name: str,
-) -> str:
-    """Build an NPCI-compliant upi://pay deep link for mobile UPI apps."""
-    if not vpa:
-        return ""
-    params = {
-        "pa": vpa,
-        "pn": payee_name,
-        "am": f"{float(amount_inr):.2f}",
-        "cu": "INR",
-        "tn": f"CineSchedule {cinema_name or cinema_id} Monthly",
-    }
-    return f"upi://pay?{urllib.parse.urlencode(params)}"
+def ensure_subscriptions_store_seeded(
+    cinema_registry: dict[str, dict[str, Any]],
+    sub_path: Path,
+) -> dict[str, dict[str, Any]]:
+    """Ensure every registered cinema exists cleanly inside subscriptions.json."""
+    store = read_subscriptions_store(sub_path)
+    default_price, _ = get_default_plan_config()
+    changed = False
+    for cid in cinema_registry:
+        if cid not in store:
+            store[cid] = {
+                "cinemaId": cid,
+                "enabled": False,
+                "expiresAt": None,
+                "remainingDays": 0,
+                "amountInr": default_price,
+                "note": "",
+                "updatedAt": _format_iso_utc(_utc_now()),
+            }
+            changed = True
+    if changed or not sub_path.is_file():
+        write_subscriptions_store(sub_path, store)
+    return store
+
+
+def _compute_remaining(expires_dt: datetime | None, current: datetime) -> tuple[int, int]:
+    if expires_dt is None:
+        return 0, 0
+    diff_sec = int((expires_dt - current).total_seconds())
+    if diff_sec <= 0:
+        return 0, 0
+    return diff_sec, max(1, math.ceil(diff_sec / 86400))
 
 
 def evaluate_subscription(
@@ -189,10 +208,10 @@ def evaluate_subscription(
     sub_path: Path,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Compute active status, remaining days, and payment options for a cinema."""
+    """Compute active status and remaining days for a cinema."""
     current = now or _utc_now()
     store = read_subscriptions_store(sub_path)
-    default_price, default_days = get_default_plan_config()
+    default_price, _ = get_default_plan_config()
     rec = store.get(cinema_id) or {}
 
     enabled = bool(rec.get("enabled", False))
@@ -203,51 +222,20 @@ def evaluate_subscription(
         amount_inr = max(1, int(float(rec.get("amountInr") or default_price)))
     except (TypeError, ValueError):
         amount_inr = default_price
-    try:
-        plan_days = max(1, int(rec.get("planDays") or default_days))
-    except (TypeError, ValueError):
-        plan_days = default_days
 
-    remaining_seconds = 0
-    remaining_days = 0
-    if expires_dt is not None:
-        diff_sec = int((expires_dt - current).total_seconds())
-        if diff_sec > 0:
-            remaining_seconds = diff_sec
-            remaining_days = max(1, math.ceil(diff_sec / 86400))
-
+    remaining_seconds, remaining_days = _compute_remaining(expires_dt, current)
     unlocked = bool(enabled and remaining_seconds > 0)
+
     if unlocked:
         status_label = f"Active ({remaining_days} day{'s' if remaining_days != 1 else ''} left)"
     elif enabled and expires_dt is not None:
         status_label = "Expired"
     elif enabled:
-        status_label = "No Expiry Set"
+        status_label = "0 Days Left"
     elif remaining_seconds > 0:
         status_label = "Disabled by Admin"
     else:
-        status_label = "Subscription Required"
-
-    vpa, payee_name = get_upi_merchant_config()
-    rz_key_id, rz_secret, _ = get_razorpay_credentials()
-    razorpay_enabled = bool(rz_key_id and rz_secret)
-
-    payments = rec.get("payments") if isinstance(rec.get("payments"), list) else []
-    recent_payments = [
-        {
-            "id": p.get("id", ""),
-            "provider": p.get("provider", ""),
-            "amountInr": p.get("amountInr", amount_inr),
-            "days": p.get("days", plan_days),
-            "utr": p.get("utr", ""),
-            "status": p.get("status", ""),
-            "paymentLinkUrl": p.get("paymentLinkUrl", ""),
-            "submittedAt": p.get("submittedAt", ""),
-            "resolvedAt": p.get("resolvedAt", ""),
-        }
-        for p in payments[:10]
-        if isinstance(p, dict)
-    ]
+        status_label = "Subscription Inactive"
 
     return {
         "cinemaId": cinema_id,
@@ -259,23 +247,12 @@ def evaluate_subscription(
         "remainingDays": remaining_days,
         "remainingSeconds": remaining_seconds,
         "amountInr": amount_inr,
-        "planDays": plan_days,
         "note": str(rec.get("note") or ""),
         "updatedAt": str(rec.get("updatedAt") or ""),
         "statusLabel": status_label,
-        "upiVpa": vpa,
-        "upiPayeeName": payee_name,
-        "upiUri": build_upi_intent_url(cinema_id, cinema_name, amount_inr, vpa, payee_name),
-        "razorpayEnabled": razorpay_enabled,
-        "recentPayments": recent_payments,
         "source": "authority",
         "reachable": True,
     }
-
-
-def _apply_extension_days(current_expires: datetime | None, add_days: int, now: datetime) -> datetime:
-    base = current_expires if (current_expires is not None and current_expires > now) else now
-    return base + timedelta(days=max(1, add_days))
 
 
 def admin_update_subscription(
@@ -283,37 +260,31 @@ def admin_update_subscription(
     cinema_name: str,
     sub_path: Path,
     enabled: bool | None = None,
+    remaining_days: int | None = None,
     extend_days: int | None = None,
     set_expires_at: str | None = None,
     amount_inr: int | None = None,
-    plan_days: int | None = None,
     note: str | None = None,
-    approve_payment_id: str | None = None,
-    reject_payment_id: str | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Update unlock flag, expiry date, pricing, or UTR approvals for a cinema on the authority."""
+    """Manually change unlock flag, exact remaining days, expiry date, or amount for a cinema."""
     current = now or _utc_now()
     store = read_subscriptions_store(sub_path)
-    default_price, default_days = get_default_plan_config()
+    default_price, _ = get_default_plan_config()
     rec = dict(
         store.get(cinema_id)
         or {
             "cinemaId": cinema_id,
             "enabled": False,
             "expiresAt": None,
-            "planDays": default_days,
+            "remainingDays": 0,
             "amountInr": default_price,
             "note": "",
-            "payments": [],
         }
     )
-    payments = list(rec.get("payments") or [])
 
     if amount_inr is not None:
         rec["amountInr"] = max(1, int(amount_inr))
-    if plan_days is not None:
-        rec["planDays"] = max(1, int(plan_days))
     if note is not None:
         rec["note"] = str(note).strip()
 
@@ -322,303 +293,134 @@ def admin_update_subscription(
         if cleaned_exp:
             parsed_exp = _parse_iso_dt(cleaned_exp)
             if parsed_exp is None:
-                raise ValueError("Invalid expiresAt timestamp format (expected ISO-8601 date/datetime).")
+                raise ValueError("Invalid expiresAt format (expected ISO-8601 date/datetime).")
             rec["expiresAt"] = _format_iso_utc(parsed_exp)
         else:
             rec["expiresAt"] = None
 
+    if remaining_days is not None:
+        days_val = int(remaining_days)
+        if days_val <= 0:
+            rec["expiresAt"] = _format_iso_utc(current)
+            if enabled is None:
+                rec["enabled"] = False
+        else:
+            rec["expiresAt"] = _format_iso_utc(current + timedelta(days=days_val))
+            if enabled is None:
+                rec["enabled"] = True
+
     if extend_days is not None and int(extend_days) > 0:
         cur_exp = _parse_iso_dt(rec.get("expiresAt"))
-        new_exp = _apply_extension_days(cur_exp, int(extend_days), current)
-        rec["expiresAt"] = _format_iso_utc(new_exp)
+        base = cur_exp if (cur_exp is not None and cur_exp > current) else current
+        rec["expiresAt"] = _format_iso_utc(base + timedelta(days=int(extend_days)))
         if enabled is None:
             rec["enabled"] = True
 
     if enabled is not None:
         rec["enabled"] = bool(enabled)
 
-    if approve_payment_id:
-        for p in payments:
-            if isinstance(p, dict) and p.get("id") == approve_payment_id:
-                if p.get("status") != "approved":
-                    days_to_add = int(p.get("days") or rec.get("planDays") or default_days)
-                    cur_exp = _parse_iso_dt(rec.get("expiresAt"))
-                    rec["expiresAt"] = _format_iso_utc(_apply_extension_days(cur_exp, days_to_add, current))
-                    rec["enabled"] = True
-                    p["status"] = "approved"
-                    p["resolvedAt"] = _format_iso_utc(current)
-                break
-
-    if reject_payment_id:
-        for p in payments:
-            if isinstance(p, dict) and p.get("id") == reject_payment_id:
-                p["status"] = "rejected"
-                p["resolvedAt"] = _format_iso_utc(current)
-                break
-
-    rec["payments"] = payments[:50]
+    _, computed_days = _compute_remaining(_parse_iso_dt(rec.get("expiresAt")), current)
+    rec["cinemaId"] = cinema_id
+    rec["remainingDays"] = computed_days
     rec["updatedAt"] = _format_iso_utc(current)
+
     store[cinema_id] = rec
     write_subscriptions_store(sub_path, store)
     clear_remote_cache(cinema_id)
     return evaluate_subscription(cinema_id, cinema_name, sub_path, now=current)
 
 
-def submit_upi_utr(
-    cinema_id: str,
-    cinema_name: str,
-    utr: str,
+def export_synced_subscriptions_json(
+    cinema_registry: dict[str, dict[str, Any]],
     sub_path: Path,
     now: datetime | None = None,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Record a submitted UPI UTR / reference ID awaiting admin confirmation."""
-    cleaned_utr = re.sub(r"\s+", "", (utr or "").strip()).upper()
-    if not UTR_RE.match(cleaned_utr):
-        raise ValueError("Enter a valid 8–24 character UPI Reference / 12-digit UTR number.")
-
+) -> dict[str, dict[str, Any]]:
+    """Return subscriptions.json content with remainingDays refreshed cleanly from expiresAt."""
     current = now or _utc_now()
-    store = read_subscriptions_store(sub_path)
-    default_price, default_days = get_default_plan_config()
-    rec = dict(
-        store.get(cinema_id)
-        or {
-            "cinemaId": cinema_id,
-            "enabled": False,
-            "expiresAt": None,
-            "planDays": default_days,
-            "amountInr": default_price,
-            "note": "",
-            "payments": [],
-        }
-    )
-    payments = list(rec.get("payments") or [])
-    for existing in payments:
-        if isinstance(existing, dict) and str(existing.get("utr") or "").upper() == cleaned_utr:
-            raise ValueError("This UPI Reference / UTR has already been submitted.")
-
-    payment_entry = {
-        "id": f"utr_{uuid.uuid4().hex[:10]}",
-        "provider": "upi_direct",
-        "amountInr": int(rec.get("amountInr") or default_price),
-        "days": int(rec.get("planDays") or default_days),
-        "utr": cleaned_utr,
-        "status": "pending",
-        "submittedAt": _format_iso_utc(current),
-        "resolvedAt": "",
-    }
-    payments.insert(0, payment_entry)
-    rec["payments"] = payments[:50]
-    rec["updatedAt"] = _format_iso_utc(current)
-    store[cinema_id] = rec
-    write_subscriptions_store(sub_path, store)
-    clear_remote_cache(cinema_id)
-    return payment_entry, evaluate_subscription(cinema_id, cinema_name, sub_path, now=current)
+    store = ensure_subscriptions_store_seeded(cinema_registry, sub_path)
+    out: dict[str, dict[str, Any]] = {}
+    for cid, rec in store.items():
+        item = dict(rec)
+        _, rem_days = _compute_remaining(_parse_iso_dt(item.get("expiresAt")), current)
+        item["cinemaId"] = cid
+        item["remainingDays"] = rem_days
+        out[cid] = item
+    return out
 
 
-def create_razorpay_payment_link(
-    cinema_id: str,
-    cinema_name: str,
-    sub_path: Path,
-    callback_url: str = "",
-    now: datetime | None = None,
-) -> dict[str, Any]:
-    """Create a hosted Razorpay UPI/Card Payment Link for monthly cinema activation."""
-    key_id, key_secret, _ = get_razorpay_credentials()
-    if not key_id or not key_secret:
-        raise ValueError("Razorpay is not configured on this server (missing RAZORPAY_KEY_ID/SECRET).")
-
-    current = now or _utc_now()
-    status = evaluate_subscription(cinema_id, cinema_name, sub_path, now=current)
-    amount_paise = max(100, int(status["amountInr"]) * 100)
-    plan_days = int(status["planDays"])
-    ref_id = f"cs_{cinema_id}_{int(current.timestamp())}_{uuid.uuid4().hex[:6]}"
-
-    payload: dict[str, Any] = {
-        "amount": amount_paise,
-        "currency": "INR",
-        "accept_partial": False,
-        "description": f"{cinema_name or cinema_id} — {plan_days} Days Studio Subscription",
-        "reference_id": ref_id,
-        "notes": {
-            "cinemaId": cinema_id,
-            "planDays": str(plan_days),
-        },
-        "notify": {"sms": False, "email": False},
-    }
-    if callback_url:
-        payload["callback_url"] = callback_url
-        payload["callback_method"] = "get"
-
-    auth_token = base64.b64encode(f"{key_id}:{key_secret}".encode("utf-8")).decode("ascii")
-    req = urllib.request.Request(
-        "https://api.razorpay.com/v1/payment_links",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Authorization": f"Basic {auth_token}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-    try:
-        with _urlopen_with_cert(req, timeout=15.0) as resp:
-            resp_data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        err_body = exc.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"Razorpay HTTP {exc.code}: {err_body[:200]}") from exc
-    except urllib.error.URLError as exc:
-        raise ConnectionError(f"Could not reach Razorpay: {exc.reason}") from exc
-
-    short_url = str(resp_data.get("short_url") or "")
-    plink_id = str(resp_data.get("id") or ref_id)
-    if not short_url:
-        raise RuntimeError("Razorpay did not return a payment link URL.")
-
-    store = read_subscriptions_store(sub_path)
-    default_price, default_days = get_default_plan_config()
-    rec = dict(
-        store.get(cinema_id)
-        or {
-            "cinemaId": cinema_id,
-            "enabled": False,
-            "expiresAt": None,
-            "planDays": default_days,
-            "amountInr": default_price,
-            "note": "",
-            "payments": [],
-        }
-    )
-    payments = list(rec.get("payments") or [])
-    payments.insert(
-        0,
-        {
-            "id": plink_id,
-            "provider": "razorpay",
-            "amountInr": int(status["amountInr"]),
-            "days": plan_days,
-            "utr": ref_id,
-            "status": "pending",
-            "paymentLinkUrl": short_url,
-            "submittedAt": _format_iso_utc(current),
-            "resolvedAt": "",
-        },
-    )
-    rec["payments"] = payments[:50]
-    rec["updatedAt"] = _format_iso_utc(current)
-    store[cinema_id] = rec
-    write_subscriptions_store(sub_path, store)
-    clear_remote_cache(cinema_id)
-
-    return {
-        "paymentLinkId": plink_id,
-        "referenceId": ref_id,
-        "shortUrl": short_url,
-        "amountInr": int(status["amountInr"]),
-        "planDays": plan_days,
-    }
-
-
-def verify_and_apply_razorpay_webhook(
-    raw_body: bytes,
-    signature_header: str | None,
+def save_raw_subscriptions_json(
+    raw_data: Any,
+    cinema_registry: dict[str, dict[str, Any]],
     sub_path: Path,
     now: datetime | None = None,
-) -> dict[str, Any]:
-    """Verify Razorpay webhook HMAC-SHA256 signature and activate cinema subscription idempotently."""
-    _, _, webhook_secret = get_razorpay_credentials()
-    if not webhook_secret:
-        raise PermissionError("RAZORPAY_WEBHOOK_SECRET is not configured.")
-    sig = (signature_header or "").strip()
-    expected = hmac.new(webhook_secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
-    if not sig or not hmac.compare_digest(sig, expected):
-        raise PermissionError("Invalid Razorpay webhook signature.")
+) -> dict[str, dict[str, Any]]:
+    """Validate and save raw subscriptions JSON edited in the frontend."""
+    if not isinstance(raw_data, dict):
+        raise ValueError("Subscriptions JSON must be an object keyed by cinema id.")
 
-    event = json.loads(raw_body.decode("utf-8"))
-    event_name = str(event.get("event") or "")
-    if event_name not in ("payment_link.paid", "payment.captured", "order.paid"):
-        return {"ok": True, "ignored": True, "event": event_name}
-
-    payload_obj = event.get("payload") or {}
-    plink_entity = (payload_obj.get("payment_link") or {}).get("entity") or {}
-    pay_entity = (payload_obj.get("payment") or {}).get("entity") or {}
-    order_entity = (payload_obj.get("order") or {}).get("entity") or {}
-
-    notes = (
-        plink_entity.get("notes")
-        or pay_entity.get("notes")
-        or order_entity.get("notes")
-        or {}
-    )
-    cinema_id = str(notes.get("cinemaId") or "").strip()
-    if not cinema_id:
-        ref = str(plink_entity.get("reference_id") or "")
-        match = re.match(r"^cs_([a-z0-9-]+)_\d+", ref)
-        if match:
-            cinema_id = match.group(1)
-    if not cinema_id:
-        return {"ok": True, "ignored": True, "reason": "no_cinema_id"}
-
-    ext_id = str(plink_entity.get("id") or pay_entity.get("id") or "").strip()
     current = now or _utc_now()
-    store = read_subscriptions_store(sub_path)
-    default_price, default_days = get_default_plan_config()
-    try:
-        plan_days = max(1, int(notes.get("planDays") or default_days))
-    except (TypeError, ValueError):
-        plan_days = default_days
+    existing_store = ensure_subscriptions_store_seeded(cinema_registry, sub_path)
+    default_price, _ = get_default_plan_config()
+    new_store: dict[str, dict[str, Any]] = {}
 
-    rec = dict(
-        store.get(cinema_id)
-        or {
-            "cinemaId": cinema_id,
-            "enabled": False,
-            "expiresAt": None,
-            "planDays": plan_days,
-            "amountInr": default_price,
-            "note": "",
-            "payments": [],
+    for cid, rec in raw_data.items():
+        if cid not in cinema_registry:
+            raise ValueError(f"Unknown cinema id in JSON: '{cid}'.")
+        if not isinstance(rec, dict):
+            raise ValueError(f"Entry for '{cid}' must be a JSON object.")
+
+        prev = existing_store.get(cid) or {}
+        enabled = bool(rec.get("enabled", prev.get("enabled", False)))
+
+        raw_exp = str(rec.get("expiresAt") or "").strip() or None
+        prev_exp = str(prev.get("expiresAt") or "").strip() or None
+        exp_dt = _parse_iso_dt(raw_exp)
+        if raw_exp and exp_dt is None:
+            raise ValueError(f"Invalid expiresAt for '{cid}': '{raw_exp}'.")
+
+        has_rem = "remainingDays" in rec and rec["remainingDays"] is not None
+        if has_rem:
+            try:
+                req_days = int(rec["remainingDays"])
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"remainingDays for '{cid}' must be an integer.") from exc
+            _, prev_days = _compute_remaining(_parse_iso_dt(prev_exp), current)
+            # If user changed remainingDays in JSON without changing expiresAt manually, update expiresAt
+            if raw_exp == prev_exp and req_days != prev_days:
+                if req_days <= 0:
+                    exp_dt = current
+                else:
+                    exp_dt = current + timedelta(days=req_days)
+        elif exp_dt is None:
+            req_days = 0
+
+        _, computed_days = _compute_remaining(exp_dt, current)
+        try:
+            amt = max(1, int(float(rec.get("amountInr") or prev.get("amountInr") or default_price)))
+        except (TypeError, ValueError):
+            amt = default_price
+
+        new_store[cid] = {
+            "cinemaId": cid,
+            "enabled": enabled,
+            "expiresAt": _format_iso_utc(exp_dt) if exp_dt else None,
+            "remainingDays": computed_days,
+            "amountInr": amt,
+            "note": str(rec.get("note") or ""),
+            "updatedAt": _format_iso_utc(current),
         }
-    )
-    payments = list(rec.get("payments") or [])
-    matched_entry = next(
-        (p for p in payments if isinstance(p, dict) and p.get("id") == ext_id),
-        None,
-    )
-    if matched_entry and matched_entry.get("status") == "paid":
-        return {"ok": True, "duplicate": True, "cinemaId": cinema_id}
 
-    cur_exp = _parse_iso_dt(rec.get("expiresAt"))
-    rec["expiresAt"] = _format_iso_utc(_apply_extension_days(cur_exp, plan_days, current))
-    rec["enabled"] = True
-    rec["updatedAt"] = _format_iso_utc(current)
+    for cid, prev in existing_store.items():
+        if cid not in new_store:
+            new_store[cid] = dict(prev)
 
-    rz_pay_id = str(pay_entity.get("id") or ext_id)
-    if matched_entry is not None:
-        matched_entry["status"] = "paid"
-        matched_entry["utr"] = rz_pay_id or matched_entry.get("utr", "")
-        matched_entry["resolvedAt"] = _format_iso_utc(current)
-    else:
-        payments.insert(
-            0,
-            {
-                "id": ext_id or f"rzp_{uuid.uuid4().hex[:8]}",
-                "provider": "razorpay",
-                "amountInr": int(round(int(pay_entity.get("amount") or (default_price * 100)) / 100)),
-                "days": plan_days,
-                "utr": rz_pay_id,
-                "status": "paid",
-                "submittedAt": _format_iso_utc(current),
-                "resolvedAt": _format_iso_utc(current),
-            },
-        )
-    rec["payments"] = payments[:50]
-    store[cinema_id] = rec
-    write_subscriptions_store(sub_path, store)
-    clear_remote_cache(cinema_id)
-    return {"ok": True, "cinemaId": cinema_id, "activatedDays": plan_days}
+    write_subscriptions_store(sub_path, new_store)
+    clear_remote_cache()
+    return new_store
 
 
 def clear_remote_cache(cinema_id: str | None = None) -> None:
-    """Invalidate cached remote subscription responses (all or single cinema)."""
+    """Invalidate cached remote subscription responses."""
     if cinema_id:
         _REMOTE_CACHE.pop(cinema_id, None)
     else:
@@ -642,7 +444,7 @@ def remote_request_json(
     body: dict[str, Any] | None = None,
     timeout: float = 8.0,
 ) -> dict[str, Any]:
-    """Send a GET/POST JSON request from local/Android to the PythonAnywhere subscription server."""
+    """Send a GET/POST JSON request from local/Android to the PythonAnywhere server."""
     base_url = get_subscription_server_url()
     if not base_url:
         raise RuntimeError("SUBSCRIPTION_SERVER_URL is not configured.")
@@ -670,7 +472,7 @@ def fetch_remote_subscription_status(
         if now_mono - cached_at <= REMOTE_CHECK_CACHE_TTL_SECONDS:
             return dict(cached_payload)
 
-    default_price, default_days = get_default_plan_config()
+    default_price, _ = get_default_plan_config()
     try:
         qs = urllib.parse.urlencode({"cinema": cinema_id})
         payload = remote_request_json(
@@ -702,13 +504,311 @@ def fetch_remote_subscription_status(
             "remainingDays": 0,
             "remainingSeconds": 0,
             "amountInr": default_price,
-            "planDays": default_days,
             "statusLabel": "Verification Server Unreachable",
             "error": f"Could not verify subscription with PythonAnywhere server: {exc}",
-            "upiVpa": "",
-            "upiUri": "",
-            "razorpayEnabled": False,
-            "recentPayments": [],
             "source": "remote",
             "reachable": False,
         }
+
+
+# --- Pure-Python ISO/IEC 18004 QR Matrix Encoder (EC Level M, Versions 1-10) ---
+
+
+def _gf_mul(a: int, b: int) -> int:
+    if a == 0 or b == 0:
+        return 0
+    return _GF_EXP[_GF_LOG[a] + _GF_LOG[b]]
+
+
+def _rs_generator_poly(ec_len: int) -> list[int]:
+    poly = [1]
+    for i in range(ec_len):
+        factor = [1, _GF_EXP[i]]
+        nxt = [0] * (len(poly) + 1)
+        for p_idx, p_val in enumerate(poly):
+            for f_idx, f_val in enumerate(factor):
+                nxt[p_idx + f_idx] ^= _gf_mul(p_val, f_val)
+        poly = nxt
+    return poly
+
+
+def _rs_encode(data: list[int], ec_len: int) -> list[int]:
+    gen = _rs_generator_poly(ec_len)
+    buf = list(data) + [0] * ec_len
+    for i in range(len(data)):
+        coef = buf[i]
+        if coef != 0:
+            for j in range(1, len(gen)):
+                buf[i + j] ^= _gf_mul(gen[j], coef)
+    return buf[len(data) :]
+
+
+def _append_bits(bits: list[int], val: int, bit_len: int) -> None:
+    for shift in range(bit_len - 1, -1, -1):
+        bits.append((val >> shift) & 1)
+
+
+def _select_qr_version(byte_len: int) -> int:
+    for ver in range(1, 11):
+        _, blocks_spec, _, _ = _QR_M_SPECS[ver]
+        data_cap = sum(n * k for n, k in blocks_spec)
+        header_bits = 4 + (8 if ver < 10 else 16)
+        usable_bytes = (data_cap * 8 - header_bits) // 8
+        if byte_len <= usable_bytes:
+            return ver
+    raise ValueError("QR content too long (max ~213 bytes).")
+
+
+def _encode_qr_codewords(payload_bytes: bytes, version: int) -> list[int]:
+    _, blocks_spec, ec_len, _ = _QR_M_SPECS[version]
+    total_data_cw = sum(n * k for n, k in blocks_spec)
+
+    bits: list[int] = []
+    _append_bits(bits, 0b0100, 4)  # Byte mode indicator
+    _append_bits(bits, len(payload_bytes), 8 if version < 10 else 16)
+    for b in payload_bytes:
+        _append_bits(bits, b, 8)
+
+    max_data_bits = total_data_cw * 8
+    term_len = min(4, max_data_bits - len(bits))
+    bits.extend([0] * term_len)
+    while len(bits) % 8 != 0:
+        bits.append(0)
+
+    pad_bytes = (0xEC, 0x11)
+    pad_idx = 0
+    while len(bits) < max_data_bits:
+        _append_bits(bits, pad_bytes[pad_idx % 2], 8)
+        pad_idx += 1
+
+    data_cw = [0] * total_data_cw
+    for i in range(total_data_cw):
+        val = 0
+        for b_off in range(8):
+            val = (val << 1) | bits[i * 8 + b_off]
+        data_cw[i] = val
+
+    data_blocks: list[list[int]] = []
+    ec_blocks: list[list[int]] = []
+    cursor = 0
+    for block_count, cw_count in blocks_spec:
+        for _ in range(block_count):
+            blk = data_cw[cursor : cursor + cw_count]
+            cursor += cw_count
+            data_blocks.append(blk)
+            ec_blocks.append(_rs_encode(blk, ec_len))
+
+    interleaved: list[int] = []
+    max_d = max(len(b) for b in data_blocks)
+    for col in range(max_d):
+        for blk in data_blocks:
+            if col < len(blk):
+                interleaved.append(blk[col])
+    for col in range(ec_len):
+        for blk in ec_blocks:
+            interleaved.append(blk[col])
+    return interleaved
+
+
+def _compute_bch_format(ec_level_bits: int, mask_id: int) -> int:
+    data = ((ec_level_bits & 0b11) << 3) | (mask_id & 0b111)
+    rem = data << 10
+    for shift in range(14, 9, -1):
+        if rem & (1 << shift):
+            rem ^= 0x537 << (shift - 10)
+    return ((data << 10) | rem) ^ 0x5412
+
+
+def _compute_bch_version(version: int) -> int:
+    rem = version << 12
+    for shift in range(17, 11, -1):
+        if rem & (1 << shift):
+            rem ^= 0x1F25 << (shift - 12)
+    return (version << 12) | rem
+
+
+def _penalty_score(mat: list[list[int]]) -> int:
+    n = len(mat)
+    score = 0
+    # Rule 1: horizontal/vertical runs >= 5
+    for line_is_row in (True, False):
+        for i in range(n):
+            run_val = mat[i][0] if line_is_row else mat[0][i]
+            run_len = 1
+            for j in range(1, n):
+                cur = mat[i][j] if line_is_row else mat[j][i]
+                if cur == run_val:
+                    run_len += 1
+                else:
+                    if run_len >= 5:
+                        score += 3 + (run_len - 5)
+                    run_val = cur
+                    run_len = 1
+            if run_len >= 5:
+                score += 3 + (run_len - 5)
+    # Rule 2: 2x2 solid blocks
+    for r in range(n - 1):
+        for c in range(n - 1):
+            v = mat[r][c]
+            if mat[r][c + 1] == v and mat[r + 1][c] == v and mat[r + 1][c + 1] == v:
+                score += 3
+    # Rule 3: finder-like 1:1:3:1:1 patterns
+    pat1 = [1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0]
+    pat2 = [0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1]
+    for r in range(n):
+        for c in range(n - 10):
+            if mat[r][c : c + 11] == pat1 or mat[r][c : c + 11] == pat2:
+                score += 40
+    for c in range(n):
+        for r in range(n - 10):
+            seg = [mat[r + k][c] for k in range(11)]
+            if seg == pat1 or seg == pat2:
+                score += 40
+    # Rule 4: dark ratio balance
+    dark = sum(sum(row) for row in mat)
+    pct = (dark * 100) / (n * n)
+    prev5 = int(abs((int(pct // 5) * 5) - 50) // 5)
+    next5 = int(abs(((int(pct // 5) + 1) * 5) - 50) // 5)
+    score += min(prev5, next5) * 10
+    return score
+
+
+def build_qr_matrix(text: str) -> dict[str, Any]:
+    """Encode UTF-8 text into an ISO/IEC 18004 QR matrix (Level M, Versions 1-10)."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        raise ValueError("QR content text cannot be empty.")
+    raw_bytes = cleaned.encode("utf-8")
+    version = _select_qr_version(len(raw_bytes))
+    size = 17 + 4 * version
+    _, _, _, align_coords = _QR_M_SPECS[version]
+
+    modules = [[-1] * size for _ in range(size)]
+    reserved = [[False] * size for _ in range(size)]
+
+    def set_mod(r: int, c: int, val: int, mark_reserved: bool = True) -> None:
+        modules[r][c] = val
+        if mark_reserved:
+            reserved[r][c] = True
+
+    def place_finder(top_r: int, left_c: int) -> None:
+        for dr in range(-1, 8):
+            for dc in range(-1, 8):
+                rr, cc = top_r + dr, left_c + dc
+                if not (0 <= rr < size and 0 <= cc < size):
+                    continue
+                if 0 <= dr <= 6 and 0 <= dc <= 6:
+                    dark = dr in (0, 6) or dc in (0, 6) or (2 <= dr <= 4 and 2 <= dc <= 4)
+                    set_mod(rr, cc, 1 if dark else 0)
+                else:
+                    set_mod(rr, cc, 0)
+
+    place_finder(0, 0)
+    place_finder(0, size - 7)
+    place_finder(size - 7, 0)
+
+    for ar in align_coords:
+        for ac in align_coords:
+            if (ar == 6 and ac == 6) or (ar == 6 and ac == size - 7) or (ar == size - 7 and ac == 6):
+                continue
+            for dr in range(-2, 3):
+                for dc in range(-2, 3):
+                    dark = max(abs(dr), abs(dc)) != 1
+                    set_mod(ar + dr, ac + dc, 1 if dark else 0)
+
+    for i in range(8, size - 8):
+        bit = 1 if i % 2 == 0 else 0
+        if not reserved[6][i]:
+            set_mod(6, i, bit)
+        if not reserved[i][6]:
+            set_mod(i, 6, bit)
+
+    # Reserve format info & dark module
+    set_mod(size - 8, 8, 1)
+    for i in range(9):
+        if i != 6:
+            reserved[8][i] = True
+            reserved[i][8] = True
+    for i in range(8):
+        reserved[8][size - 1 - i] = True
+        if i < 7:
+            reserved[size - 1 - i][8] = True
+
+    if version >= 7:
+        vbits = _compute_bch_version(version)
+        for idx in range(18):
+            bit = (vbits >> idx) & 1
+            r = idx // 3
+            c = size - 11 + (idx % 3)
+            set_mod(r, c, bit)
+            set_mod(c, r, bit)
+
+    codewords = _encode_qr_codewords(raw_bytes, version)
+    data_bits: list[int] = []
+    for cw in codewords:
+        _append_bits(data_bits, cw, 8)
+
+    bit_idx = 0
+    col = size - 1
+    upward = True
+    while col > 0:
+        if col == 6:
+            col -= 1
+        r_iter = range(size - 1, -1, -1) if upward else range(size)
+        for r in r_iter:
+            for c in (col, col - 1):
+                if not reserved[r][c]:
+                    val = data_bits[bit_idx] if bit_idx < len(data_bits) else 0
+                    modules[r][c] = val
+                    bit_idx += 1
+        upward = not upward
+        col -= 2
+
+    best_score = None
+    best_matrix: list[list[int]] = []
+    for mask_id in range(8):
+        cand = [list(row) for row in modules]
+        for r in range(size):
+            for c in range(size):
+                if reserved[r][c]:
+                    continue
+                flip = (
+                    (mask_id == 0 and (r + c) % 2 == 0)
+                    or (mask_id == 1 and r % 2 == 0)
+                    or (mask_id == 2 and c % 3 == 0)
+                    or (mask_id == 3 and (r + c) % 3 == 0)
+                    or (mask_id == 4 and ((r // 2) + (c // 3)) % 2 == 0)
+                    or (mask_id == 5 and ((r * c) % 2 + (r * c) % 3) == 0)
+                    or (mask_id == 6 and (((r * c) % 2 + (r * c) % 3) % 2) == 0)
+                    or (mask_id == 7 and (((r + c) % 2 + (r * c) % 3) % 2) == 0)
+                )
+                if flip:
+                    cand[r][c] ^= 1
+
+        # Level M indicator is 0b00
+        fmt_bits = _compute_bch_format(0b00, mask_id)
+        for i in range(15):
+            bit = (fmt_bits >> i) & 1
+            # Copy 1: top-left
+            if i < 6:
+                cand[8][i] = bit
+            elif i == 6:
+                cand[8][7] = bit
+            elif i == 7:
+                cand[8][8] = bit
+            elif i == 8:
+                cand[7][8] = bit
+            else:
+                cand[14 - i][8] = bit
+            # Copy 2: bottom-left + top-right
+            if i < 7:
+                cand[size - 1 - i][8] = bit
+            else:
+                cand[8][size - 15 + i] = bit
+
+        sc = _penalty_score(cand)
+        if best_score is None or sc < best_score:
+            best_score = sc
+            best_matrix = cand
+
+    return {"version": version, "size": size, "matrix": best_matrix}

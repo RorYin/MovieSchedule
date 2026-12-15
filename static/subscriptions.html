@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Subscriptions &amp; QR Payment Request — CineSchedule Studio</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23e8b85a'/%3E%3Cpath d='M18 20h28v24H18z' fill='none' stroke='%2314110a' stroke-width='4'/%3E%3Cpath d='M18 28h28' stroke='%2314110a' stroke-width='4'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Montserrat:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/css/styles.css" />
+  <style>
+    .sub-admin-shell {
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+    }
+    .sub-admin-main {
+      max-width: 1320px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 20px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+      gap: 20px;
+      align-items: start;
+    }
+    .sub-col {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .sub-json-editor {
+      width: 100%;
+      min-height: 230px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.5;
+      background: #090c14;
+      color: #dbeafe;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 12px;
+      resize: vertical;
+    }
+    .qr-preview-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .qr-preview-canvas {
+      width: 100%;
+      max-width: 390px;
+      aspect-ratio: 4 / 5;
+      border-radius: 14px;
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+      background: #0b0e17;
+    }
+    .cinema-pill-active {
+      background: rgba(16, 185, 129, 0.16);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .cinema-pill-locked {
+      background: rgba(239, 68, 68, 0.14);
+      color: #f87171;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    @media (max-width: 960px) {
+      .sub-admin-main {
+        grid-template-columns: 1fr;
+        padding: 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="adminShell" class="sub-admin-shell app-shell is-locked">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-mark" aria-hidden="true">🛡️</div>
+        <div>
+          <h1>Subscriptions &amp; QR Generator</h1>
+          <p class="brand-subtitle">PythonAnywhere Central License Control</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <a href="/" class="btn btn-ghost btn-sm">← Back to Studio</a>
+        <button id="btnAdminRefreshAll" class="btn btn-secondary btn-sm" type="button">↻ Refresh</button>
+      </div>
+    </header>
+
+    <main class="sub-admin-main">
+      <!-- Left Column: Cinema Controls + Raw JSON -->
+      <div class="sub-col">
+        <section class="panel-card">
+          <div class="panel-card-header">
+            <h2>Cinema Subscriptions (Remaining Days &amp; Unlock Flag)</h2>
+            <span id="enforceBadge" class="badge accent">Authority</span>
+          </div>
+          <p class="muted small mb-8">
+            Changes update <code>subscriptions.json</code> immediately. Local &amp; Android deployments query this server every time a cinema opens the app.
+          </p>
+          <div id="cinemasSubList" class="presets-list"></div>
+        </section>
+
+        <section class="panel-card">
+          <div class="panel-card-header">
+            <h2><code>subscriptions.json</code> Viewer &amp; Editor</h2>
+            <div class="inline-actions">
+              <button id="btnReloadJson" class="btn btn-ghost btn-xs" type="button">↻ Reload</button>
+              <button id="btnDownloadJson" class="btn btn-secondary btn-xs" type="button">⬇ Download .json</button>
+              <button id="btnSaveJson" class="btn btn-primary btn-xs" type="button">Save .json</button>
+            </div>
+          </div>
+          <p class="muted small mb-8">
+            Edit <code>enabled</code>, <code>remainingDays</code>, <code>expiresAt</code>, <code>amountInr</code>, or <code>note</code> directly and save.
+          </p>
+          <textarea id="rawJsonEditor" class="sub-json-editor" spellcheck="false"></textarea>
+          <p id="jsonFeedback" class="feedback-msg hidden mt-10"></p>
+        </section>
+      </div>
+
+      <!-- Right Column: Payment Request Image + QR Code Generator -->
+      <div class="sub-col">
+        <section class="panel-card">
+          <div class="panel-card-header">
+            <h2>Payment Request Image + QR Generator</h2>
+            <span class="badge">4:5 PNG</span>
+          </div>
+          <div class="form-grid mb-12">
+            <div class="field-row-2">
+              <label class="field">
+                <span>Cinema / Client</span>
+                <select id="qrCinemaSelect" class="select"></select>
+              </label>
+              <label class="field">
+                <span>Amount (INR ₹)</span>
+                <input id="qrAmountInput" class="input" type="number" min="1" value="499" />
+              </label>
+            </div>
+            <div class="field-row-2">
+              <label class="field">
+                <span>Plan Label</span>
+                <input id="qrPlanLabelInput" class="input" type="text" value="30 Days Studio Subscription" />
+              </label>
+              <label class="field">
+                <span>Status Subtitle</span>
+                <input id="qrStatusSubInput" class="input" type="text" placeholder="Auto from cinema remaining days" />
+              </label>
+            </div>
+            <label class="field">
+              <span>UPI ID (or Payment Link / QR Text)</span>
+              <input id="qrTextInput" class="input" type="text" placeholder="e.g. yourname@okicici or https://..." />
+            </label>
+            <div class="upload-inline">
+              <input id="qrCustomImageInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden-file" />
+              <button id="btnUploadCustomQr" class="btn btn-ghost btn-xs" type="button">Optional: Upload Custom QR Image</button>
+              <button id="btnClearCustomQr" class="btn btn-ghost btn-xs hidden" type="button">Use Generated QR</button>
+              <span id="qrCustomImageName" class="file-label muted">Auto-generated QR from text/UPI ID</span>
+            </div>
+            <label class="field">
+              <span>Footer Instructions</span>
+              <input id="qrFooterNoteInput" class="input" type="text" value="Scan QR using GPay / PhonePe / Paytm &amp; send screenshot" />
+            </label>
+          </div>
+
+          <div class="qr-preview-wrap">
+            <canvas id="paymentCardCanvas" class="qr-preview-canvas" width="1080" height="1350"></canvas>
+            <div class="inline-actions">
+              <button id="btnDownloadPaymentCard" class="btn btn-primary" type="button">⬇ Download Payment Request PNG</button>
+              <button id="btnSharePaymentCard" class="btn btn-secondary hidden" type="button">Share Image</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Master Auth Gate for /admin/subscriptions -->
+  <div id="adminAuthOverlay" class="auth-gate-overlay" role="dialog" aria-modal="true" aria-labelledby="adminAuthTitle">
+    <div id="adminAuthCard" class="auth-card">
+      <div class="auth-icon" aria-hidden="true">🛡️</div>
+      <h2 id="adminAuthTitle">Subscription Admin</h2>
+      <p class="auth-subtitle">Enter master access password (APP_PASSWORD) to manage cinema access &amp; remaining days</p>
+      <form id="adminAuthForm" class="auth-form">
+        <div class="auth-pass-wrap">
+          <input id="adminPasswordInput" class="input auth-pass-input" type="password" placeholder="Master password" required />
+        </div>
+        <p id="adminAuthError" class="auth-error hidden" role="alert"></p>
+        <button id="btnAdminUnlock" class="btn btn-primary btn-lg auth-submit-btn" type="submit">Unlock Admin →</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <script src="/static/js/subscriptions_admin.js"></script>
+</body>
+</html>

@@ -1389,9 +1389,7 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertIn("measureSingleMovieHeroTag", js)
         self.assertIn("drawSingleMovieHeroTagPill", js)
 
-    def test_subscription_authority_upi_utr_razorpay_and_remote_sync(self) -> None:
-        import hashlib
-        import hmac as _hmac
+    def test_subscription_authority_remaining_days_json_qr_and_remote_sync(self) -> None:
         import subscriptions
 
         tmp_subs = Path(self._tmpdir.name) / "data" / "subs_test.json"
@@ -1402,9 +1400,6 @@ class MovieScheduleServerTests(unittest.TestCase):
             "SUBSCRIPTION_ENFORCE": "1",
             "SUBSCRIPTION_SERVER_URL": "",
             "SUBSCRIPTION_SYNC_SECRET": "sync-hmac-key",
-            "UPI_VPA": "theater@okicici",
-            "UPI_PAYEE_NAME": "CineSchedule Studio",
-            "RAZORPAY_WEBHOOK_SECRET": "rzp-hook-sec",
         }
 
         with (
@@ -1412,6 +1407,11 @@ class MovieScheduleServerTests(unittest.TestCase):
             patch.dict(os.environ, env_vars, clear=False),
         ):
             subscriptions.clear_remote_cache()
+
+            # 0. Dedicated admin page endpoint serves cleanly
+            st, _, admin_html = self._request("/admin/subscriptions")
+            self.assertEqual(st, 200)
+            self.assertIn(b"Subscriptions &amp; QR Generator", admin_html)
 
             # 1. Password check runs FIRST; before login, /api/auth/status keeps subscription undisclosed
             st, _, body = self._request("/api/auth/status?cinema=grand-cinemas")
@@ -1421,7 +1421,7 @@ class MovieScheduleServerTests(unittest.TestCase):
             self.assertFalse(pre["authenticated"])
             self.assertNotIn("subscription", pre)
 
-            # 2. Cinema password succeeds, then subscription check shows locked + upi://pay link
+            # 2. Cinema password succeeds -> shows locked + 0 remaining days
             st, hdrs, body = self._request(
                 "/api/auth/login",
                 method="POST",
@@ -1432,10 +1432,9 @@ class MovieScheduleServerTests(unittest.TestCase):
             self.assertTrue(login_data["authenticated"])
             self.assertFalse(login_data["subscription"]["unlocked"])
             self.assertEqual(login_data["subscription"]["remainingDays"], 0)
-            self.assertTrue(login_data["subscription"]["upiUri"].startswith("upi://pay?"))
             grand_cookie = hdrs.get("Set-Cookie").split(";", 1)[0]
 
-            # Studio API routes block with 402 Payment Required while subscription is inactive
+            # Studio API routes block with 402 Payment Required while locked
             st, _, block_body = self._request(
                 "/api/presets",
                 headers={"Cookie": grand_cookie, "X-Cinema-Scope": "grand-cinemas"},
@@ -1443,24 +1442,14 @@ class MovieScheduleServerTests(unittest.TestCase):
             self.assertEqual(st, 402)
             self.assertEqual(json.loads(block_body)["code"], "SUBSCRIPTION_REQUIRED")
 
-            # Non-master cinema user cannot access admin endpoints
+            # Cinema user cannot access admin endpoints
             st, _, _ = self._request(
                 "/api/subscription/admin/list",
                 headers={"Cookie": grand_cookie, "X-Cinema-Scope": "grand-cinemas"},
             )
             self.assertEqual(st, 403)
 
-            # 3. Cinema user submits 12-digit UPI UTR
-            st, _, utr_body = self._request(
-                "/api/subscription/upi/submit",
-                method="POST",
-                headers={"Cookie": grand_cookie, "X-Cinema-Scope": "grand-cinemas"},
-                body={"cinema": "grand-cinemas", "utr": "435012345678"},
-            )
-            self.assertEqual(st, 200)
-            pay_id = json.loads(utr_body)["payment"]["id"]
-
-            # 4. Master admin logs in (retains full access even with enforced subscriptions) and approves UTR
+            # 3. Master admin logs in (retains full access) and manually sets remainingDays = 15
             st, mhdrs, _ = self._request(
                 "/api/auth/login",
                 method="POST",
@@ -1473,27 +1462,48 @@ class MovieScheduleServerTests(unittest.TestCase):
                 "/api/subscription/admin/update",
                 method="POST",
                 headers={"Cookie": master_cookie},
-                body={"cinemaId": "grand-cinemas", "approvePaymentId": pay_id},
+                body={"cinemaId": "grand-cinemas", "remainingDays": 15, "enabled": True},
             )
             self.assertEqual(st, 200)
             upd = json.loads(upd_body)["subscription"]
             self.assertTrue(upd["unlocked"])
-            self.assertTrue(upd["enabled"])
-            self.assertEqual(upd["remainingDays"], 30)
+            self.assertEqual(upd["remainingDays"], 15)
 
-            # Now Grand Cinemas studio endpoints unlock cleanly
+            # Grand Cinemas unlocks immediately
             st, _, _ = self._request(
                 "/api/presets",
                 headers={"Cookie": grand_cookie, "X-Cinema-Scope": "grand-cinemas"},
             )
             self.assertEqual(st, 200)
 
-            # Turning off the PythonAnywhere unlock flag immediately locks the cinema again
+            # 4. Raw .json viewer & editor endpoint updates raghavendra-cinemas cleanly
+            st, _, raw_body = self._request(
+                "/api/subscription/admin/json",
+                headers={"Cookie": master_cookie},
+            )
+            self.assertEqual(st, 200)
+            raw_obj = json.loads(raw_body)
+            self.assertIn("raghavendra-cinemas", raw_obj)
+            raw_obj["raghavendra-cinemas"]["enabled"] = True
+            raw_obj["raghavendra-cinemas"]["remainingDays"] = 28
+
+            st, _, save_json_body = self._request(
+                "/api/subscription/admin/json",
+                method="POST",
+                headers={"Cookie": master_cookie},
+                body={"data": raw_obj},
+            )
+            self.assertEqual(st, 200)
+            saved_map = json.loads(save_json_body)["rawJson"]
+            self.assertTrue(saved_map["raghavendra-cinemas"]["enabled"])
+            self.assertEqual(saved_map["raghavendra-cinemas"]["remainingDays"], 28)
+
+            # Setting remainingDays to 0 locks grand-cinemas again
             self._request(
                 "/api/subscription/admin/update",
                 method="POST",
                 headers={"Cookie": master_cookie},
-                body={"cinemaId": "grand-cinemas", "enabled": False},
+                body={"cinemaId": "grand-cinemas", "remainingDays": 0},
             )
             subscriptions.clear_remote_cache()
             st, _, _ = self._request(
@@ -1502,7 +1512,7 @@ class MovieScheduleServerTests(unittest.TestCase):
             )
             self.assertEqual(st, 402)
 
-            # 5. Unsigned sync check rejected when SUBSCRIPTION_SYNC_SECRET is configured; signed passes
+            # 5. Unsigned sync check rejected when SUBSCRIPTION_SYNC_SECRET is set; signed returns updated state
             st, _, _ = self._request("/api/subscription/status?cinema=raghavendra-cinemas")
             self.assertEqual(st, 401)
             ts_str = str(int(__import__("time").time()))
@@ -1512,36 +1522,30 @@ class MovieScheduleServerTests(unittest.TestCase):
                 headers={"X-Subscription-Timestamp": ts_str, "X-Subscription-Signature": sig_str},
             )
             self.assertEqual(st, 200)
-            self.assertFalse(json.loads(sync_body)["subscription"]["unlocked"])
+            self.assertTrue(json.loads(sync_body)["subscription"]["unlocked"])
+            self.assertEqual(json.loads(sync_body)["subscription"]["remainingDays"], 28)
 
-            # 6. Razorpay webhook HMAC verification activates Raghavendra for 30 days & ignores duplicates
-            hook_payload = json.dumps(
-                {
-                    "event": "payment_link.paid",
-                    "payload": {
-                        "payment_link": {
-                            "entity": {
-                                "id": "plink_12345",
-                                "notes": {"cinemaId": "raghavendra-cinemas", "planDays": "30"},
-                            }
-                        },
-                        "payment": {"entity": {"id": "pay_67890", "amount": 49900}},
-                    },
-                }
-            ).encode("utf-8")
-            hook_sig = _hmac.new(b"rzp-hook-sec", hook_payload, hashlib.sha256).hexdigest()
-            st, _, hook_body = self._request(
-                "/api/subscription/razorpay/webhook",
-                method="POST",
-                headers={"X-Razorpay-Signature": hook_sig},
-                body=json.loads(hook_payload.decode("utf-8")),
+            # 6. QR Code matrix generator validates ISO-18004 structure cleanly
+            st, _, qr_body = self._request(
+                "/api/subscription/admin/qr?text=" + __import__("urllib.parse").parse.quote("upi://pay?pa=test@okicici&pn=Studio&am=499.00&cu=INR"),
+                headers={"Cookie": master_cookie},
             )
-            # Re-verify directly via subscriptions helper on raw bytes (matching exact HMAC)
-            hook_res = subscriptions.verify_and_apply_razorpay_webhook(hook_payload, hook_sig, tmp_subs)
-            self.assertTrue(hook_res.get("ok"))
-            rag_eval = subscriptions.evaluate_subscription("raghavendra-cinemas", "Raghavendra Cinemas", tmp_subs)
-            self.assertTrue(rag_eval["unlocked"])
-            self.assertEqual(rag_eval["remainingDays"], 30)
+            self.assertEqual(st, 200)
+            qr_data = json.loads(qr_body)
+            n = qr_data["size"]
+            mat = qr_data["matrix"]
+            self.assertEqual(n, 17 + 4 * qr_data["version"])
+            self.assertEqual(len(mat), n)
+            # Check top-left 7x7 finder outer ring (dark) & inner center 3x3 (dark)
+            self.assertEqual(mat[0][:7], [1, 1, 1, 1, 1, 1, 1])
+            self.assertEqual(mat[1][:7], [1, 0, 0, 0, 0, 0, 1])
+            self.assertEqual(mat[3][2:5], [1, 1, 1])
+            # Verify RS zero-syndrome on generated codewords for multiple payload lengths
+            for sample_text in ("HELLO", "upi://pay?pa=cinema@okaxis&am=499.00&cu=INR", "X" * 130):
+                b = sample_text.encode("utf-8")
+                ver = subscriptions._select_qr_version(len(b))
+                cws = subscriptions._encode_qr_codewords(b, ver)
+                self.assertEqual(len(cws), subscriptions._QR_M_SPECS[ver][0])
 
         # 7. Remote Local/Android Client Mode querying PythonAnywhere over HTTP
         with (

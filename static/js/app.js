@@ -3850,17 +3850,8 @@
   const subStatusLabelEl = document.getElementById("subStatusLabel");
   const subExpiryLineEl = document.getElementById("subExpiryLine");
   const subGateCinemaLabelEl = document.getElementById("subGateCinemaLabel");
-  const subPlanPriceEl = document.getElementById("subPlanPrice");
-  const btnSubRazorpayEl = document.getElementById("btnSubRazorpay");
-  const subDirectUpiBoxEl = document.getElementById("subDirectUpiBox");
-  const btnSubUpiDeepLinkEl = document.getElementById("btnSubUpiDeepLink");
-  const subUpiVpaTextEl = document.getElementById("subUpiVpaText");
-  const btnCopyUpiVpaEl = document.getElementById("btnCopyUpiVpa");
-  const subUtrFormEl = document.getElementById("subUtrForm");
-  const subUtrInputEl = document.getElementById("subUtrInput");
-  const btnSubmitUtrEl = document.getElementById("btnSubmitUtr");
+  const subLockedMessageEl = document.getElementById("subLockedMessage");
   const subGateNoticeEl = document.getElementById("subGateNotice");
-  const subRecentPaymentsEl = document.getElementById("subRecentPayments");
   const btnCloseSubGateEl = document.getElementById("btnCloseSubGate");
   const btnRefreshSubGateEl = document.getElementById("btnRefreshSubGate");
   const btnSubLogoutEl = document.getElementById("btnSubLogout");
@@ -3911,6 +3902,9 @@
     if (btnSubLogoutEl) {
       btnSubLogoutEl.classList.toggle("hidden", !lockedMode);
     }
+    if (subLockedMessageEl) {
+      subLockedMessageEl.classList.toggle("hidden", Boolean(sub.unlocked));
+    }
 
     if (subGateCinemaLabelEl) {
       subGateCinemaLabelEl.textContent = `${sub.cinemaName || cinemaCtx?.name || "Cinema"} • Endpoint Access`;
@@ -3935,32 +3929,7 @@
           ? `Valid until ${expText} (${sub.remainingDays} days remaining)`
           : `Expired / Disabled (last expiry: ${expText})`;
       } else {
-        subExpiryLineEl.textContent = "Activate your monthly plan to unlock schedule tools.";
-      }
-    }
-    if (subPlanPriceEl) {
-      subPlanPriceEl.textContent = `₹${sub.amountInr || 499} / ${sub.planDays || 30} days`;
-    }
-    if (btnSubRazorpayEl) {
-      btnSubRazorpayEl.classList.toggle("hidden", !sub.razorpayEnabled);
-    }
-    if (subDirectUpiBoxEl && btnSubUpiDeepLinkEl && subUpiVpaTextEl) {
-      const hasUpi = Boolean(sub.upiVpa && sub.upiUri);
-      subDirectUpiBoxEl.classList.toggle("hidden", !hasUpi);
-      if (hasUpi) {
-        btnSubUpiDeepLinkEl.href = sub.upiUri;
-        subUpiVpaTextEl.textContent = sub.upiVpa;
-      }
-    }
-    if (subRecentPaymentsEl) {
-      const items = Array.isArray(sub.recentPayments) ? sub.recentPayments : [];
-      subRecentPaymentsEl.innerHTML = "";
-      subRecentPaymentsEl.classList.toggle("hidden", items.length === 0);
-      for (const p of items.slice(0, 4)) {
-        const row = document.createElement("div");
-        row.className = "sub-recent-item";
-        row.innerHTML = `<span>${p.utr || p.provider} • ₹${p.amountInr}</span><strong>${String(p.status || "").toUpperCase()}</strong>`;
-        subRecentPaymentsEl.appendChild(row);
+        subExpiryLineEl.textContent = "Subscription not activated yet.";
       }
     }
     subGateOverlayEl.classList.remove("hidden");
@@ -4023,76 +3992,10 @@
         await apiFetch("/api/auth/logout", { method: "POST" });
       } catch (_) {}
       serverDataLoadedAfterAuth = false;
+      latestAuthPayload = null;
+      latestSubscriptionState = null;
+      updateSubscriptionMenuBadge(null, null);
       showLockGate();
-    });
-  }
-  if (btnCopyUpiVpaEl) {
-    btnCopyUpiVpaEl.addEventListener("click", async () => {
-      const vpa = latestSubscriptionState?.upiVpa || "";
-      if (!vpa) return;
-      try {
-        await navigator.clipboard.writeText(vpa);
-        showToast(`Copied UPI ID: ${vpa}`);
-      } catch (_) {
-        showSubGateNotice(`UPI ID: ${vpa}`);
-      }
-    });
-  }
-  if (subUtrFormEl) {
-    subUtrFormEl.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const utr = (subUtrInputEl?.value || "").trim();
-      const targetCid = latestSubscriptionState?.cinemaId || latestAuthPayload?.scope || cinemaCtx?.id;
-      if (!utr || !targetCid) return;
-      if (btnSubmitUtrEl) {
-        btnSubmitUtrEl.disabled = true;
-        btnSubmitUtrEl.textContent = "Sending...";
-      }
-      try {
-        const resp = await apiFetch("/api/subscription/upi/submit", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ cinema: targetCid, utr }),
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || "Could not submit UTR");
-        if (subUtrInputEl) subUtrInputEl.value = "";
-        showSubGateNotice("UTR submitted to PythonAnywhere! Admin confirmation will unlock access.");
-        if (data.subscription) {
-          renderSubscriptionGate(data.subscription, { lockedMode: subGateLockedMode });
-        }
-      } catch (err) {
-        showSubGateNotice(err.message || "UTR submission failed", true);
-      } finally {
-        if (btnSubmitUtrEl) {
-          btnSubmitUtrEl.disabled = false;
-          btnSubmitUtrEl.textContent = "Submit UTR";
-        }
-      }
-    });
-  }
-  if (btnSubRazorpayEl) {
-    btnSubRazorpayEl.addEventListener("click", async () => {
-      const targetCid = latestSubscriptionState?.cinemaId || latestAuthPayload?.scope || cinemaCtx?.id;
-      if (!targetCid) return;
-      btnSubRazorpayEl.disabled = true;
-      btnSubRazorpayEl.textContent = "Creating Razorpay Link...";
-      try {
-        const resp = await apiFetch("/api/subscription/razorpay/create-link", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ cinema: targetCid }),
-        });
-        const data = await resp.json();
-        if (!resp.ok || !data.shortUrl) throw new Error(data.error || "Could not create Razorpay link");
-        window.open(data.shortUrl, "_blank", "noopener");
-        showSubGateNotice("Opened Razorpay checkout — once paid, tap '↻ Refresh Status'.");
-      } catch (err) {
-        showSubGateNotice(err.message || "Razorpay link failed", true);
-      } finally {
-        btnSubRazorpayEl.disabled = false;
-        btnSubRazorpayEl.textContent = "Pay Online via Razorpay (Auto-Unlock)";
-      }
     });
   }
   if (btnSubscriptionStatusEl) {
@@ -4103,163 +4006,9 @@
       refreshActiveSubscriptionStatus({ showToastFeedback: false });
     });
   }
-
-  async function loadAdminSubscriptions() {
-    const listEl = document.getElementById("subAdminList");
-    if (!listEl) return;
-    listEl.innerHTML = `<p class="muted small">Loading subscriptions...</p>`;
-    try {
-      const resp = await apiFetch("/api/subscription/admin/list", { cache: "no-store" });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || "Could not load subscriptions");
-      renderAdminSubscriptionsList(data.subscriptions || []);
-    } catch (err) {
-      listEl.innerHTML = `<p class="muted small">${err.message || "Unavailable"}</p>`;
-    }
-  }
-
-  async function adminMutateSubscription(payload, feedbackMsg = "Updated subscription") {
-    try {
-      const resp = await apiFetch("/api/subscription/admin/update", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || "Update failed");
-      renderAdminSubscriptionsList(data.subscriptions || []);
-      showToast(feedbackMsg);
-    } catch (err) {
-      showToast(err.message || "Update failed");
-    }
-  }
-
-  function renderAdminSubscriptionsList(items) {
-    const listEl = document.getElementById("subAdminList");
-    if (!listEl) return;
-    listEl.innerHTML = "";
-    for (const item of items) {
-      const card = document.createElement("div");
-      card.className = "sub-admin-card";
-
-      const top = document.createElement("div");
-      top.className = "sub-admin-top";
-      const titleBox = document.createElement("div");
-      const nameEl = document.createElement("strong");
-      nameEl.textContent = `${item.cinemaName} (${item.cinemaId})`;
-      const statusEl = document.createElement("div");
-      statusEl.className = "muted small";
-      const expLabel = item.expiresAt
-        ? new Date(item.expiresAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
-        : "Not activated";
-      statusEl.textContent = `${item.statusLabel} • Valid till: ${expLabel}`;
-      titleBox.append(nameEl, statusEl);
-
-      const toggleWrap = document.createElement("label");
-      toggleWrap.className = "checkbox-label small";
-      const toggleCb = document.createElement("input");
-      toggleCb.type = "checkbox";
-      toggleCb.checked = Boolean(item.enabled);
-      toggleCb.addEventListener("change", () => {
-        adminMutateSubscription(
-          { cinemaId: item.cinemaId, enabled: toggleCb.checked },
-          `${item.cinemaName}: unlock flag ${toggleCb.checked ? "ON" : "OFF"}`
-        );
-      });
-      const toggleTxt = document.createElement("span");
-      toggleTxt.textContent = item.enabled ? "Unlock Flag: ON" : "Unlock Flag: OFF";
-      toggleWrap.append(toggleCb, toggleTxt);
-      top.append(titleBox, toggleWrap);
-
-      const controls = document.createElement("div");
-      controls.className = "sub-admin-controls";
-      const priceInput = document.createElement("input");
-      priceInput.type = "number";
-      priceInput.className = "input input-sm";
-      priceInput.style.width = "88px";
-      priceInput.value = String(item.amountInr || 499);
-      priceInput.title = "Monthly rate in INR";
-
-      const savePriceBtn = document.createElement("button");
-      savePriceBtn.type = "button";
-      savePriceBtn.className = "btn btn-ghost btn-xs";
-      savePriceBtn.textContent = "Set ₹";
-      savePriceBtn.addEventListener("click", () => {
-        adminMutateSubscription(
-          { cinemaId: item.cinemaId, amountInr: Number(priceInput.value) || 499 },
-          `Updated monthly rate for ${item.cinemaName}`
-        );
-      });
-
-      const add30Btn = document.createElement("button");
-      add30Btn.type = "button";
-      add30Btn.className = "btn btn-primary btn-xs";
-      add30Btn.textContent = "+30 Days & Unlock";
-      add30Btn.addEventListener("click", () => {
-        adminMutateSubscription(
-          { cinemaId: item.cinemaId, enabled: true, extendDays: 30 },
-          `Extended ${item.cinemaName} by 30 days`
-        );
-      });
-
-      const expireBtn = document.createElement("button");
-      expireBtn.type = "button";
-      expireBtn.className = "btn btn-ghost btn-xs";
-      expireBtn.textContent = "Lock / Expire";
-      expireBtn.addEventListener("click", () => {
-        adminMutateSubscription(
-          { cinemaId: item.cinemaId, enabled: false },
-          `Locked ${item.cinemaName}`
-        );
-      });
-
-      controls.append(priceInput, savePriceBtn, add30Btn, expireBtn);
-      card.append(top, controls);
-
-      const pendingUtrs = (item.recentPayments || []).filter((p) => p.status === "pending");
-      for (const p of pendingUtrs) {
-        const payRow = document.createElement("div");
-        payRow.className = "sub-recent-item";
-        const info = document.createElement("span");
-        info.textContent = `Pending ${p.provider}: UTR ${p.utr} • ₹${p.amountInr} (${p.days}d)`;
-        const actions = document.createElement("div");
-        actions.className = "inline-actions";
-
-        const approveBtn = document.createElement("button");
-        approveBtn.type = "button";
-        approveBtn.className = "btn btn-primary btn-xs";
-        approveBtn.textContent = "Approve";
-        approveBtn.addEventListener("click", () => {
-          adminMutateSubscription(
-            { cinemaId: item.cinemaId, approvePaymentId: p.id },
-            `Approved UTR ${p.utr} (+${p.days} days)`
-          );
-        });
-
-        const rejectBtn = document.createElement("button");
-        rejectBtn.type = "button";
-        rejectBtn.className = "btn btn-ghost btn-xs";
-        rejectBtn.textContent = "Reject";
-        rejectBtn.addEventListener("click", () => {
-          adminMutateSubscription(
-            { cinemaId: item.cinemaId, rejectPaymentId: p.id },
-            `Rejected UTR ${p.utr}`
-          );
-        });
-
-        actions.append(approveBtn, rejectBtn);
-        payRow.append(info, actions);
-        card.appendChild(payRow);
-      }
-
-      listEl.appendChild(card);
-    }
-  }
-
   if (btnSubscriptionAdminEl) {
     btnSubscriptionAdminEl.addEventListener("click", () => {
-      openModal("subAdminModal");
-      loadAdminSubscriptions();
+      window.open("/admin/subscriptions", "_blank", "noopener") || (window.location.href = "/admin/subscriptions");
     });
   }
 
