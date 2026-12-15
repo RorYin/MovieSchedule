@@ -92,17 +92,107 @@ def get_subscription_sync_secret() -> str:
     return (os.environ.get("SUBSCRIPTION_SYNC_SECRET") or "").strip()
 
 
-def get_default_plan_config() -> tuple[int, int]:
-    """Return (default_price_inr, default_days) from environment."""
+def get_default_plan_config() -> tuple[int, int, int]:
+    """Return (default_price_inr, default_days, default_trial_days) from environment."""
     try:
-        price = max(1, int(float(os.environ.get("SUBSCRIPTION_DEFAULT_PRICE_INR") or "499")))
+        price = max(1, int(float(os.environ.get("SUBSCRIPTION_DEFAULT_PRICE_INR") or "999")))
     except ValueError:
-        price = 499
+        price = 999
     try:
-        days = max(1, int(os.environ.get("SUBSCRIPTION_DEFAULT_DAYS") or "30"))
+        days = max(1, int(os.environ.get("SUBSCRIPTION_DEFAULT_DAYS") or "28"))
     except ValueError:
-        days = 30
-    return price, days
+        days = 28
+    try:
+        trial_days = max(1, int(os.environ.get("SUBSCRIPTION_DEFAULT_TRIAL_DAYS") or "15"))
+    except ValueError:
+        trial_days = 15
+    return price, days, trial_days
+
+
+def get_payment_contact_config() -> tuple[str, str, str]:
+    """Return (upi_vpa, upi_payee_name, whatsapp_number) from environment."""
+    vpa = (os.environ.get("UPI_VPA") or "dhanushn21@ybl").strip() or "dhanushn21@ybl"
+    payee = (os.environ.get("UPI_PAYEE_NAME") or "CineSchedule Studio").strip() or "CineSchedule Studio"
+    wa_raw = (os.environ.get("SUBSCRIPTION_WHATSAPP_NUMBER") or "+918073291974").strip() or "+918073291974"
+    return vpa, payee, wa_raw
+
+
+def build_upi_intent_url(
+    cinema_id: str,
+    cinema_name: str,
+    amount_inr: int | float,
+    plan_days: int,
+    vpa: str,
+    payee_name: str,
+) -> str:
+    """Build an NPCI-compliant upi://pay deep link for scanning or UPI app launch."""
+    params = {
+        "pa": vpa,
+        "pn": payee_name,
+        "am": f"{float(amount_inr):.2f}",
+        "cu": "INR",
+        "tn": f"CineSchedule {cinema_name or cinema_id} {plan_days}d",
+    }
+    return f"upi://pay?{urllib.parse.urlencode(params)}"
+
+
+def build_whatsapp_extend_url(
+    whatsapp_number: str,
+    cinema_id: str,
+    cinema_name: str,
+    amount_inr: int | float,
+    plan_days: int,
+    remaining_days: int,
+    is_trial: bool,
+) -> str:
+    """Build a direct WhatsApp wa.me link prefilled with cinema renewal details."""
+    digits = "".join(ch for ch in whatsapp_number if ch.isdigit())
+    status_word = "trial" if is_trial else "subscription"
+    msg = (
+        f"Hi! I want to extend the CineSchedule Studio {status_word} for "
+        f"{cinema_name or cinema_id} ({cinema_id}). "
+        f"Current remaining days: {remaining_days}. "
+        f"Paying ₹{int(amount_inr)} for {plan_days} days — sharing my payment screenshot for manual verification."
+    )
+    return f"https://wa.me/{digits}?text={urllib.parse.quote(msg)}"
+
+
+def _attach_payment_and_contact_meta(sub: dict[str, Any]) -> dict[str, Any]:
+    default_price, default_days, default_trial_days = get_default_plan_config()
+    vpa, payee_name, wa_number = get_payment_contact_config()
+    cid = str(sub.get("cinemaId") or "")
+    cname = str(sub.get("cinemaName") or cid)
+    amount_inr = int(sub.get("amountInr") or default_price)
+    plan_days = int(sub.get("planDays") or default_days)
+    trial_days = int(sub.get("trialDays") or default_trial_days)
+    remaining_days = int(sub.get("remainingDays") or 0)
+    is_trial = bool(sub.get("isTrial", False))
+
+    upi_uri = build_upi_intent_url(cid, cname, amount_inr, plan_days, vpa, payee_name)
+    try:
+        qr_matrix = build_qr_matrix(upi_uri)["matrix"]
+    except ValueError:
+        qr_matrix = []
+
+    sub["amountInr"] = amount_inr
+    sub["planDays"] = plan_days
+    sub["trialDays"] = trial_days
+    sub["isTrial"] = is_trial
+    sub["upiVpa"] = vpa
+    sub["upiPayeeName"] = payee_name
+    sub["upiUri"] = upi_uri
+    sub["qrMatrix"] = qr_matrix
+    sub["whatsappNumber"] = wa_number
+    sub["whatsappUrl"] = build_whatsapp_extend_url(
+        wa_number,
+        cid,
+        cname,
+        amount_inr,
+        plan_days,
+        remaining_days,
+        is_trial,
+    )
+    return sub
 
 
 def _urlopen_with_cert(req: urllib.request.Request, timeout: float = 10.0):
@@ -174,13 +264,16 @@ def ensure_subscriptions_store_seeded(
 ) -> dict[str, dict[str, Any]]:
     """Ensure every registered cinema exists cleanly inside subscriptions.json."""
     store = read_subscriptions_store(sub_path)
-    default_price, _ = get_default_plan_config()
+    default_price, default_days, default_trial_days = get_default_plan_config()
     changed = False
     for cid in cinema_registry:
         if cid not in store:
             store[cid] = {
                 "cinemaId": cid,
                 "enabled": False,
+                "isTrial": False,
+                "trialDays": default_trial_days,
+                "planDays": default_days,
                 "expiresAt": None,
                 "remainingDays": 0,
                 "amountInr": default_price,
@@ -208,13 +301,14 @@ def evaluate_subscription(
     sub_path: Path,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Compute active status and remaining days for a cinema."""
+    """Compute active status, trial flag, and remaining days for a cinema."""
     current = now or _utc_now()
     store = read_subscriptions_store(sub_path)
-    default_price, _ = get_default_plan_config()
+    default_price, default_days, default_trial_days = get_default_plan_config()
     rec = store.get(cinema_id) or {}
 
     enabled = bool(rec.get("enabled", False))
+    is_trial = bool(rec.get("isTrial", False))
     expires_raw = str(rec.get("expiresAt") or "").strip() or None
     expires_dt = _parse_iso_dt(expires_raw)
 
@@ -222,37 +316,52 @@ def evaluate_subscription(
         amount_inr = max(1, int(float(rec.get("amountInr") or default_price)))
     except (TypeError, ValueError):
         amount_inr = default_price
+    try:
+        plan_days = max(1, int(rec.get("planDays") or default_days))
+    except (TypeError, ValueError):
+        plan_days = default_days
+    try:
+        trial_days = max(1, int(rec.get("trialDays") or default_trial_days))
+    except (TypeError, ValueError):
+        trial_days = default_trial_days
 
     remaining_seconds, remaining_days = _compute_remaining(expires_dt, current)
     unlocked = bool(enabled and remaining_seconds > 0)
 
-    if unlocked:
+    if unlocked and is_trial:
+        status_label = f"Trial Active ({remaining_days} day{'s' if remaining_days != 1 else ''} left)"
+    elif unlocked:
         status_label = f"Active ({remaining_days} day{'s' if remaining_days != 1 else ''} left)"
     elif enabled and expires_dt is not None:
-        status_label = "Expired"
+        status_label = "Trial Expired" if is_trial else "Subscription Expired"
     elif enabled:
         status_label = "0 Days Left"
     elif remaining_seconds > 0:
         status_label = "Disabled by Admin"
     else:
-        status_label = "Subscription Inactive"
+        status_label = "Trial Expired" if is_trial else "Subscription Inactive"
 
-    return {
-        "cinemaId": cinema_id,
-        "cinemaName": cinema_name or cinema_id,
-        "enforced": is_subscription_enforced(),
-        "unlocked": unlocked,
-        "enabled": enabled,
-        "expiresAt": _format_iso_utc(expires_dt) if expires_dt else None,
-        "remainingDays": remaining_days,
-        "remainingSeconds": remaining_seconds,
-        "amountInr": amount_inr,
-        "note": str(rec.get("note") or ""),
-        "updatedAt": str(rec.get("updatedAt") or ""),
-        "statusLabel": status_label,
-        "source": "authority",
-        "reachable": True,
-    }
+    return _attach_payment_and_contact_meta(
+        {
+            "cinemaId": cinema_id,
+            "cinemaName": cinema_name or cinema_id,
+            "enforced": is_subscription_enforced(),
+            "unlocked": unlocked,
+            "enabled": enabled,
+            "isTrial": is_trial,
+            "trialDays": trial_days,
+            "planDays": plan_days,
+            "expiresAt": _format_iso_utc(expires_dt) if expires_dt else None,
+            "remainingDays": remaining_days,
+            "remainingSeconds": remaining_seconds,
+            "amountInr": amount_inr,
+            "note": str(rec.get("note") or ""),
+            "updatedAt": str(rec.get("updatedAt") or ""),
+            "statusLabel": status_label,
+            "source": "authority",
+            "reachable": True,
+        }
+    )
 
 
 def admin_update_subscription(
@@ -264,18 +373,25 @@ def admin_update_subscription(
     extend_days: int | None = None,
     set_expires_at: str | None = None,
     amount_inr: int | None = None,
+    plan_days: int | None = None,
+    is_trial: bool | None = None,
+    trial_days: int | None = None,
+    start_trial: bool = False,
     note: str | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Manually change unlock flag, exact remaining days, expiry date, or amount for a cinema."""
+    """Manually change unlock flag, trial period, exact remaining days, expiry date, or amount."""
     current = now or _utc_now()
     store = read_subscriptions_store(sub_path)
-    default_price, _ = get_default_plan_config()
+    default_price, default_days, default_trial_days = get_default_plan_config()
     rec = dict(
         store.get(cinema_id)
         or {
             "cinemaId": cinema_id,
             "enabled": False,
+            "isTrial": False,
+            "trialDays": default_trial_days,
+            "planDays": default_days,
             "expiresAt": None,
             "remainingDays": 0,
             "amountInr": default_price,
@@ -285,6 +401,10 @@ def admin_update_subscription(
 
     if amount_inr is not None:
         rec["amountInr"] = max(1, int(amount_inr))
+    if plan_days is not None:
+        rec["planDays"] = max(1, int(plan_days))
+    if trial_days is not None:
+        rec["trialDays"] = max(1, int(trial_days))
     if note is not None:
         rec["note"] = str(note).strip()
 
@@ -297,6 +417,14 @@ def admin_update_subscription(
             rec["expiresAt"] = _format_iso_utc(parsed_exp)
         else:
             rec["expiresAt"] = None
+
+    if start_trial:
+        t_days = max(1, int(trial_days or rec.get("trialDays") or default_trial_days))
+        rec["trialDays"] = t_days
+        rec["isTrial"] = True
+        rec["expiresAt"] = _format_iso_utc(current + timedelta(days=t_days))
+        if enabled is None:
+            rec["enabled"] = True
 
     if remaining_days is not None:
         days_val = int(remaining_days)
@@ -313,8 +441,13 @@ def admin_update_subscription(
         cur_exp = _parse_iso_dt(rec.get("expiresAt"))
         base = cur_exp if (cur_exp is not None and cur_exp > current) else current
         rec["expiresAt"] = _format_iso_utc(base + timedelta(days=int(extend_days)))
+        if is_trial is None:
+            rec["isTrial"] = False
         if enabled is None:
             rec["enabled"] = True
+
+    if is_trial is not None:
+        rec["isTrial"] = bool(is_trial)
 
     if enabled is not None:
         rec["enabled"] = bool(enabled)
@@ -322,6 +455,8 @@ def admin_update_subscription(
     _, computed_days = _compute_remaining(_parse_iso_dt(rec.get("expiresAt")), current)
     rec["cinemaId"] = cinema_id
     rec["remainingDays"] = computed_days
+    rec.setdefault("planDays", default_days)
+    rec.setdefault("trialDays", default_trial_days)
     rec["updatedAt"] = _format_iso_utc(current)
 
     store[cinema_id] = rec
@@ -360,7 +495,7 @@ def save_raw_subscriptions_json(
 
     current = now or _utc_now()
     existing_store = ensure_subscriptions_store_seeded(cinema_registry, sub_path)
-    default_price, _ = get_default_plan_config()
+    default_price, default_days, default_trial_days = get_default_plan_config()
     new_store: dict[str, dict[str, Any]] = {}
 
     for cid, rec in raw_data.items():
@@ -371,6 +506,7 @@ def save_raw_subscriptions_json(
 
         prev = existing_store.get(cid) or {}
         enabled = bool(rec.get("enabled", prev.get("enabled", False)))
+        is_trial = bool(rec.get("isTrial", prev.get("isTrial", False)))
 
         raw_exp = str(rec.get("expiresAt") or "").strip() or None
         prev_exp = str(prev.get("expiresAt") or "").strip() or None
@@ -399,10 +535,21 @@ def save_raw_subscriptions_json(
             amt = max(1, int(float(rec.get("amountInr") or prev.get("amountInr") or default_price)))
         except (TypeError, ValueError):
             amt = default_price
+        try:
+            p_days = max(1, int(rec.get("planDays") or prev.get("planDays") or default_days))
+        except (TypeError, ValueError):
+            p_days = default_days
+        try:
+            t_days = max(1, int(rec.get("trialDays") or prev.get("trialDays") or default_trial_days))
+        except (TypeError, ValueError):
+            t_days = default_trial_days
 
         new_store[cid] = {
             "cinemaId": cid,
             "enabled": enabled,
+            "isTrial": is_trial,
+            "trialDays": t_days,
+            "planDays": p_days,
             "expiresAt": _format_iso_utc(exp_dt) if exp_dt else None,
             "remainingDays": computed_days,
             "amountInr": amt,
@@ -472,7 +619,7 @@ def fetch_remote_subscription_status(
         if now_mono - cached_at <= REMOTE_CHECK_CACHE_TTL_SECONDS:
             return dict(cached_payload)
 
-    default_price, _ = get_default_plan_config()
+    default_price, default_days, default_trial_days = get_default_plan_config()
     try:
         qs = urllib.parse.urlencode({"cinema": cinema_id})
         payload = remote_request_json(
@@ -488,27 +635,37 @@ def fetch_remote_subscription_status(
         normalized["enforced"] = is_subscription_enforced()
         normalized["unlocked"] = bool(normalized.get("unlocked"))
         normalized["enabled"] = bool(normalized.get("enabled"))
+        normalized["isTrial"] = bool(normalized.get("isTrial", False))
+        normalized["trialDays"] = int(normalized.get("trialDays") or default_trial_days)
+        normalized["planDays"] = int(normalized.get("planDays") or default_days)
         normalized["remainingDays"] = int(normalized.get("remainingDays") or 0)
+        normalized["amountInr"] = int(normalized.get("amountInr") or default_price)
         normalized["source"] = "remote"
         normalized["reachable"] = True
+        _attach_payment_and_contact_meta(normalized)
         _REMOTE_CACHE[cinema_id] = (now_mono, dict(normalized))
         return normalized
     except (urllib.error.HTTPError, urllib.error.URLError, ValueError, OSError, TimeoutError) as exc:
-        return {
-            "cinemaId": cinema_id,
-            "cinemaName": cinema_name or cinema_id,
-            "enforced": is_subscription_enforced(),
-            "unlocked": False,
-            "enabled": False,
-            "expiresAt": None,
-            "remainingDays": 0,
-            "remainingSeconds": 0,
-            "amountInr": default_price,
-            "statusLabel": "Verification Server Unreachable",
-            "error": f"Could not verify subscription with PythonAnywhere server: {exc}",
-            "source": "remote",
-            "reachable": False,
-        }
+        return _attach_payment_and_contact_meta(
+            {
+                "cinemaId": cinema_id,
+                "cinemaName": cinema_name or cinema_id,
+                "enforced": is_subscription_enforced(),
+                "unlocked": False,
+                "enabled": False,
+                "isTrial": False,
+                "trialDays": default_trial_days,
+                "planDays": default_days,
+                "expiresAt": None,
+                "remainingDays": 0,
+                "remainingSeconds": 0,
+                "amountInr": default_price,
+                "statusLabel": "Verification Server Unreachable",
+                "error": f"Could not verify subscription with PythonAnywhere server: {exc}",
+                "source": "remote",
+                "reachable": False,
+            }
+        )
 
 
 # --- Pure-Python ISO/IEC 18004 QR Matrix Encoder (EC Level M, Versions 1-10) ---

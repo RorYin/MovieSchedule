@@ -1830,11 +1830,21 @@ def dispatch_request(
                     HTTPStatus.FORBIDDEN,
                 )
             json_data = subscriptions.export_synced_subscriptions_json(get_cinema_registry(), SUBSCRIPTIONS_PATH)
+            default_price, default_days, default_trial_days = subscriptions.get_default_plan_config()
+            upi_vpa, upi_payee, wa_number = subscriptions.get_payment_contact_config()
             return _json_response(
                 {
                     "enforced": subscriptions.is_subscription_enforced(),
                     "subscriptions": list_all_cinema_subscriptions(),
                     "rawJson": json_data,
+                    "defaults": {
+                        "priceInr": default_price,
+                        "planDays": default_days,
+                        "trialDays": default_trial_days,
+                        "upiVpa": upi_vpa,
+                        "upiPayeeName": upi_payee,
+                        "whatsappNumber": wa_number,
+                    },
                 }
             )
 
@@ -2014,6 +2024,10 @@ def dispatch_request(
                     extend_days=int(body["extendDays"]) if body.get("extendDays") else None,
                     set_expires_at=body.get("setExpiresAt"),
                     amount_inr=int(body["amountInr"]) if body.get("amountInr") is not None else None,
+                    plan_days=int(body["planDays"]) if body.get("planDays") is not None else None,
+                    is_trial=bool(body["isTrial"]) if "isTrial" in body else None,
+                    trial_days=int(body["trialDays"]) if body.get("trialDays") is not None else None,
+                    start_trial=bool(body.get("startTrial")),
                     note=body.get("note"),
                 )
                 return _json_response(

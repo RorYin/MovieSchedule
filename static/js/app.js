@@ -3848,13 +3848,22 @@
   const subGateOverlayEl = document.getElementById("subGateOverlay");
   const subStatusBannerEl = document.getElementById("subStatusBanner");
   const subStatusLabelEl = document.getElementById("subStatusLabel");
+  const subTrialBadgeEl = document.getElementById("subTrialBadge");
   const subExpiryLineEl = document.getElementById("subExpiryLine");
   const subGateCinemaLabelEl = document.getElementById("subGateCinemaLabel");
-  const subLockedMessageEl = document.getElementById("subLockedMessage");
+  const subPlanPriceEl = document.getElementById("subPlanPrice");
+  const subQrWrapEl = document.getElementById("subQrWrap");
+  const subGateQrCanvasEl = document.getElementById("subGateQrCanvas");
+  const subGateUpiVpaTextEl = document.getElementById("subGateUpiVpaText");
+  const btnSubCopyVpaEl = document.getElementById("btnSubCopyVpa");
+  const btnSubPayUpiAppEl = document.getElementById("btnSubPayUpiApp");
+  const btnSubWhatsAppEl = document.getElementById("btnSubWhatsApp");
   const subGateNoticeEl = document.getElementById("subGateNotice");
   const btnCloseSubGateEl = document.getElementById("btnCloseSubGate");
   const btnRefreshSubGateEl = document.getElementById("btnRefreshSubGate");
   const btnSubLogoutEl = document.getElementById("btnSubLogout");
+  const topSubPillEl = document.getElementById("topSubscriptionPill");
+  const topSubPillTextEl = document.getElementById("topSubPillText");
   const btnSubscriptionStatusEl = document.getElementById("btnSubscriptionStatus");
   const subMenuTextEl = document.getElementById("subMenuText");
   const btnSubscriptionAdminEl = document.getElementById("btnSubscriptionAdmin");
@@ -3871,18 +3880,62 @@
     if (subGateOverlayEl) subGateOverlayEl.classList.add("hidden");
   }
 
+  function drawQrMatrixOnCanvas(canvasEl, matrix) {
+    if (!canvasEl || !Array.isArray(matrix) || !matrix.length) return false;
+    const ctx = canvasEl.getContext("2d");
+    const sizePx = canvasEl.width;
+    const n = matrix.length;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, sizePx, sizePx);
+    const pad = 10;
+    const modPx = Math.floor((sizePx - pad * 2) / n);
+    const offset = Math.round((sizePx - modPx * n) / 2);
+    ctx.fillStyle = "#0b0e17";
+    for (let r = 0; r < n; r += 1) {
+      for (let c = 0; c < n; c += 1) {
+        if (matrix[r][c]) {
+          ctx.fillRect(offset + c * modPx, offset + r * modPx, modPx, modPx);
+        }
+      }
+    }
+    return true;
+  }
+
   function updateSubscriptionMenuBadge(authData, sub) {
     if (btnSubscriptionAdminEl) {
       const canAdmin = authData?.scope === "*" && !authData?.isRemoteSubscriptionClient;
       btnSubscriptionAdminEl.classList.toggle("hidden", !canAdmin);
     }
+    const hasCinemaSub = Boolean(authData?.scope && authData.scope !== "*" && sub);
+    const days = Number(sub?.remainingDays || 0);
+    const labelText = !sub
+      ? "Subscription"
+      : sub.unlocked
+        ? sub.isTrial
+          ? `Trial: ${days}d left`
+          : `${days}d left`
+        : "Locked";
+
     if (btnSubscriptionStatusEl) {
-      const hasCinemaSub = Boolean(authData?.scope && authData.scope !== "*" && sub);
       btnSubscriptionStatusEl.classList.toggle("hidden", !hasCinemaSub);
       if (hasCinemaSub && subMenuTextEl) {
         subMenuTextEl.textContent = sub.unlocked
-          ? `Subscription (${sub.remainingDays}d left)`
+          ? `${sub.isTrial ? "Trial" : "Active"} (${days}d left)`
           : "Subscription (Locked)";
+      }
+    }
+    if (topSubPillEl && topSubPillTextEl) {
+      topSubPillEl.classList.toggle("hidden", !hasCinemaSub);
+      if (hasCinemaSub) {
+        topSubPillTextEl.textContent = sub.isTrial ? `🎁 ${labelText}` : `⏳ ${labelText}`;
+        topSubPillEl.classList.remove("is-trial", "is-warn", "is-locked");
+        if (!sub.unlocked) {
+          topSubPillEl.classList.add("is-locked");
+        } else if (days <= 5) {
+          topSubPillEl.classList.add("is-warn");
+        } else if (sub.isTrial) {
+          topSubPillEl.classList.add("is-trial");
+        }
       }
     }
   }
@@ -3902,15 +3955,18 @@
     if (btnSubLogoutEl) {
       btnSubLogoutEl.classList.toggle("hidden", !lockedMode);
     }
-    if (subLockedMessageEl) {
-      subLockedMessageEl.classList.toggle("hidden", Boolean(sub.unlocked));
-    }
 
     if (subGateCinemaLabelEl) {
       subGateCinemaLabelEl.textContent = `${sub.cinemaName || cinemaCtx?.name || "Cinema"} • Endpoint Access`;
     }
     if (subStatusLabelEl) {
       subStatusLabelEl.textContent = sub.statusLabel || (sub.unlocked ? "Active" : "Locked");
+    }
+    if (subTrialBadgeEl) {
+      subTrialBadgeEl.classList.toggle("hidden", !sub.isTrial);
+      if (sub.isTrial) {
+        subTrialBadgeEl.textContent = `TRIAL (${sub.trialDays || 15} DAYS)`;
+      }
     }
     if (subStatusBannerEl) {
       subStatusBannerEl.classList.toggle("is-active", Boolean(sub.unlocked));
@@ -3931,6 +3987,24 @@
       } else {
         subExpiryLineEl.textContent = "Subscription not activated yet.";
       }
+    }
+    if (subPlanPriceEl) {
+      subPlanPriceEl.textContent = `₹${sub.amountInr || 999} / ${sub.planDays || 28} days`;
+    }
+    if (subQrWrapEl) {
+      const drew = drawQrMatrixOnCanvas(subGateQrCanvasEl, sub.qrMatrix);
+      subQrWrapEl.classList.toggle("hidden", !drew && !sub.upiVpa);
+    }
+    if (subGateUpiVpaTextEl) {
+      subGateUpiVpaTextEl.textContent = sub.upiVpa || "dhanushn21@ybl";
+    }
+    if (btnSubPayUpiAppEl) {
+      btnSubPayUpiAppEl.href = sub.upiUri || "#";
+      btnSubPayUpiAppEl.textContent = `Pay ₹${sub.amountInr || 999} via UPI App`;
+      btnSubPayUpiAppEl.classList.toggle("hidden", !sub.upiUri);
+    }
+    if (btnSubWhatsAppEl) {
+      btnSubWhatsAppEl.href = sub.whatsappUrl || "https://wa.me/918073291974";
     }
     subGateOverlayEl.classList.remove("hidden");
   }
@@ -3982,6 +4056,17 @@
   if (btnCloseSubGateEl) {
     btnCloseSubGateEl.addEventListener("click", () => hideSubscriptionGate());
   }
+  if (btnSubCopyVpaEl) {
+    btnSubCopyVpaEl.addEventListener("click", async () => {
+      const vpa = latestSubscriptionState?.upiVpa || "dhanushn21@ybl";
+      try {
+        await navigator.clipboard.writeText(vpa);
+        showToast(`Copied UPI ID: ${vpa}`);
+      } catch (_) {
+        showSubGateNotice(`UPI ID: ${vpa}`);
+      }
+    });
+  }
   if (btnRefreshSubGateEl) {
     btnRefreshSubGateEl.addEventListener("click", () => refreshActiveSubscriptionStatus({ showToastFeedback: true }));
   }
@@ -3998,13 +4083,17 @@
       showLockGate();
     });
   }
+  function openSubscriptionStatusDialog() {
+    if (latestSubscriptionState) {
+      renderSubscriptionGate(latestSubscriptionState, { lockedMode: false });
+    }
+    refreshActiveSubscriptionStatus({ showToastFeedback: false });
+  }
+  if (topSubPillEl) {
+    topSubPillEl.addEventListener("click", openSubscriptionStatusDialog);
+  }
   if (btnSubscriptionStatusEl) {
-    btnSubscriptionStatusEl.addEventListener("click", () => {
-      if (latestSubscriptionState) {
-        renderSubscriptionGate(latestSubscriptionState, { lockedMode: false });
-      }
-      refreshActiveSubscriptionStatus({ showToastFeedback: false });
-    });
+    btnSubscriptionStatusEl.addEventListener("click", openSubscriptionStatusDialog);
   }
   if (btnSubscriptionAdminEl) {
     btnSubscriptionAdminEl.addEventListener("click", () => {

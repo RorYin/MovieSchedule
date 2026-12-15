@@ -38,6 +38,10 @@
           </button>
         </div>
 
+        <button id="topSubscriptionPill" class="sub-top-pill hidden" type="button" title="View subscription remaining days &amp; renewal QR">
+          <span id="topSubPillText">⏳ 28d left</span>
+        </button>
+
         <div class="dropdown" id="topMenuDropdown">
           <button id="btnTopMenu" class="btn btn-ghost btn-sm" type="button" aria-expanded="false">
             <span id="tmdbStatusDot" class="status-dot offline"></span>
@@ -1120,7 +1124,7 @@
     </div>
   </div>
 
-  <!-- Subscription Lock / Status Gate (checked after Password Protection) -->
+  <!-- Subscription Lock / Renewal & QR Dialog (checked after Password Protection) -->
   <div id="subGateOverlay" class="auth-gate-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="subGateTitle">
     <div class="auth-card sub-gate-card">
       <div class="sub-gate-head">
@@ -1130,13 +1134,41 @@
       <h2 id="subGateTitle">Cinema Subscription</h2>
       <p id="subGateCinemaLabel" class="auth-subtitle mb-8">Access Verification</p>
       <div id="subStatusBanner" class="sub-status-banner">
-        <strong id="subStatusLabel">Checking subscription...</strong>
+        <div class="sub-status-top">
+          <strong id="subStatusLabel">Checking subscription...</strong>
+          <span id="subTrialBadge" class="sub-trial-badge hidden">TRIAL PERIOD</span>
+        </div>
         <span id="subExpiryLine" class="muted small"></span>
       </div>
 
-      <p id="subLockedMessage" class="muted small">
-        Contact the CineSchedule administrator to renew or extend remaining days on PythonAnywhere.
-      </p>
+      <div class="sub-payment-box">
+        <div class="sub-plan-line">
+          <span class="muted small">Extend Subscription</span>
+          <strong id="subPlanPrice">₹999 / 28 days</strong>
+        </div>
+
+        <div id="subQrWrap" class="sub-qr-wrap hidden">
+          <div class="sub-qr-frame">
+            <canvas id="subGateQrCanvas" width="210" height="210"></canvas>
+          </div>
+          <div class="sub-vpa-row">
+            <span class="muted small">UPI ID: <strong id="subGateUpiVpaText">dhanushn21@ybl</strong></span>
+            <button id="btnSubCopyVpa" class="btn btn-ghost btn-xs" type="button">Copy UPI</button>
+          </div>
+          <a id="btnSubPayUpiApp" class="btn btn-secondary btn-sm" href="#">
+            Pay ₹999 via UPI App
+          </a>
+        </div>
+
+        <p id="subShareHint" class="muted small" style="margin: 0;">
+          Scan QR to pay and <strong>share the payment screenshot on WhatsApp</strong> to get verified manually.
+        </p>
+
+        <a id="btnSubWhatsApp" class="btn btn-whatsapp btn-lg" href="https://wa.me/918073291974" target="_blank" rel="noopener">
+          💬 Share Screenshot on WhatsApp (+91 80732 91974)
+        </a>
+      </div>
+
       <p id="subGateNotice" class="feedback-msg hidden"></p>
 
       <div class="sub-gate-actions">

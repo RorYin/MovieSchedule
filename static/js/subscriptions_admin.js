@@ -98,13 +98,41 @@
       nameEl.textContent = item.cinemaName;
       const pill = document.createElement("span");
       pill.className = item.unlocked ? "cinema-pill-active" : "cinema-pill-locked";
-      pill.textContent = item.unlocked ? `${item.remainingDays}d left` : item.statusLabel;
+      pill.textContent = item.unlocked
+        ? `${item.isTrial ? "Trial • " : ""}${item.remainingDays}d left`
+        : item.statusLabel;
       titleRow.append(nameEl, pill);
+      if (item.isTrial) {
+        const trialTag = document.createElement("span");
+        trialTag.className = "sub-trial-badge";
+        trialTag.textContent = `TRIAL (${item.trialDays || 15}d)`;
+        titleRow.appendChild(trialTag);
+      }
 
       const metaLine = document.createElement("div");
       metaLine.className = "muted small";
-      metaLine.textContent = `ID: ${item.cinemaId} • Expires: ${formatExpiry(item.expiresAt)}`;
+      metaLine.textContent = `ID: ${item.cinemaId} • Plan: ₹${item.amountInr || 999}/${item.planDays || 28}d • Expires: ${formatExpiry(item.expiresAt)}`;
       titleWrap.append(titleRow, metaLine);
+
+      const flagsWrap = document.createElement("div");
+      flagsWrap.style.display = "flex";
+      flagsWrap.style.alignItems = "center";
+      flagsWrap.style.gap = "12px";
+
+      const trialToggleLabel = document.createElement("label");
+      trialToggleLabel.className = "checkbox-label small";
+      const trialCb = document.createElement("input");
+      trialCb.type = "checkbox";
+      trialCb.checked = Boolean(item.isTrial);
+      trialCb.addEventListener("change", () => {
+        mutateCinema(
+          { cinemaId: item.cinemaId, isTrial: trialCb.checked },
+          `${item.cinemaName}: trial mode ${trialCb.checked ? "ON" : "OFF"}`
+        );
+      });
+      const trialText = document.createElement("span");
+      trialText.textContent = "Trial Period";
+      trialToggleLabel.append(trialCb, trialText);
 
       const toggleLabel = document.createElement("label");
       toggleLabel.className = "checkbox-label small";
@@ -121,7 +149,8 @@
       toggleText.textContent = item.enabled ? "Unlocked" : "Locked";
       toggleLabel.append(toggleCb, toggleText);
 
-      top.append(titleWrap, toggleLabel);
+      flagsWrap.append(trialToggleLabel, toggleLabel);
+      top.append(titleWrap, flagsWrap);
 
       const controls = document.createElement("div");
       controls.className = "sub-admin-controls";
@@ -130,9 +159,9 @@
       daysInput.type = "number";
       daysInput.min = "0";
       daysInput.className = "input input-sm";
-      daysInput.style.width = "84px";
+      daysInput.style.width = "76px";
       daysInput.value = String(item.remainingDays || 0);
-      daysInput.title = "Set remaining days";
+      daysInput.title = "Set exact remaining days";
 
       const setDaysBtn = document.createElement("button");
       setDaysBtn.type = "button";
@@ -146,14 +175,35 @@
         );
       });
 
-      const add30Btn = document.createElement("button");
-      add30Btn.type = "button";
-      add30Btn.className = "btn btn-secondary btn-xs";
-      add30Btn.textContent = "+30 Days";
-      add30Btn.addEventListener("click", () => {
+      const add28Btn = document.createElement("button");
+      add28Btn.type = "button";
+      add28Btn.className = "btn btn-secondary btn-xs";
+      add28Btn.textContent = `+${item.planDays || 28}d Paid`;
+      add28Btn.addEventListener("click", () => {
+        const pDays = Number(item.planDays) || 28;
         mutateCinema(
-          { cinemaId: item.cinemaId, extendDays: 30, enabled: true },
-          `${item.cinemaName}: extended +30 days`
+          { cinemaId: item.cinemaId, extendDays: pDays, isTrial: false, enabled: true },
+          `${item.cinemaName}: extended +${pDays} days`
+        );
+      });
+
+      const trialDaysInput = document.createElement("input");
+      trialDaysInput.type = "number";
+      trialDaysInput.min = "1";
+      trialDaysInput.className = "input input-sm";
+      trialDaysInput.style.width = "64px";
+      trialDaysInput.value = String(item.trialDays || 15);
+      trialDaysInput.title = "Trial days (default 15)";
+
+      const startTrialBtn = document.createElement("button");
+      startTrialBtn.type = "button";
+      startTrialBtn.className = "btn btn-ghost btn-xs";
+      startTrialBtn.textContent = "🎁 Start Trial";
+      startTrialBtn.addEventListener("click", () => {
+        const td = Math.max(1, Number(trialDaysInput.value) || 15);
+        mutateCinema(
+          { cinemaId: item.cinemaId, startTrial: true, trialDays: td },
+          `${item.cinemaName}: started ${td}-day trial`
         );
       });
 
@@ -161,9 +211,9 @@
       priceInput.type = "number";
       priceInput.min = "1";
       priceInput.className = "input input-sm";
-      priceInput.style.width = "82px";
-      priceInput.value = String(item.amountInr || 499);
-      priceInput.title = "Monthly amount (INR)";
+      priceInput.style.width = "76px";
+      priceInput.value = String(item.amountInr || 999);
+      priceInput.title = "Plan amount (INR)";
 
       const setPriceBtn = document.createElement("button");
       setPriceBtn.type = "button";
@@ -171,7 +221,7 @@
       setPriceBtn.textContent = "Set ₹";
       setPriceBtn.addEventListener("click", () => {
         mutateCinema(
-          { cinemaId: item.cinemaId, amountInr: Math.max(1, Number(priceInput.value) || 499) },
+          { cinemaId: item.cinemaId, amountInr: Math.max(1, Number(priceInput.value) || 999) },
           `${item.cinemaName}: updated amount`
         );
       });
@@ -182,12 +232,22 @@
       useQrBtn.textContent = "QR Card →";
       useQrBtn.addEventListener("click", () => {
         qrCinemaSelect.value = item.cinemaId;
-        qrAmountInput.value = String(item.amountInr || 499);
+        qrAmountInput.value = String(item.amountInr || 999);
+        qrPlanLabelInput.value = `${item.planDays || 28} Days Studio Subscription`;
         scheduleCardRender();
         showToast(`Loaded ${item.cinemaName} into QR Payment Request`);
       });
 
-      controls.append(daysInput, setDaysBtn, add30Btn, priceInput, setPriceBtn, useQrBtn);
+      controls.append(
+        daysInput,
+        setDaysBtn,
+        add28Btn,
+        trialDaysInput,
+        startTrialBtn,
+        priceInput,
+        setPriceBtn,
+        useQrBtn
+      );
       card.append(top, controls);
       listEl.appendChild(card);
     }
@@ -224,6 +284,17 @@
     }
     renderCinemaCards(subscriptionsCache);
     syncCinemaSelect(subscriptionsCache);
+    if (data.defaults) {
+      if (data.defaults.upiVpa && !qrTextInput.value.trim()) {
+        qrTextInput.value = data.defaults.upiVpa;
+      }
+      if (data.defaults.priceInr) {
+        qrAmountInput.value = String(data.defaults.priceInr);
+      }
+      if (data.defaults.planDays) {
+        qrPlanLabelInput.value = `${data.defaults.planDays} Days Studio Subscription`;
+      }
+    }
     if (data.rawJson) {
       rawJsonEl.value = JSON.stringify(data.rawJson, null, 2);
     }
@@ -287,15 +358,15 @@
     const H = 1350;
     const activeCinema = subscriptionsCache.find((c) => c.cinemaId === qrCinemaSelect.value) || null;
     const cinemaName = activeCinema?.cinemaName || "Theater Client";
-    const amountVal = Math.max(1, Number(qrAmountInput.value) || activeCinema?.amountInr || 499);
-    const planLabel = (qrPlanLabelInput.value || "30 Days Studio Subscription").trim();
+    const amountVal = Math.max(1, Number(qrAmountInput.value) || activeCinema?.amountInr || 999);
+    const planLabel = (qrPlanLabelInput.value || "28 Days Studio Subscription").trim();
     const statusSub =
       (qrStatusSubInput.value || "").trim() ||
       (activeCinema
         ? activeCinema.unlocked
-          ? `${activeCinema.remainingDays} days remaining • Renew early`
+          ? `${activeCinema.isTrial ? "Trial: " : ""}${activeCinema.remainingDays} days remaining • Renew early`
           : "Access Expired / Renewal Required"
-        : "Monthly Renewal Request");
+        : "28-Day Renewal Request");
     const rawQrInput = (qrTextInput.value || "").trim();
     const footerNote = (qrFooterNoteInput.value || "").trim();
 

@@ -43,6 +43,8 @@ jobs:
           SECRET_GRAND_PASSWORD: ${{ secrets.GRAND_PASSWORD }}
           SECRET_SUBSCRIPTION_SERVER_URL: ${{ secrets.SUBSCRIPTION_SERVER_URL }}
           SECRET_SUBSCRIPTION_SYNC_SECRET: ${{ secrets.SUBSCRIPTION_SYNC_SECRET }}
+          SECRET_UPI_VPA: ${{ secrets.UPI_VPA }}
+          SECRET_SUBSCRIPTION_WHATSAPP_NUMBER: ${{ secrets.SUBSCRIPTION_WHATSAPP_NUMBER }}
         run: |
           cp app.py bookmyshow_import.py subscriptions.py android/app/src/main/python/
           rm -rf android/app/src/main/assets/webapp
@@ -61,6 +63,8 @@ jobs:
               "GRAND_PASSWORD": os.environ.get("SECRET_GRAND_PASSWORD", "").strip(),
               "SUBSCRIPTION_SERVER_URL": os.environ.get("SECRET_SUBSCRIPTION_SERVER_URL", "").strip(),
               "SUBSCRIPTION_SYNC_SECRET": os.environ.get("SECRET_SUBSCRIPTION_SYNC_SECRET", "").strip(),
+              "UPI_VPA": os.environ.get("SECRET_UPI_VPA", "").strip(),
+              "SUBSCRIPTION_WHATSAPP_NUMBER": os.environ.get("SECRET_SUBSCRIPTION_WHATSAPP_NUMBER", "").strip(),
           }
           out = []
           seen = set()

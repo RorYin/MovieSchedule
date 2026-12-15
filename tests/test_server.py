@@ -47,6 +47,8 @@ class MovieScheduleServerTests(unittest.TestCase):
         os.environ["APP_PASSWORD"] = ""
         os.environ["RAGHAVENDRA_PASSWORD"] = ""
         os.environ["GRAND_PASSWORD"] = ""
+        os.environ["SUBSCRIPTION_SERVER_URL"] = ""
+        os.environ["SUBSCRIPTION_ENFORCE"] = "0"
         cls.port = cls.server.server_address[1]
         cls.base_url = f"http://127.0.0.1:{cls.port}"
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -1400,6 +1402,11 @@ class MovieScheduleServerTests(unittest.TestCase):
             "SUBSCRIPTION_ENFORCE": "1",
             "SUBSCRIPTION_SERVER_URL": "",
             "SUBSCRIPTION_SYNC_SECRET": "sync-hmac-key",
+            "SUBSCRIPTION_DEFAULT_PRICE_INR": "999",
+            "SUBSCRIPTION_DEFAULT_DAYS": "28",
+            "SUBSCRIPTION_DEFAULT_TRIAL_DAYS": "15",
+            "UPI_VPA": "dhanushn21@ybl",
+            "SUBSCRIPTION_WHATSAPP_NUMBER": "+918073291974",
         }
 
         with (
@@ -1432,6 +1439,14 @@ class MovieScheduleServerTests(unittest.TestCase):
             self.assertTrue(login_data["authenticated"])
             self.assertFalse(login_data["subscription"]["unlocked"])
             self.assertEqual(login_data["subscription"]["remainingDays"], 0)
+            self.assertEqual(login_data["subscription"]["amountInr"], 999)
+            self.assertEqual(login_data["subscription"]["planDays"], 28)
+            self.assertEqual(login_data["subscription"]["trialDays"], 15)
+            self.assertEqual(login_data["subscription"]["upiVpa"], "dhanushn21@ybl")
+            self.assertIn("pa=dhanushn21%40ybl", login_data["subscription"]["upiUri"])
+            self.assertTrue(len(login_data["subscription"]["qrMatrix"]) >= 21)
+            self.assertEqual(login_data["subscription"]["whatsappNumber"], "+918073291974")
+            self.assertTrue(login_data["subscription"]["whatsappUrl"].startswith("https://wa.me/918073291974?text="))
             grand_cookie = hdrs.get("Set-Cookie").split(";", 1)[0]
 
             # Studio API routes block with 402 Payment Required while locked
@@ -1449,7 +1464,7 @@ class MovieScheduleServerTests(unittest.TestCase):
             )
             self.assertEqual(st, 403)
 
-            # 3. Master admin logs in (retains full access) and manually sets remainingDays = 15
+            # 3. Master admin logs in (retains full access), inspects defaults, starts 15-day Trial, and extends paid days
             st, mhdrs, _ = self._request(
                 "/api/auth/login",
                 method="POST",
@@ -1458,16 +1473,42 @@ class MovieScheduleServerTests(unittest.TestCase):
             self.assertEqual(st, 200)
             master_cookie = mhdrs.get("Set-Cookie").split(";", 1)[0]
 
+            st, _, list_body = self._request(
+                "/api/subscription/admin/list",
+                headers={"Cookie": master_cookie},
+            )
+            self.assertEqual(st, 200)
+            list_data = json.loads(list_body)
+            self.assertEqual(list_data["defaults"]["priceInr"], 999)
+            self.assertEqual(list_data["defaults"]["planDays"], 28)
+            self.assertEqual(list_data["defaults"]["trialDays"], 15)
+            self.assertEqual(list_data["defaults"]["upiVpa"], "dhanushn21@ybl")
+            self.assertEqual(list_data["defaults"]["whatsappNumber"], "+918073291974")
+
+            st, _, trial_body = self._request(
+                "/api/subscription/admin/update",
+                method="POST",
+                headers={"Cookie": master_cookie},
+                body={"cinemaId": "grand-cinemas", "startTrial": True, "trialDays": 15},
+            )
+            self.assertEqual(st, 200)
+            trial_sub = json.loads(trial_body)["subscription"]
+            self.assertTrue(trial_sub["unlocked"])
+            self.assertTrue(trial_sub["isTrial"])
+            self.assertEqual(trial_sub["remainingDays"], 15)
+            self.assertIn("Trial", trial_sub["statusLabel"])
+
             st, _, upd_body = self._request(
                 "/api/subscription/admin/update",
                 method="POST",
                 headers={"Cookie": master_cookie},
-                body={"cinemaId": "grand-cinemas", "remainingDays": 15, "enabled": True},
+                body={"cinemaId": "grand-cinemas", "remainingDays": 28, "enabled": True, "isTrial": False},
             )
             self.assertEqual(st, 200)
             upd = json.loads(upd_body)["subscription"]
             self.assertTrue(upd["unlocked"])
-            self.assertEqual(upd["remainingDays"], 15)
+            self.assertFalse(upd["isTrial"])
+            self.assertEqual(upd["remainingDays"], 28)
 
             # Grand Cinemas unlocks immediately
             st, _, _ = self._request(
@@ -1586,6 +1627,11 @@ class MovieScheduleServerTests(unittest.TestCase):
                 headers={"Cookie": rag_cookie, "X-Cinema-Scope": "raghavendra-cinemas"},
             )
             self.assertEqual(st, 200)
+
+        # 8. Frontend HTML contains top-right subscription badge, QR canvas & WhatsApp extend button
+        index_html = (app.STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        for dom_id in ("topSubscriptionPill", "topSubPillText", "subGateQrCanvas", "btnSubWhatsApp"):
+            self.assertIn(f'id="{dom_id}"', index_html)
 
 
 if __name__ == "__main__":
