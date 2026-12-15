@@ -861,7 +861,7 @@ input[type="range"] {
 
 .movie-meta-inputs {
   display: grid;
-  grid-template-columns: 98px 72px 1fr;
+  grid-template-columns: 132px 66px 1fr;
   gap: 6px;
 }
 

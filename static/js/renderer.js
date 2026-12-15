@@ -512,8 +512,9 @@ window.CineRenderer = (() => {
     const fmtUpper = fmtRaw.toUpperCase();
     const styles = [];
 
-    // When 2D is selected, show no special format tag; any other format renders its top-right badge.
-    if (fmtRaw && fmtUpper !== "2D") {
+    // When 2D is selected, show no special format tag; any other format renders if enabled.
+    const allowFormatTag = design?.showFormatTag !== false && movie?.showFormatTag !== false;
+    if (allowFormatTag && fmtRaw && fmtUpper !== "2D") {
       styles.push(buildTopRightFormatStyle(fmtUpper, design));
     }
     if (movie?.isDciFlat || movie?.isFlatRatio) {

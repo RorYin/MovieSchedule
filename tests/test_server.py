@@ -1716,6 +1716,8 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertIn("MS INFVSN 2D", index_html)
         self.assertIn("FLAT RATIO", app_js)
         self.assertIn("defaultDciFlat", index_html)
+        self.assertIn("showFormatCornerTag", index_html)
+        self.assertIn("FORMAT TAG", app_js)
         self.assertIn("formatTagBgColor", index_html)
         self.assertIn("formatTagTextColor", index_html)
         self.assertIn("buildTopRightFormatStyle", renderer_js)

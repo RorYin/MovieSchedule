@@ -240,6 +240,10 @@
                   <input id="defaultDciFlat" type="checkbox" />
                   <span>DCI-FLAT</span>
                 </label>
+                <label class="checkbox-label small">
+                  <input id="defaultShowFormatTag" type="checkbox" checked />
+                  <span>FORMAT TAG</span>
+                </label>
                 <label class="inline-select-label small">
                   <span>Show Tag</span>
                   <select id="defaultShowTag" class="select select-xs">
@@ -799,7 +803,11 @@
               </div>
 
               <div class="field">
-                <span>Top-Right Tag Color (When Non-2D Format Selected)</span>
+                <span>Top-Right Format Tag (3D / MS INFVSN / IMAX / 4DX)</span>
+                <label class="checkbox-label small mb-6">
+                  <input id="showFormatCornerTag" type="checkbox" checked />
+                  <span>Show format tag alongside FLAT RATIO</span>
+                </label>
                 <div class="field-row">
                   <label class="color-field">
                     <span>Highlight</span>

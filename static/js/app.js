@@ -137,6 +137,7 @@
         highlightPoster: true,
         showMetaBadges: true,
         showCinemaGrain: true,
+        showFormatTag: true,
         formatTagBgColor: "",
         formatTagTextColor: "",
         bgImageDataUrl: "",
@@ -642,12 +643,14 @@
     const formatEl = document.getElementById("defaultFormat");
     const langEl = document.getElementById("defaultLanguage");
     const flatEl = document.getElementById("defaultDciFlat");
+    const showFmtEl = document.getElementById("defaultShowFormatTag");
     const showTagEl = document.getElementById("defaultShowTag");
     const showTag = showTagEl ? showTagEl.value : "";
     return {
       format: formatEl ? formatEl.value : "2D",
       languageChoice: langEl ? langEl.value : "auto",
       isDciFlat: flatEl ? flatEl.checked : false,
+      showFormatTag: showFmtEl ? showFmtEl.checked : true,
       showTag,
       isPremiereShow: showTag === "premiere",
     };
@@ -670,6 +673,7 @@
       title: details?.title || summary.title,
       format: defaults.format || "2D",
       isDciFlat: defaults.isDciFlat,
+      showFormatTag: defaults.showFormatTag,
       showTag: defaults.showTag,
       isPremiereShow: defaults.isPremiereShow,
       certification: details?.certification || "",
@@ -730,6 +734,7 @@
       title: "New Movie Title",
       format: defaults.format || "2D",
       isDciFlat: defaults.isDciFlat,
+      showFormatTag: defaults.showFormatTag,
       showTag: defaults.showTag,
       isPremiereShow: defaults.isPremiereShow,
       certification: "",
@@ -1177,6 +1182,20 @@
       flatText.textContent = "FLAT RATIO";
       flatLabel.append(flatCheckbox, flatText);
 
+      const showFmtLabel = document.createElement("label");
+      showFmtLabel.className = "flat-toggle";
+      showFmtLabel.title = "Show format badge (e.g. MS INFVSN 2D/3D, 3D, IMAX) on poster top-right corner";
+      const showFmtCheckbox = document.createElement("input");
+      showFmtCheckbox.type = "checkbox";
+      showFmtCheckbox.checked = movie.showFormatTag !== false;
+      showFmtCheckbox.addEventListener("change", (e) => {
+        movie.showFormatTag = e.target.checked;
+        scheduleRender();
+      });
+      const showFmtText = document.createElement("span");
+      showFmtText.textContent = "FORMAT TAG";
+      showFmtLabel.append(showFmtCheckbox, showFmtText);
+
       const currentShowTag = window.CineRenderer.resolveMovieShowTag(movie);
       const showTagSelect = document.createElement("select");
       showTagSelect.className = `select select-xs show-tag-select${currentShowTag ? " is-active" : ""}`;
@@ -1223,7 +1242,7 @@
         scheduleRender();
       });
 
-      flagsRow.append(flatLabel, primaryNoteSelect, showTagSelect);
+      flagsRow.append(flatLabel, showFmtLabel, primaryNoteSelect, showTagSelect);
       fields.appendChild(flagsRow);
 
       // Poster actions row
@@ -1881,6 +1900,8 @@
     document.getElementById("highlightPoster").checked = state.design.highlightPoster !== false;
     document.getElementById("showMetaBadges").checked = state.design.showMetaBadges;
     document.getElementById("showCinemaGrain").checked = state.design.showCinemaGrain;
+    const showFmtCornerEl = document.getElementById("showFormatCornerTag");
+    if (showFmtCornerEl) showFmtCornerEl.checked = state.design.showFormatTag !== false;
     const tagBgInput = document.getElementById("formatTagBgColor");
     const tagTxtInput = document.getElementById("formatTagTextColor");
     if (tagBgInput) tagBgInput.value = state.design.formatTagBgColor || "#0ea5e9";
@@ -2131,6 +2152,7 @@
   bindInput("highlightPoster", "change", (el) => { state.design.highlightPoster = el.checked; });
   bindInput("showMetaBadges", "change", (el) => { state.design.showMetaBadges = el.checked; });
   bindInput("showCinemaGrain", "change", (el) => { state.design.showCinemaGrain = el.checked; });
+  bindInput("showFormatCornerTag", "change", (el) => { state.design.showFormatTag = el.checked; });
   bindInput("formatTagBgColor", "input", (el) => { state.design.formatTagBgColor = el.value; });
   bindInput("formatTagTextColor", "input", (el) => { state.design.formatTagTextColor = el.value; });
   document.getElementById("btnResetFormatTagColors")?.addEventListener("click", () => {
