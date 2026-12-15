@@ -344,7 +344,7 @@ window.CineRenderer = (() => {
       borderColor: "rgba(255, 255, 255, 0.88)",
     },
     flatRatio: {
-      label: "DCI-FLAT",
+      label: "FLAT RATIO",
       topColor: "#fff033",
       bottomColor: "#ffca00",
       glowColor: "rgba(255, 224, 0, 0.55)",
@@ -510,18 +510,16 @@ window.CineRenderer = (() => {
     const design = designOverride || activeRenderDesign || {};
     const fmtRaw = String(movie?.format || "2D").trim();
     const fmtUpper = fmtRaw.toUpperCase();
-    const isLegacyFlat = Boolean(movie?.isDciFlat || movie?.isFlatRatio);
-    const labels = [];
+    const styles = [];
 
-    // When 2D is selected (and no legacy flat flag), show no special top-right tag.
+    // When 2D is selected, show no special format tag; any other format renders its top-right badge.
     if (fmtRaw && fmtUpper !== "2D") {
-      labels.push(fmtUpper);
+      styles.push(buildTopRightFormatStyle(fmtUpper, design));
     }
-    if (isLegacyFlat && fmtUpper !== "DCI-FLAT" && fmtUpper !== "FLAT RATIO") {
-      labels.push("DCI-FLAT");
+    if (movie?.isDciFlat || movie?.isFlatRatio) {
+      styles.push(POSTER_BADGE_STYLES.flatRatio);
     }
-    if (!labels.length) return;
-    const styles = labels.map((lbl) => buildTopRightFormatStyle(lbl, design));
+    if (!styles.length) return;
 
     const fontSize = Math.max(10.5, Math.min(16, Math.round(w * 0.056)));
     const margin = Math.max(7, Math.round(w * 0.038));

@@ -169,8 +169,8 @@
         uid: cryptoRandomId(),
         tmdbId: null,
         title: "Solaris Horizon",
-        format: "DCI-FLAT",
-        isDciFlat: false,
+        format: "2D",
+        isDciFlat: true,
         certification: "PG-13",
         language: "English",
         runtime: "2h 28m",
@@ -641,12 +641,13 @@
   function getNewMovieDefaults() {
     const formatEl = document.getElementById("defaultFormat");
     const langEl = document.getElementById("defaultLanguage");
+    const flatEl = document.getElementById("defaultDciFlat");
     const showTagEl = document.getElementById("defaultShowTag");
     const showTag = showTagEl ? showTagEl.value : "";
     return {
       format: formatEl ? formatEl.value : "2D",
       languageChoice: langEl ? langEl.value : "auto",
-      isDciFlat: false,
+      isDciFlat: flatEl ? flatEl.checked : false,
       showTag,
       isPremiereShow: showTag === "premiere",
     };
@@ -1110,11 +1111,7 @@
 
       const formatSelect = document.createElement("select");
       formatSelect.className = "select select-xs";
-      const formatOptions = ["2D", "3D", "MS INFVSN 2D", "MS INFVSN 3D", "DCI-FLAT", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D"];
-      if (movie.isDciFlat && (!movie.format || movie.format === "2D")) {
-        movie.format = "DCI-FLAT";
-        movie.isDciFlat = false;
-      }
+      const formatOptions = ["2D", "3D", "MS INFVSN 2D", "MS INFVSN 3D", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D"];
       const currentFormat = movie.format || "2D";
       if (!formatOptions.includes(currentFormat)) {
         formatOptions.unshift(currentFormat);
@@ -1163,9 +1160,22 @@
       metaRow.append(formatSelect, certInput, langInput, langDatalist);
       fields.appendChild(metaRow);
 
-      // Audio Note & Show Tag (Premiere / Special / Fans) toggle row
+      // DCI-FLAT Ratio & Show Tag (Premiere / Special / Fans) toggle row
       const flagsRow = document.createElement("div");
       flagsRow.className = "movie-flags-row";
+
+      const flatLabel = document.createElement("label");
+      flatLabel.className = "flat-toggle";
+      const flatCheckbox = document.createElement("input");
+      flatCheckbox.type = "checkbox";
+      flatCheckbox.checked = Boolean(movie.isDciFlat);
+      flatCheckbox.addEventListener("change", (e) => {
+        movie.isDciFlat = e.target.checked;
+        scheduleRender();
+      });
+      const flatText = document.createElement("span");
+      flatText.textContent = "FLAT RATIO";
+      flatLabel.append(flatCheckbox, flatText);
 
       const currentShowTag = window.CineRenderer.resolveMovieShowTag(movie);
       const showTagSelect = document.createElement("select");
@@ -1213,7 +1223,7 @@
         scheduleRender();
       });
 
-      flagsRow.append(primaryNoteSelect, showTagSelect);
+      flagsRow.append(flatLabel, primaryNoteSelect, showTagSelect);
       fields.appendChild(flagsRow);
 
       // Poster actions row
@@ -1531,7 +1541,7 @@
 
         const subFmtSelect = document.createElement("select");
         subFmtSelect.className = "select select-xs";
-        const subFmtOpts = ["2D", "3D", "MS INFVSN 2D", "MS INFVSN 3D", "DCI-FLAT", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D"];
+        const subFmtOpts = ["2D", "3D", "MS INFVSN 2D", "MS INFVSN 3D", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D"];
         const curSubFmt = audioShow.format || movie.format || "2D";
         if (!subFmtOpts.includes(curSubFmt)) subFmtOpts.unshift(curSubFmt);
         for (const fv of subFmtOpts) {
