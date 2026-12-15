@@ -145,7 +145,14 @@ jobs:
                   if s and not s.startswith("#") and "=" in s:
                       k, v = s.split("=", 1)
                       pairs[k.strip()] = v.strip()
-              for k in ("TMDB_API_KEY", "APP_PASSWORD", "RAGHAVENDRA_PASSWORD", "GRAND_PASSWORD"):
+              for k in (
+                  "TMDB_API_KEY",
+                  "APP_PASSWORD",
+                  "RAGHAVENDRA_PASSWORD",
+                  "GRAND_PASSWORD",
+                  "SUBSCRIPTION_SERVER_URL",
+                  "SUBSCRIPTION_SYNC_SECRET",
+              ):
                   assert pairs.get(k), f"Missing or empty {k} in APK env.default"
               print("Verified APK assets and env keys:", sorted(pairs.keys()))
           EOF

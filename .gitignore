@@ -25,3 +25,8 @@ android/app/src/main/python/app.py
 android/app/src/main/python/bookmyshow_import.py
 android/app/src/main/python/subscriptions.py
 android/app/src/main/assets/webapp/
+
+# Windows Desktop EXE / PyInstaller build artifacts
+build/
+dist/
+*.spec

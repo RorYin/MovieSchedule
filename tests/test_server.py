@@ -1633,6 +1633,27 @@ class MovieScheduleServerTests(unittest.TestCase):
         for dom_id in ("topSubscriptionPill", "topSubPillText", "subGateQrCanvas", "btnSubWhatsApp"):
             self.assertIn(f'id="{dom_id}"', index_html)
 
+    def test_desktop_launcher_env_sync_and_chooser(self) -> None:
+        import desktop_launcher
+
+        bundle = Path(self._tmpdir.name) / "desk_bundle"
+        data_root = Path(self._tmpdir.name) / "desk_data"
+        bundle.mkdir(parents=True, exist_ok=True)
+        data_root.mkdir(parents=True, exist_ok=True)
+
+        (bundle / "env.default").write_text(
+            "TMDB_API_KEY=demo_key\nSUBSCRIPTION_SYNC_SECRET=sync_123\nSUBSCRIPTION_ENFORCE=1\n",
+            encoding="utf-8",
+        )
+        dest_env = desktop_launcher._sync_default_env(bundle, data_root)
+        self.assertTrue(dest_env.is_file())
+        content = dest_env.read_text(encoding="utf-8")
+        self.assertIn("SUBSCRIPTION_SYNC_SECRET=sync_123", content)
+
+        html = desktop_launcher._build_chooser_html("http://127.0.0.1:8000")
+        for expected in ("/grand", "/raghavendra", "/admin/subscriptions"):
+            self.assertIn(expected, html)
+
 
 if __name__ == "__main__":
     unittest.main()
