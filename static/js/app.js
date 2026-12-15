@@ -384,9 +384,19 @@
     return headers;
   }
 
-  function apiFetch(url, options = {}) {
+  async function apiFetch(url, options = {}) {
     const mergedHeaders = { ...getApiHeaders(), ...(options.headers || {}) };
-    return fetch(url, { ...options, headers: mergedHeaders });
+    const resp = await fetch(url, { ...options, headers: mergedHeaders });
+    if (resp.status === 402) {
+      try {
+        const cloned = resp.clone();
+        const body = await cloned.json();
+        if (body?.code === "SUBSCRIPTION_REQUIRED" && body.subscription) {
+          renderSubscriptionGate(body.subscription, { lockedMode: true });
+        }
+      } catch (_) {}
+    }
+    return resp;
   }
 
   async function refreshConfigStatus() {
@@ -3831,7 +3841,430 @@
 
   applyCinemaBranding(cinemaCtx);
 
+  let latestAuthPayload = null;
+  let latestSubscriptionState = null;
+  let subGateLockedMode = false;
+
+  const subGateOverlayEl = document.getElementById("subGateOverlay");
+  const subStatusBannerEl = document.getElementById("subStatusBanner");
+  const subStatusLabelEl = document.getElementById("subStatusLabel");
+  const subExpiryLineEl = document.getElementById("subExpiryLine");
+  const subGateCinemaLabelEl = document.getElementById("subGateCinemaLabel");
+  const subPlanPriceEl = document.getElementById("subPlanPrice");
+  const btnSubRazorpayEl = document.getElementById("btnSubRazorpay");
+  const subDirectUpiBoxEl = document.getElementById("subDirectUpiBox");
+  const btnSubUpiDeepLinkEl = document.getElementById("btnSubUpiDeepLink");
+  const subUpiVpaTextEl = document.getElementById("subUpiVpaText");
+  const btnCopyUpiVpaEl = document.getElementById("btnCopyUpiVpa");
+  const subUtrFormEl = document.getElementById("subUtrForm");
+  const subUtrInputEl = document.getElementById("subUtrInput");
+  const btnSubmitUtrEl = document.getElementById("btnSubmitUtr");
+  const subGateNoticeEl = document.getElementById("subGateNotice");
+  const subRecentPaymentsEl = document.getElementById("subRecentPayments");
+  const btnCloseSubGateEl = document.getElementById("btnCloseSubGate");
+  const btnRefreshSubGateEl = document.getElementById("btnRefreshSubGate");
+  const btnSubLogoutEl = document.getElementById("btnSubLogout");
+  const btnSubscriptionStatusEl = document.getElementById("btnSubscriptionStatus");
+  const subMenuTextEl = document.getElementById("subMenuText");
+  const btnSubscriptionAdminEl = document.getElementById("btnSubscriptionAdmin");
+
+  function showSubGateNotice(message, isError = false) {
+    if (!subGateNoticeEl) return;
+    subGateNoticeEl.textContent = message;
+    subGateNoticeEl.className = `feedback-msg ${isError ? "error" : "success"}`;
+    subGateNoticeEl.classList.remove("hidden");
+  }
+
+  function hideSubscriptionGate() {
+    subGateLockedMode = false;
+    if (subGateOverlayEl) subGateOverlayEl.classList.add("hidden");
+  }
+
+  function updateSubscriptionMenuBadge(authData, sub) {
+    if (btnSubscriptionAdminEl) {
+      const canAdmin = authData?.scope === "*" && !authData?.isRemoteSubscriptionClient;
+      btnSubscriptionAdminEl.classList.toggle("hidden", !canAdmin);
+    }
+    if (btnSubscriptionStatusEl) {
+      const hasCinemaSub = Boolean(authData?.scope && authData.scope !== "*" && sub);
+      btnSubscriptionStatusEl.classList.toggle("hidden", !hasCinemaSub);
+      if (hasCinemaSub && subMenuTextEl) {
+        subMenuTextEl.textContent = sub.unlocked
+          ? `Subscription (${sub.remainingDays}d left)`
+          : "Subscription (Locked)";
+      }
+    }
+  }
+
+  function renderSubscriptionGate(sub, { lockedMode = false } = {}) {
+    latestSubscriptionState = sub || null;
+    subGateLockedMode = Boolean(lockedMode);
+    if (!subGateOverlayEl || !sub) return;
+
+    if (lockedMode) {
+      appShellEl.classList.add("is-locked");
+      authOverlayEl.classList.add("hidden");
+    }
+    if (btnCloseSubGateEl) {
+      btnCloseSubGateEl.classList.toggle("hidden", lockedMode);
+    }
+    if (btnSubLogoutEl) {
+      btnSubLogoutEl.classList.toggle("hidden", !lockedMode);
+    }
+
+    if (subGateCinemaLabelEl) {
+      subGateCinemaLabelEl.textContent = `${sub.cinemaName || cinemaCtx?.name || "Cinema"} • Endpoint Access`;
+    }
+    if (subStatusLabelEl) {
+      subStatusLabelEl.textContent = sub.statusLabel || (sub.unlocked ? "Active" : "Locked");
+    }
+    if (subStatusBannerEl) {
+      subStatusBannerEl.classList.toggle("is-active", Boolean(sub.unlocked));
+      subStatusBannerEl.classList.toggle("is-locked", !sub.unlocked);
+    }
+    if (subExpiryLineEl) {
+      if (sub.error) {
+        subExpiryLineEl.textContent = sub.error;
+      } else if (sub.expiresAt) {
+        const expText = new Date(sub.expiresAt).toLocaleDateString("en-IN", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        });
+        subExpiryLineEl.textContent = sub.unlocked
+          ? `Valid until ${expText} (${sub.remainingDays} days remaining)`
+          : `Expired / Disabled (last expiry: ${expText})`;
+      } else {
+        subExpiryLineEl.textContent = "Activate your monthly plan to unlock schedule tools.";
+      }
+    }
+    if (subPlanPriceEl) {
+      subPlanPriceEl.textContent = `₹${sub.amountInr || 499} / ${sub.planDays || 30} days`;
+    }
+    if (btnSubRazorpayEl) {
+      btnSubRazorpayEl.classList.toggle("hidden", !sub.razorpayEnabled);
+    }
+    if (subDirectUpiBoxEl && btnSubUpiDeepLinkEl && subUpiVpaTextEl) {
+      const hasUpi = Boolean(sub.upiVpa && sub.upiUri);
+      subDirectUpiBoxEl.classList.toggle("hidden", !hasUpi);
+      if (hasUpi) {
+        btnSubUpiDeepLinkEl.href = sub.upiUri;
+        subUpiVpaTextEl.textContent = sub.upiVpa;
+      }
+    }
+    if (subRecentPaymentsEl) {
+      const items = Array.isArray(sub.recentPayments) ? sub.recentPayments : [];
+      subRecentPaymentsEl.innerHTML = "";
+      subRecentPaymentsEl.classList.toggle("hidden", items.length === 0);
+      for (const p of items.slice(0, 4)) {
+        const row = document.createElement("div");
+        row.className = "sub-recent-item";
+        row.innerHTML = `<span>${p.utr || p.provider} • ₹${p.amountInr}</span><strong>${String(p.status || "").toUpperCase()}</strong>`;
+        subRecentPaymentsEl.appendChild(row);
+      }
+    }
+    subGateOverlayEl.classList.remove("hidden");
+  }
+
+  async function refreshActiveSubscriptionStatus({ showToastFeedback = false } = {}) {
+    const targetCid = latestSubscriptionState?.cinemaId || latestAuthPayload?.scope || cinemaCtx?.id;
+    if (!targetCid || targetCid === "*") return;
+    if (btnRefreshSubGateEl) {
+      btnRefreshSubGateEl.disabled = true;
+      btnRefreshSubGateEl.textContent = "Checking...";
+    }
+    try {
+      const resp = await apiFetch(`/api/subscription/status?cinema=${encodeURIComponent(targetCid)}&refresh=1`, {
+        cache: "no-store",
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.subscription) {
+        throw new Error(data.error || "Could not verify subscription status.");
+      }
+      const sub = data.subscription;
+      latestSubscriptionState = sub;
+      updateSubscriptionMenuBadge(latestAuthPayload, sub);
+      if (sub.unlocked || !sub.enforced) {
+        if (subGateLockedMode) {
+          hideSubscriptionGate();
+          unlockStudio(Boolean(latestAuthPayload?.passwordRequired), latestAuthPayload?.cinema || cinemaCtx, {
+            ...latestAuthPayload,
+            subscription: sub,
+          });
+          showToast(`Subscription active (${sub.remainingDays} days remaining)!`);
+        } else {
+          renderSubscriptionGate(sub, { lockedMode: false });
+          if (showToastFeedback) showToast(`Active — ${sub.remainingDays} days left`);
+        }
+      } else {
+        renderSubscriptionGate(sub, { lockedMode: true });
+        if (showToastFeedback) showToast(sub.statusLabel || "Subscription still inactive");
+      }
+    } catch (err) {
+      showSubGateNotice(err.message || "Could not reach PythonAnywhere server.", true);
+    } finally {
+      if (btnRefreshSubGateEl) {
+        btnRefreshSubGateEl.disabled = false;
+        btnRefreshSubGateEl.textContent = "↻ Refresh Status";
+      }
+    }
+  }
+
+  if (btnCloseSubGateEl) {
+    btnCloseSubGateEl.addEventListener("click", () => hideSubscriptionGate());
+  }
+  if (btnRefreshSubGateEl) {
+    btnRefreshSubGateEl.addEventListener("click", () => refreshActiveSubscriptionStatus({ showToastFeedback: true }));
+  }
+  if (btnSubLogoutEl) {
+    btnSubLogoutEl.addEventListener("click", async () => {
+      hideSubscriptionGate();
+      try {
+        await apiFetch("/api/auth/logout", { method: "POST" });
+      } catch (_) {}
+      serverDataLoadedAfterAuth = false;
+      showLockGate();
+    });
+  }
+  if (btnCopyUpiVpaEl) {
+    btnCopyUpiVpaEl.addEventListener("click", async () => {
+      const vpa = latestSubscriptionState?.upiVpa || "";
+      if (!vpa) return;
+      try {
+        await navigator.clipboard.writeText(vpa);
+        showToast(`Copied UPI ID: ${vpa}`);
+      } catch (_) {
+        showSubGateNotice(`UPI ID: ${vpa}`);
+      }
+    });
+  }
+  if (subUtrFormEl) {
+    subUtrFormEl.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const utr = (subUtrInputEl?.value || "").trim();
+      const targetCid = latestSubscriptionState?.cinemaId || latestAuthPayload?.scope || cinemaCtx?.id;
+      if (!utr || !targetCid) return;
+      if (btnSubmitUtrEl) {
+        btnSubmitUtrEl.disabled = true;
+        btnSubmitUtrEl.textContent = "Sending...";
+      }
+      try {
+        const resp = await apiFetch("/api/subscription/upi/submit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cinema: targetCid, utr }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || "Could not submit UTR");
+        if (subUtrInputEl) subUtrInputEl.value = "";
+        showSubGateNotice("UTR submitted to PythonAnywhere! Admin confirmation will unlock access.");
+        if (data.subscription) {
+          renderSubscriptionGate(data.subscription, { lockedMode: subGateLockedMode });
+        }
+      } catch (err) {
+        showSubGateNotice(err.message || "UTR submission failed", true);
+      } finally {
+        if (btnSubmitUtrEl) {
+          btnSubmitUtrEl.disabled = false;
+          btnSubmitUtrEl.textContent = "Submit UTR";
+        }
+      }
+    });
+  }
+  if (btnSubRazorpayEl) {
+    btnSubRazorpayEl.addEventListener("click", async () => {
+      const targetCid = latestSubscriptionState?.cinemaId || latestAuthPayload?.scope || cinemaCtx?.id;
+      if (!targetCid) return;
+      btnSubRazorpayEl.disabled = true;
+      btnSubRazorpayEl.textContent = "Creating Razorpay Link...";
+      try {
+        const resp = await apiFetch("/api/subscription/razorpay/create-link", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cinema: targetCid }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.shortUrl) throw new Error(data.error || "Could not create Razorpay link");
+        window.open(data.shortUrl, "_blank", "noopener");
+        showSubGateNotice("Opened Razorpay checkout — once paid, tap '↻ Refresh Status'.");
+      } catch (err) {
+        showSubGateNotice(err.message || "Razorpay link failed", true);
+      } finally {
+        btnSubRazorpayEl.disabled = false;
+        btnSubRazorpayEl.textContent = "Pay Online via Razorpay (Auto-Unlock)";
+      }
+    });
+  }
+  if (btnSubscriptionStatusEl) {
+    btnSubscriptionStatusEl.addEventListener("click", () => {
+      if (latestSubscriptionState) {
+        renderSubscriptionGate(latestSubscriptionState, { lockedMode: false });
+      }
+      refreshActiveSubscriptionStatus({ showToastFeedback: false });
+    });
+  }
+
+  async function loadAdminSubscriptions() {
+    const listEl = document.getElementById("subAdminList");
+    if (!listEl) return;
+    listEl.innerHTML = `<p class="muted small">Loading subscriptions...</p>`;
+    try {
+      const resp = await apiFetch("/api/subscription/admin/list", { cache: "no-store" });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Could not load subscriptions");
+      renderAdminSubscriptionsList(data.subscriptions || []);
+    } catch (err) {
+      listEl.innerHTML = `<p class="muted small">${err.message || "Unavailable"}</p>`;
+    }
+  }
+
+  async function adminMutateSubscription(payload, feedbackMsg = "Updated subscription") {
+    try {
+      const resp = await apiFetch("/api/subscription/admin/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Update failed");
+      renderAdminSubscriptionsList(data.subscriptions || []);
+      showToast(feedbackMsg);
+    } catch (err) {
+      showToast(err.message || "Update failed");
+    }
+  }
+
+  function renderAdminSubscriptionsList(items) {
+    const listEl = document.getElementById("subAdminList");
+    if (!listEl) return;
+    listEl.innerHTML = "";
+    for (const item of items) {
+      const card = document.createElement("div");
+      card.className = "sub-admin-card";
+
+      const top = document.createElement("div");
+      top.className = "sub-admin-top";
+      const titleBox = document.createElement("div");
+      const nameEl = document.createElement("strong");
+      nameEl.textContent = `${item.cinemaName} (${item.cinemaId})`;
+      const statusEl = document.createElement("div");
+      statusEl.className = "muted small";
+      const expLabel = item.expiresAt
+        ? new Date(item.expiresAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
+        : "Not activated";
+      statusEl.textContent = `${item.statusLabel} • Valid till: ${expLabel}`;
+      titleBox.append(nameEl, statusEl);
+
+      const toggleWrap = document.createElement("label");
+      toggleWrap.className = "checkbox-label small";
+      const toggleCb = document.createElement("input");
+      toggleCb.type = "checkbox";
+      toggleCb.checked = Boolean(item.enabled);
+      toggleCb.addEventListener("change", () => {
+        adminMutateSubscription(
+          { cinemaId: item.cinemaId, enabled: toggleCb.checked },
+          `${item.cinemaName}: unlock flag ${toggleCb.checked ? "ON" : "OFF"}`
+        );
+      });
+      const toggleTxt = document.createElement("span");
+      toggleTxt.textContent = item.enabled ? "Unlock Flag: ON" : "Unlock Flag: OFF";
+      toggleWrap.append(toggleCb, toggleTxt);
+      top.append(titleBox, toggleWrap);
+
+      const controls = document.createElement("div");
+      controls.className = "sub-admin-controls";
+      const priceInput = document.createElement("input");
+      priceInput.type = "number";
+      priceInput.className = "input input-sm";
+      priceInput.style.width = "88px";
+      priceInput.value = String(item.amountInr || 499);
+      priceInput.title = "Monthly rate in INR";
+
+      const savePriceBtn = document.createElement("button");
+      savePriceBtn.type = "button";
+      savePriceBtn.className = "btn btn-ghost btn-xs";
+      savePriceBtn.textContent = "Set ₹";
+      savePriceBtn.addEventListener("click", () => {
+        adminMutateSubscription(
+          { cinemaId: item.cinemaId, amountInr: Number(priceInput.value) || 499 },
+          `Updated monthly rate for ${item.cinemaName}`
+        );
+      });
+
+      const add30Btn = document.createElement("button");
+      add30Btn.type = "button";
+      add30Btn.className = "btn btn-primary btn-xs";
+      add30Btn.textContent = "+30 Days & Unlock";
+      add30Btn.addEventListener("click", () => {
+        adminMutateSubscription(
+          { cinemaId: item.cinemaId, enabled: true, extendDays: 30 },
+          `Extended ${item.cinemaName} by 30 days`
+        );
+      });
+
+      const expireBtn = document.createElement("button");
+      expireBtn.type = "button";
+      expireBtn.className = "btn btn-ghost btn-xs";
+      expireBtn.textContent = "Lock / Expire";
+      expireBtn.addEventListener("click", () => {
+        adminMutateSubscription(
+          { cinemaId: item.cinemaId, enabled: false },
+          `Locked ${item.cinemaName}`
+        );
+      });
+
+      controls.append(priceInput, savePriceBtn, add30Btn, expireBtn);
+      card.append(top, controls);
+
+      const pendingUtrs = (item.recentPayments || []).filter((p) => p.status === "pending");
+      for (const p of pendingUtrs) {
+        const payRow = document.createElement("div");
+        payRow.className = "sub-recent-item";
+        const info = document.createElement("span");
+        info.textContent = `Pending ${p.provider}: UTR ${p.utr} • ₹${p.amountInr} (${p.days}d)`;
+        const actions = document.createElement("div");
+        actions.className = "inline-actions";
+
+        const approveBtn = document.createElement("button");
+        approveBtn.type = "button";
+        approveBtn.className = "btn btn-primary btn-xs";
+        approveBtn.textContent = "Approve";
+        approveBtn.addEventListener("click", () => {
+          adminMutateSubscription(
+            { cinemaId: item.cinemaId, approvePaymentId: p.id },
+            `Approved UTR ${p.utr} (+${p.days} days)`
+          );
+        });
+
+        const rejectBtn = document.createElement("button");
+        rejectBtn.type = "button";
+        rejectBtn.className = "btn btn-ghost btn-xs";
+        rejectBtn.textContent = "Reject";
+        rejectBtn.addEventListener("click", () => {
+          adminMutateSubscription(
+            { cinemaId: item.cinemaId, rejectPaymentId: p.id },
+            `Rejected UTR ${p.utr}`
+          );
+        });
+
+        actions.append(approveBtn, rejectBtn);
+        payRow.append(info, actions);
+        card.appendChild(payRow);
+      }
+
+      listEl.appendChild(card);
+    }
+  }
+
+  if (btnSubscriptionAdminEl) {
+    btnSubscriptionAdminEl.addEventListener("click", () => {
+      openModal("subAdminModal");
+      loadAdminSubscriptions();
+    });
+  }
+
   function showLockGate() {
+    hideSubscriptionGate();
     appShellEl.classList.add("is-locked");
     authOverlayEl.classList.remove("hidden");
     authErrorEl.classList.add("hidden");
@@ -3839,10 +4272,27 @@
     setTimeout(() => authPassInput.focus(), 40);
   }
 
-  function unlockStudio(passwordRequired, cinemaMeta = null) {
+  function unlockStudio(passwordRequired, cinemaMeta = null, authData = null) {
+    if (authData) {
+      latestAuthPayload = authData;
+    }
     if (cinemaMeta) {
       applyCinemaBranding(cinemaMeta);
     }
+    const sub = authData?.subscription || latestSubscriptionState;
+    if (sub) {
+      latestSubscriptionState = sub;
+    }
+    updateSubscriptionMenuBadge(authData || latestAuthPayload, sub);
+
+    if (sub && sub.enforced && !sub.unlocked) {
+      authPassInput.value = "";
+      authErrorEl.classList.add("hidden");
+      renderSubscriptionGate(sub, { lockedMode: true });
+      return;
+    }
+
+    hideSubscriptionGate();
     appShellEl.classList.remove("is-locked");
     authOverlayEl.classList.add("hidden");
     authPassInput.value = "";
@@ -3863,14 +4313,14 @@
       const statusUrl = cinemaCtx?.id
         ? `/api/auth/status?cinema=${encodeURIComponent(cinemaCtx.id)}`
         : "/api/auth/status";
-      const resp = await apiFetch(statusUrl);
+      const resp = await apiFetch(statusUrl, { cache: "no-store" });
       if (!resp.ok) {
         unlockStudio(false);
         return;
       }
       const data = await resp.json();
       if (!data.passwordRequired || data.authenticated) {
-        unlockStudio(Boolean(data.passwordRequired), data.cinema || null);
+        unlockStudio(Boolean(data.passwordRequired), data.cinema || null, data);
       } else {
         if (data.cinema) applyCinemaBranding(data.cinema);
         showLockGate();
@@ -3914,7 +4364,7 @@
           authPassInput.select();
           return;
         }
-        unlockStudio(Boolean(data.passwordRequired), data.cinema || null);
+        unlockStudio(Boolean(data.passwordRequired), data.cinema || null, data);
       } catch (_) {
         authErrorEl.textContent = "Connection failed. Please try again.";
         authErrorEl.classList.remove("hidden");
@@ -3932,6 +4382,9 @@
         await apiFetch("/api/auth/logout", { method: "POST" });
       } catch (_) {}
       serverDataLoadedAfterAuth = false;
+      latestAuthPayload = null;
+      latestSubscriptionState = null;
+      updateSubscriptionMenuBadge(null, null);
       applyCinemaBranding(cinemaCtx);
       showLockGate();
     });

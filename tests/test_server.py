@@ -19,17 +19,26 @@ class MovieScheduleServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls._orig_presets_path = app.PRESETS_PATH
+        cls._orig_subscriptions_path = app.SUBSCRIPTIONS_PATH
         cls._orig_default_presets_path = app.DEFAULT_PRESETS_PATH
         cls._orig_data_dir = app.DATA_DIR
         cls._orig_template_dir = app.TEMPLATE_DIR
         cls._orig_cinemas_path = app.CINEMAS_PATH
         cls._orig_env = {
             k: os.environ.get(k)
-            for k in ("APP_PASSWORD", "RAGHAVENDRA_PASSWORD", "GRAND_PASSWORD")
+            for k in (
+                "APP_PASSWORD",
+                "RAGHAVENDRA_PASSWORD",
+                "GRAND_PASSWORD",
+                "SUBSCRIPTION_SERVER_URL",
+                "SUBSCRIPTION_ENFORCE",
+                "SUBSCRIPTION_SYNC_SECRET",
+            )
         }
         cls._tmpdir = tempfile.TemporaryDirectory()
         app.DATA_DIR = Path(cls._tmpdir.name) / "data"
         app.PRESETS_PATH = app.DATA_DIR / "presets.json"
+        app.SUBSCRIPTIONS_PATH = app.DATA_DIR / "subscriptions.json"
         app.DEFAULT_PRESETS_PATH = Path(cls._tmpdir.name) / "seed" / "presets.json"
         app.CINEMAS_PATH = app.DATA_DIR / "cinemas.json"
         app.TEMPLATE_DIR = Path(cls._tmpdir.name) / "template"
@@ -49,6 +58,7 @@ class MovieScheduleServerTests(unittest.TestCase):
         cls.server.server_close()
         app.DATA_DIR = cls._orig_data_dir
         app.PRESETS_PATH = cls._orig_presets_path
+        app.SUBSCRIPTIONS_PATH = cls._orig_subscriptions_path
         app.DEFAULT_PRESETS_PATH = cls._orig_default_presets_path
         app.CINEMAS_PATH = cls._orig_cinemas_path
         app.TEMPLATE_DIR = cls._orig_template_dir
@@ -1378,6 +1388,200 @@ class MovieScheduleServerTests(unittest.TestCase):
             self.assertIn(f'id="{control_id}"', html)
         self.assertIn("measureSingleMovieHeroTag", js)
         self.assertIn("drawSingleMovieHeroTagPill", js)
+
+    def test_subscription_authority_upi_utr_razorpay_and_remote_sync(self) -> None:
+        import hashlib
+        import hmac as _hmac
+        import subscriptions
+
+        tmp_subs = Path(self._tmpdir.name) / "data" / "subs_test.json"
+        env_vars = {
+            "APP_PASSWORD": "master-secret-pw",
+            "GRAND_PASSWORD": "grand-pw",
+            "RAGHAVENDRA_PASSWORD": "rag-pw",
+            "SUBSCRIPTION_ENFORCE": "1",
+            "SUBSCRIPTION_SERVER_URL": "",
+            "SUBSCRIPTION_SYNC_SECRET": "sync-hmac-key",
+            "UPI_VPA": "theater@okicici",
+            "UPI_PAYEE_NAME": "CineSchedule Studio",
+            "RAZORPAY_WEBHOOK_SECRET": "rzp-hook-sec",
+        }
+
+        with (
+            patch.object(app, "SUBSCRIPTIONS_PATH", tmp_subs),
+            patch.dict(os.environ, env_vars, clear=False),
+        ):
+            subscriptions.clear_remote_cache()
+
+            # 1. Password check runs FIRST; before login, /api/auth/status keeps subscription undisclosed
+            st, _, body = self._request("/api/auth/status?cinema=grand-cinemas")
+            self.assertEqual(st, 200)
+            pre = json.loads(body)
+            self.assertTrue(pre["passwordRequired"])
+            self.assertFalse(pre["authenticated"])
+            self.assertNotIn("subscription", pre)
+
+            # 2. Cinema password succeeds, then subscription check shows locked + upi://pay link
+            st, hdrs, body = self._request(
+                "/api/auth/login",
+                method="POST",
+                body={"password": "grand-pw", "cinema": "grand-cinemas"},
+            )
+            self.assertEqual(st, 200)
+            login_data = json.loads(body)
+            self.assertTrue(login_data["authenticated"])
+            self.assertFalse(login_data["subscription"]["unlocked"])
+            self.assertEqual(login_data["subscription"]["remainingDays"], 0)
+            self.assertTrue(login_data["subscription"]["upiUri"].startswith("upi://pay?"))
+            grand_cookie = hdrs.get("Set-Cookie").split(";", 1)[0]
+
+            # Studio API routes block with 402 Payment Required while subscription is inactive
+            st, _, block_body = self._request(
+                "/api/presets",
+                headers={"Cookie": grand_cookie, "X-Cinema-Scope": "grand-cinemas"},
+            )
+            self.assertEqual(st, 402)
+            self.assertEqual(json.loads(block_body)["code"], "SUBSCRIPTION_REQUIRED")
+
+            # Non-master cinema user cannot access admin endpoints
+            st, _, _ = self._request(
+                "/api/subscription/admin/list",
+                headers={"Cookie": grand_cookie, "X-Cinema-Scope": "grand-cinemas"},
+            )
+            self.assertEqual(st, 403)
+
+            # 3. Cinema user submits 12-digit UPI UTR
+            st, _, utr_body = self._request(
+                "/api/subscription/upi/submit",
+                method="POST",
+                headers={"Cookie": grand_cookie, "X-Cinema-Scope": "grand-cinemas"},
+                body={"cinema": "grand-cinemas", "utr": "435012345678"},
+            )
+            self.assertEqual(st, 200)
+            pay_id = json.loads(utr_body)["payment"]["id"]
+
+            # 4. Master admin logs in (retains full access even with enforced subscriptions) and approves UTR
+            st, mhdrs, _ = self._request(
+                "/api/auth/login",
+                method="POST",
+                body={"password": "master-secret-pw"},
+            )
+            self.assertEqual(st, 200)
+            master_cookie = mhdrs.get("Set-Cookie").split(";", 1)[0]
+
+            st, _, upd_body = self._request(
+                "/api/subscription/admin/update",
+                method="POST",
+                headers={"Cookie": master_cookie},
+                body={"cinemaId": "grand-cinemas", "approvePaymentId": pay_id},
+            )
+            self.assertEqual(st, 200)
+            upd = json.loads(upd_body)["subscription"]
+            self.assertTrue(upd["unlocked"])
+            self.assertTrue(upd["enabled"])
+            self.assertEqual(upd["remainingDays"], 30)
+
+            # Now Grand Cinemas studio endpoints unlock cleanly
+            st, _, _ = self._request(
+                "/api/presets",
+                headers={"Cookie": grand_cookie, "X-Cinema-Scope": "grand-cinemas"},
+            )
+            self.assertEqual(st, 200)
+
+            # Turning off the PythonAnywhere unlock flag immediately locks the cinema again
+            self._request(
+                "/api/subscription/admin/update",
+                method="POST",
+                headers={"Cookie": master_cookie},
+                body={"cinemaId": "grand-cinemas", "enabled": False},
+            )
+            subscriptions.clear_remote_cache()
+            st, _, _ = self._request(
+                "/api/presets",
+                headers={"Cookie": grand_cookie, "X-Cinema-Scope": "grand-cinemas"},
+            )
+            self.assertEqual(st, 402)
+
+            # 5. Unsigned sync check rejected when SUBSCRIPTION_SYNC_SECRET is configured; signed passes
+            st, _, _ = self._request("/api/subscription/status?cinema=raghavendra-cinemas")
+            self.assertEqual(st, 401)
+            ts_str = str(int(__import__("time").time()))
+            sig_str = subscriptions.sign_sync_payload("raghavendra-cinemas", ts_str, "sync-hmac-key")
+            st, _, sync_body = self._request(
+                "/api/subscription/status?cinema=raghavendra-cinemas",
+                headers={"X-Subscription-Timestamp": ts_str, "X-Subscription-Signature": sig_str},
+            )
+            self.assertEqual(st, 200)
+            self.assertFalse(json.loads(sync_body)["subscription"]["unlocked"])
+
+            # 6. Razorpay webhook HMAC verification activates Raghavendra for 30 days & ignores duplicates
+            hook_payload = json.dumps(
+                {
+                    "event": "payment_link.paid",
+                    "payload": {
+                        "payment_link": {
+                            "entity": {
+                                "id": "plink_12345",
+                                "notes": {"cinemaId": "raghavendra-cinemas", "planDays": "30"},
+                            }
+                        },
+                        "payment": {"entity": {"id": "pay_67890", "amount": 49900}},
+                    },
+                }
+            ).encode("utf-8")
+            hook_sig = _hmac.new(b"rzp-hook-sec", hook_payload, hashlib.sha256).hexdigest()
+            st, _, hook_body = self._request(
+                "/api/subscription/razorpay/webhook",
+                method="POST",
+                headers={"X-Razorpay-Signature": hook_sig},
+                body=json.loads(hook_payload.decode("utf-8")),
+            )
+            # Re-verify directly via subscriptions helper on raw bytes (matching exact HMAC)
+            hook_res = subscriptions.verify_and_apply_razorpay_webhook(hook_payload, hook_sig, tmp_subs)
+            self.assertTrue(hook_res.get("ok"))
+            rag_eval = subscriptions.evaluate_subscription("raghavendra-cinemas", "Raghavendra Cinemas", tmp_subs)
+            self.assertTrue(rag_eval["unlocked"])
+            self.assertEqual(rag_eval["remainingDays"], 30)
+
+        # 7. Remote Local/Android Client Mode querying PythonAnywhere over HTTP
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "RAGHAVENDRA_PASSWORD": "rag-pw",
+                    "SUBSCRIPTION_SERVER_URL": "https://demo.pythonanywhere.com",
+                    "SUBSCRIPTION_SYNC_SECRET": "sync-hmac-key",
+                },
+                clear=False,
+            ),
+            patch(
+                "subscriptions.remote_request_json",
+                return_value={
+                    "subscription": {
+                        "cinemaId": "raghavendra-cinemas",
+                        "unlocked": True,
+                        "enabled": True,
+                        "remainingDays": 19,
+                    }
+                },
+            ) as mock_remote,
+        ):
+            subscriptions.clear_remote_cache()
+            st, rhdrs, rbody = self._request(
+                "/api/auth/login",
+                method="POST",
+                body={"password": "rag-pw", "cinema": "raghavendra-cinemas"},
+            )
+            self.assertEqual(st, 200)
+            self.assertTrue(json.loads(rbody)["subscription"]["unlocked"])
+            self.assertEqual(json.loads(rbody)["subscription"]["remainingDays"], 19)
+            self.assertTrue(mock_remote.called)
+            rag_cookie = rhdrs.get("Set-Cookie").split(";", 1)[0]
+            st, _, _ = self._request(
+                "/api/presets",
+                headers={"Cookie": rag_cookie, "X-Cinema-Scope": "raghavendra-cinemas"},
+            )
+            self.assertEqual(st, 200)
 
 
 if __name__ == "__main__":

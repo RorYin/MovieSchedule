@@ -48,6 +48,12 @@
               <span id="tmdbMenuDot" class="status-dot offline"></span>
               <span id="tmdbStatusText">TMDB API Key</span>
             </button>
+            <button id="btnSubscriptionStatus" class="dropdown-item hidden" type="button">
+              <span>💳</span><span id="subMenuText">Subscription</span>
+            </button>
+            <button id="btnSubscriptionAdmin" class="dropdown-item hidden" type="button">
+              <span>🛡️</span><span>Manage Subscriptions</span>
+            </button>
             <button id="btnPresets" class="dropdown-item" type="button">
               <span>📁</span><span>Templates &amp; Presets</span>
             </button>
@@ -1111,6 +1117,78 @@
           Unlock Studio →
         </button>
       </form>
+    </div>
+  </div>
+
+  <!-- Subscription Lock / Renewal Gate (checked after Password Protection) -->
+  <div id="subGateOverlay" class="auth-gate-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="subGateTitle">
+    <div class="auth-card sub-gate-card">
+      <div class="sub-gate-head">
+        <div class="auth-icon" aria-hidden="true">💳</div>
+        <button id="btnCloseSubGate" class="icon-btn hidden" type="button" aria-label="Close">✕</button>
+      </div>
+      <h2 id="subGateTitle">Monthly Subscription</h2>
+      <p id="subGateCinemaLabel" class="auth-subtitle mb-8">Cinema Access Verification</p>
+      <div id="subStatusBanner" class="sub-status-banner">
+        <strong id="subStatusLabel">Checking subscription...</strong>
+        <span id="subExpiryLine" class="muted small"></span>
+      </div>
+
+      <div id="subPaymentBox" class="sub-payment-box">
+        <div class="sub-plan-line">
+          <span class="muted small">Monthly Plan</span>
+          <strong id="subPlanPrice">₹499 / 30 days</strong>
+        </div>
+
+        <button id="btnSubRazorpay" class="btn btn-primary btn-lg hidden" type="button">
+          Pay Online via Razorpay (Auto-Unlock)
+        </button>
+
+        <div id="subDirectUpiBox" class="sub-upi-box hidden">
+          <a id="btnSubUpiDeepLink" class="btn btn-primary btn-lg" href="#">
+            Pay via UPI App (GPay / PhonePe / Paytm)
+          </a>
+          <div class="sub-vpa-row">
+            <span class="muted small">UPI ID: <strong id="subUpiVpaText"></strong></span>
+            <button id="btnCopyUpiVpa" class="btn btn-ghost btn-xs" type="button">Copy UPI ID</button>
+          </div>
+        </div>
+
+        <form id="subUtrForm" class="sub-utr-form">
+          <label class="field">
+            <span>Already Paid via UPI? Enter 12-Digit UTR / Ref No.</span>
+            <div class="search-row">
+              <input id="subUtrInput" class="input" type="text" placeholder="e.g. 435012345678" autocomplete="off" />
+              <button id="btnSubmitUtr" class="btn btn-secondary btn-sm" type="submit">Submit UTR</button>
+            </div>
+          </label>
+        </form>
+        <p id="subGateNotice" class="feedback-msg hidden"></p>
+      </div>
+
+      <div id="subRecentPayments" class="sub-recent-list hidden"></div>
+
+      <div class="sub-gate-actions">
+        <button id="btnRefreshSubGate" class="btn btn-secondary btn-sm" type="button">↻ Refresh Status</button>
+        <button id="btnSubLogout" class="btn btn-ghost btn-sm" type="button">🔒 Switch / Lock</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Subscription Control Modal (Master on Authority / PythonAnywhere) -->
+  <div id="subAdminModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="subAdminModalTitle">
+    <div class="modal-backdrop" data-close-modal="subAdminModal"></div>
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3 id="subAdminModalTitle">Cinema Subscriptions Control (PythonAnywhere Authority)</h3>
+        <button class="icon-btn" data-close-modal="subAdminModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted small mb-8">
+          Control the unlock flag, remaining days, monthly rate, and approve UPI UTR payments for each cinema endpoint. Local &amp; Android apps check this status every time they open.
+        </p>
+        <div id="subAdminList" class="presets-list"></div>
+      </div>
     </div>
   </div>
 
