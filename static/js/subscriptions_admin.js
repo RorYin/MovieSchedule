@@ -645,7 +645,7 @@
     const data = await resp.json();
     if (!resp.ok || !data.ok || data.scope !== "*") {
       authError.textContent = data.scope && data.scope !== "*"
-        ? "Master APP_PASSWORD required for Subscription Admin."
+        ? "Admin password required."
         : data.error || "Incorrect password.";
       authError.classList.remove("hidden");
       return;
