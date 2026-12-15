@@ -43,7 +43,7 @@ xcopy /E /I /Q /Y "%CD%\template\*" "%STAGE_DIR%\template\" >nul
 xcopy /E /I /Q /Y "%CD%\presets\*" "%STAGE_DIR%\presets\" >nul
 
 if exist "%CD%\.env" (
-    echo       Binding local .env inside EXE bytecode (never exposed in LocalAppData)
+    echo       Binding local .env inside EXE bytecode
     set "ENV_SRC=%CD%\.env"
 ) else (
     echo       [WARN] Local .env not found; binding .env.example inside EXE bytecode
