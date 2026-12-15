@@ -1878,6 +1878,27 @@ window.CineRenderer = (() => {
     return footerTop;
   }
 
+  function formatRuntimeDisplay(raw) {
+    const s = String(raw == null ? "" : raw).trim().replace(/\s+/g, " ");
+    if (!s) return "";
+    let totalMins = null;
+    const mMins = s.match(/^(\d+(?:\.\d+)?)\s*(?:mins?|minutes?|m)?$/i);
+    if (mMins) {
+      totalMins = Math.round(parseFloat(mMins[1]));
+    } else {
+      const mHm = s.match(/^(?:PT)?\s*(\d+)\s*(?:hrs?|hours?|h)\s*(?:(\d+)\s*(?:mins?|minutes?|m)?)?$/i);
+      if (mHm) {
+        totalMins = parseInt(mHm[1], 10) * 60 + parseInt(mHm[2] || "0", 10);
+      } else {
+        return s;
+      }
+    }
+    if (!totalMins || totalMins <= 0) return "";
+    const hrs = Math.floor(totalMins / 60);
+    const rem = totalMins % 60;
+    return hrs > 0 ? `${hrs}h ${rem}m` : `${rem}m`;
+  }
+
   function buildMetaString(movie) {
     const parts = [];
     if (!hasDubbedShows(movie)) {
@@ -1886,7 +1907,8 @@ window.CineRenderer = (() => {
       if (fullLang) parts.push(fullLang);
     }
     if (movie.certification) parts.push(movie.certification);
-    if (movie.runtime) parts.push(movie.runtime);
+    const runtimeText = formatRuntimeDisplay(movie.runtime);
+    if (runtimeText) parts.push(runtimeText);
     return parts.join("  •  ");
   }
 
@@ -5138,6 +5160,7 @@ window.CineRenderer = (() => {
     BASE_HEIGHT,
     BASE_SCALE,
     formatLanguageFull,
+    formatRuntimeDisplay,
     resolveMovieShowTag,
     resolvePalette,
     pickAltAudioTrackColor,

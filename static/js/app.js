@@ -3628,7 +3628,7 @@
         if (Array.isArray(m.posters) && m.posters.length) existing.posters = m.posters;
         if (Array.isArray(m.backdrops) && m.backdrops.length) existing.backdrops = m.backdrops;
       }
-      if (!existing.runtime && m.runtime) existing.runtime = m.runtime;
+      if (!existing.runtime && m.runtime) existing.runtime = window.CineRenderer.formatRuntimeDisplay(m.runtime);
       if (!existing.certification && m.certification) existing.certification = m.certification;
     }
     return { movies: out, matched: lastMatched, movie: lastTarget };
@@ -3649,7 +3649,7 @@
       isPremiereShow: false,
       certification: m.certification || "",
       language: window.CineRenderer.formatLanguageFull(m.language || ""),
-      runtime: m.runtime || "",
+      runtime: window.CineRenderer.formatRuntimeDisplay(m.runtime || ""),
       posterUrl: m.posterUrl || "",
       customPosterDataUrl: "",
       posters: Array.isArray(m.posters) ? m.posters : [],

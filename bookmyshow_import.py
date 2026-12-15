@@ -153,6 +153,42 @@ def _normalize_date_str(raw: str | None) -> str:
     return ""
 
 
+def normalize_runtime(raw: Any) -> str:
+    """Convert raw minute counts (e.g. 155, '155', '155 mins') or h/m text into 'Xh Ym'."""
+    if raw is None or isinstance(raw, bool):
+        return ""
+    total_mins: int | None = None
+    if isinstance(raw, (int, float)):
+        mins = int(round(raw))
+        total_mins = mins if mins > 0 else 0
+    else:
+        s = re.sub(r"\s+", " ", str(raw)).strip()
+        if not s:
+            return ""
+        m_mins = re.match(r"^(\d+(?:\.\d+)?)\s*(?:mins?|minutes?|m)?$", s, re.I)
+        if m_mins:
+            mins = int(round(float(m_mins.group(1))))
+            total_mins = mins if mins > 0 else 0
+        else:
+            m_hm = re.match(
+                r"^(?:PT)?\s*(\d+)\s*(?:hrs?|hours?|h)\s*(?:(\d+)\s*(?:mins?|minutes?|m)?)?$",
+                s,
+                re.I,
+            )
+            if m_hm:
+                hrs = int(m_hm.group(1))
+                mins = int(m_hm.group(2) or 0)
+                total_mins = hrs * 60 + mins
+            else:
+                return s
+    if not total_mins or total_mins <= 0:
+        return ""
+    hours, rem = divmod(total_mins, 60)
+    if hours > 0:
+        return f"{hours}h {rem}m"
+    return f"{rem}m"
+
+
 def _normalize_time_token(hour_s: str, min_s: str, mer_s: str) -> str:
     hour = int(hour_s)
     return f"{hour:02d}:{min_s} {mer_s.upper()}"
@@ -242,6 +278,7 @@ def _walk_initial_state_movies(state: Any) -> tuple[list[dict[str, Any]], list[s
         lang_explicit = bool(lang_norm)
         fmt_clean = (fmt or t_fmt or "2D").strip().upper() or "2D"
         cert_clean = (cert or t_cert or "").strip()
+        norm_runtime = normalize_runtime(runtime)
         key = (t_clean.lower(), lang_norm.lower(), fmt_clean.lower())
         entry = found.get(key)
         if entry is None:
@@ -251,7 +288,7 @@ def _walk_initial_state_movies(state: Any) -> tuple[list[dict[str, Any]], list[s
                 "_langExplicit": lang_explicit,
                 "format": fmt_clean,
                 "certification": cert_clean,
-                "runtime": runtime.strip(),
+                "runtime": norm_runtime,
                 "posterUrl": _proxy_bms_poster_url(poster_raw),
                 "rawPosterUrl": poster_raw,
                 "sourceProvider": "bookmyshow",
@@ -268,8 +305,8 @@ def _walk_initial_state_movies(state: Any) -> tuple[list[dict[str, Any]], list[s
                 entry["timings"].append(t)
         if cert_clean and not entry["certification"]:
             entry["certification"] = cert_clean
-        if runtime and not entry["runtime"]:
-            entry["runtime"] = runtime.strip()
+        if norm_runtime and not entry["runtime"]:
+            entry["runtime"] = norm_runtime
         if poster_raw and not entry["posterUrl"]:
             entry["posterUrl"] = _proxy_bms_poster_url(poster_raw)
 
@@ -330,9 +367,9 @@ def _walk_initial_state_movies(state: Any) -> tuple[list[dict[str, Any]], list[s
                     break
             runtime = ""
             for rk in ("EventDuration", "duration", "Duration", "runtime"):
-                val = node.get(rk)
-                if isinstance(val, str) and val.strip():
-                    runtime = val.strip()
+                norm_val = normalize_runtime(node.get(rk))
+                if norm_val:
+                    runtime = norm_val
                     break
             poster = ""
             for pk in ("EventImageUrl", "posterUrl", "imageUrl", "imgUrl", "PosterUrl", "poster"):
@@ -631,6 +668,7 @@ def _deduplicate_bms_movies(raw_movies: list[dict[str, Any]]) -> list[dict[str, 
         item["_langExplicit"] = lang_explicit
         item["format"] = fmt
         item["certification"] = cert
+        item["runtime"] = normalize_runtime(raw.get("runtime"))
         item["timings"] = list(raw.get("timings") or [])
         normalized.append(item)
 

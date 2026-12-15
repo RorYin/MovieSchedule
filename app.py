@@ -650,8 +650,7 @@ def parse_ticketnew_next_data(
         parsed_slots.sort(key=lambda item: item[0])
         timings = [item[1] for item in parsed_slots]
 
-        duration_mins = int(mv.get("duration") or 0)
-        runtime_str = f"{duration_mins // 60}h {duration_mins % 60}m" if duration_mins > 0 else ""
+        runtime_str = bookmyshow_import.normalize_runtime(mv.get("duration"))
 
         raw_poster = str(mv.get("appImgPath") or mv.get("imgPath") or "").strip()
         poster_url = ""
@@ -798,8 +797,7 @@ def fetch_tmdb_movie_details_payload(movie_id: str | int, api_key: str) -> dict[
         if len(backdrops) >= 18:
             break
 
-    runtime = details.get("runtime") or 0
-    runtime_str = f"{runtime // 60}h {runtime % 60}m" if runtime > 0 else ""
+    runtime_str = bookmyshow_import.normalize_runtime(details.get("runtime"))
     genres = [g.get("name") for g in details.get("genres", []) if g.get("name")][:2]
     return {
         "id": details.get("id"),
@@ -1011,8 +1009,10 @@ def _enrich_single_ticketnew_movie(
     out["posters"] = posters
     out["backdrops"] = details.get("backdrops") or []
     out["posterSource"] = "tmdb"
+    if out.get("runtime"):
+        out["runtime"] = bookmyshow_import.normalize_runtime(out["runtime"])
     if not out.get("runtime") and details.get("runtime"):
-        out["runtime"] = details["runtime"]
+        out["runtime"] = bookmyshow_import.normalize_runtime(details["runtime"])
     if not out.get("certification") and details.get("certification"):
         out["certification"] = details["certification"]
     return out
@@ -1128,7 +1128,7 @@ def _club_ticketnew_movies_by_title(movies: list[dict[str, Any]]) -> list[dict[s
                 if tmdb_key is not None and tmdb_key not in by_tmdb:
                     by_tmdb[tmdb_key] = existing
             if not existing.get("runtime") and item.get("runtime"):
-                existing["runtime"] = item["runtime"]
+                existing["runtime"] = bookmyshow_import.normalize_runtime(item["runtime"])
             if not existing.get("certification") and item.get("certification"):
                 existing["certification"] = item["certification"]
             continue

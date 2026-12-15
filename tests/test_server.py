@@ -1179,7 +1179,7 @@ class MovieScheduleServerTests(unittest.TestCase):
                     body={"pageText": sample_text, "date": "2026-12-11"},
                 )
                 with patch(
-                    "bookmyshow_import.fetch_raghavendra_bms_html",
+                    "app.bookmyshow_import.fetch_raghavendra_bms_html",
                     side_effect=RuntimeError("BookMyShow blocked server fetch (HTTP 403)."),
                 ):
                     st_bms_err, _, err_body = self._request(
@@ -1191,7 +1191,7 @@ class MovieScheduleServerTests(unittest.TestCase):
                     self.assertEqual(st_bms_err, 502)
                     self.assertIn("403", json.loads(err_body)["error"])
                 with patch(
-                    "bookmyshow_import.fetch_raghavendra_bms_html",
+                    "app.bookmyshow_import.fetch_raghavendra_bms_html",
                     return_value=(
                         "https://in.bookmyshow.com/cinemas/BANG/sri-raghavendra-cinemas-hoskote/buytickets/RTHT/20261211",
                         "<html><body>" + sample_text.replace("\n", "<br>") + "</body></html>",
@@ -1245,7 +1245,7 @@ class MovieScheduleServerTests(unittest.TestCase):
                 ],
             }
         }
-        parsed_state = bookmyshow_import.parse_bookmyshow_payload(
+        parsed_state = app.bookmyshow_import.parse_bookmyshow_payload(
             initial_state=init_state,
             url="https://in.bookmyshow.com/cinemas/BANG/sri-raghavendra-cinemas-hoskote/buytickets/RTHT/20261211",
         )
@@ -1282,7 +1282,7 @@ class MovieScheduleServerTests(unittest.TestCase):
                 ],
             }
         }
-        deduped_state = bookmyshow_import.parse_bookmyshow_payload(
+        deduped_state = app.bookmyshow_import.parse_bookmyshow_payload(
             initial_state=dup_state,
             requested_date="2026-12-11",
         )
@@ -1299,7 +1299,7 @@ class MovieScheduleServerTests(unittest.TestCase):
                 "09:30 PM",
             ]
         )
-        deduped_text = bookmyshow_import.parse_bookmyshow_payload(
+        deduped_text = app.bookmyshow_import.parse_bookmyshow_payload(
             page_text=dup_text,
             requested_date="2026-12-11",
         )
@@ -1746,6 +1746,34 @@ class MovieScheduleServerTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertNotIn("All Cinemas (Admin)", main_java)
         self.assertNotIn('selectCinema("All Cinemas", "/")', main_java)
+
+    def test_runtime_minutes_conversion(self) -> None:
+        self.assertEqual(app.bookmyshow_import.normalize_runtime("155"), "2h 35m")
+        self.assertEqual(app.bookmyshow_import.normalize_runtime(155), "2h 35m")
+        self.assertEqual(app.bookmyshow_import.normalize_runtime("155 mins"), "2h 35m")
+        self.assertEqual(app.bookmyshow_import.normalize_runtime("45"), "45m")
+        self.assertEqual(app.bookmyshow_import.normalize_runtime("2 hrs 35 mins"), "2h 35m")
+        self.assertEqual(app.bookmyshow_import.normalize_runtime("2h 35m"), "2h 35m")
+        self.assertEqual(app.bookmyshow_import.normalize_runtime("0"), "")
+
+        bms_state = {
+            "events": [
+                {
+                    "EventTitle": "Avengers: Doomsday",
+                    "EventLanguage": "English",
+                    "EventDimension": "2D",
+                    "EventCensor": "UA13+",
+                    "EventDuration": "155",
+                    "ShowTimes": ["06:30 AM", "09:30 AM"],
+                }
+            ]
+        }
+        parsed = app.bookmyshow_import.parse_bookmyshow_payload(initial_state=bms_state)
+        self.assertEqual(len(parsed["movies"]), 1)
+        self.assertEqual(parsed["movies"][0]["runtime"], "2h 35m")
+
+        renderer_js = (app.STATIC_DIR / "js" / "renderer.js").read_text(encoding="utf-8")
+        self.assertIn("formatRuntimeDisplay", renderer_js)
 
 if __name__ == "__main__":
     unittest.main()
