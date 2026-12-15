@@ -4231,7 +4231,204 @@
     });
   }
 
+
+  // --- Custom Dark Calendar Popover for all <input type="date"> ---
+  function initUniversalDatePickers() {
+    const inputs = Array.from(document.querySelectorAll('input[type="date"]'));
+    if (!inputs.length) return;
+
+    const MONTHS = [
+      "January", "February", "March", "April", "May", "June",
+      "July", "August", "September", "October", "November", "December"
+    ];
+
+    const popover = document.createElement("div");
+    popover.id = "csCalendarPopover";
+    popover.className = "cs-calendar-popover hidden";
+    popover.setAttribute("role", "dialog");
+    popover.setAttribute("aria-label", "Choose Date");
+    popover.innerHTML = `
+      <div class="cs-cal-head">
+        <button type="button" class="cs-cal-nav" data-cal-nav="-1" aria-label="Previous month">&lsaquo;</button>
+        <div class="cs-cal-title"></div>
+        <button type="button" class="cs-cal-nav" data-cal-nav="1" aria-label="Next month">&rsaquo;</button>
+      </div>
+      <div class="cs-cal-weekdays">
+        <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+      </div>
+      <div class="cs-cal-grid"></div>
+      <div class="cs-cal-foot">
+        <button type="button" class="cs-cal-quick" data-cal-quick="today">Today</button>
+        <button type="button" class="cs-cal-quick" data-cal-quick="tomorrow">Tomorrow</button>
+        <button type="button" class="cs-cal-quick" data-cal-quick="clear">Clear</button>
+      </div>
+    `;
+    document.body.appendChild(popover);
+
+    const titleEl = popover.querySelector(".cs-cal-title");
+    const gridEl = popover.querySelector(".cs-cal-grid");
+    let activeInput = null;
+    let activeAnchor = null;
+    let viewYear = new Date().getFullYear();
+    let viewMonth = new Date().getMonth();
+
+    function toIso(dt) {
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, "0");
+      const d = String(dt.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+
+    function parseIso(val) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((val || "").trim());
+      if (!m) return null;
+      const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+      return Number.isNaN(dt.getTime()) ? null : dt;
+    }
+
+    function setInputValue(iso) {
+      if (!activeInput) return;
+      activeInput.value = iso;
+      activeInput.dispatchEvent(new Event("input", { bubbles: true }));
+      activeInput.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+
+    function closePopover() {
+      popover.classList.add("hidden");
+      activeInput = null;
+      activeAnchor = null;
+    }
+
+    function positionPopover(anchor) {
+      const rect = anchor.getBoundingClientRect();
+      const popW = 266;
+      const popH = 290;
+      let left = rect.left;
+      if (left + popW > window.innerWidth - 10) {
+        left = Math.max(10, window.innerWidth - popW - 10);
+      }
+      let top = rect.bottom + 6;
+      if (top + popH > window.innerHeight - 10 && rect.top - popH - 6 > 10) {
+        top = rect.top - popH - 6;
+      }
+      popover.style.left = `${Math.max(8, left)}px`;
+      popover.style.top = `${Math.max(8, top)}px`;
+    }
+
+    function renderGrid() {
+      titleEl.textContent = `${MONTHS[viewMonth]} ${viewYear}`;
+      gridEl.innerHTML = "";
+      const firstDay = new Date(viewYear, viewMonth, 1);
+      const startDow = firstDay.getDay();
+      const startDate = new Date(viewYear, viewMonth, 1 - startDow);
+      const todayIso = toIso(new Date());
+      const selectedIso = activeInput ? activeInput.value : "";
+
+      for (let i = 0; i < 42; i++) {
+        const cellDate = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i);
+        const iso = toIso(cellDate);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "cs-cal-day";
+        btn.textContent = String(cellDate.getDate());
+        if (cellDate.getMonth() !== viewMonth) btn.classList.add("is-outside");
+        if (iso === todayIso) btn.classList.add("is-today");
+        if (iso === selectedIso) btn.classList.add("is-selected");
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          setInputValue(iso);
+          closePopover();
+        });
+        gridEl.appendChild(btn);
+      }
+    }
+
+    function openPopoverFor(input, anchor) {
+      if (activeInput === input && !popover.classList.contains("hidden")) {
+        closePopover();
+        return;
+      }
+      activeInput = input;
+      activeAnchor = anchor;
+      const parsed = parseIso(input.value) || new Date();
+      viewYear = parsed.getFullYear();
+      viewMonth = parsed.getMonth();
+      renderGrid();
+      popover.classList.remove("hidden");
+      positionPopover(anchor);
+    }
+
+    popover.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const nav = e.target.closest("[data-cal-nav]");
+      if (nav) {
+        viewMonth += Number(nav.getAttribute("data-cal-nav"));
+        if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
+        if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
+        renderGrid();
+        return;
+      }
+      const quick = e.target.closest("[data-cal-quick]")?.getAttribute("data-cal-quick");
+      if (quick === "today") {
+        setInputValue(toIso(new Date()));
+        closePopover();
+      } else if (quick === "tomorrow") {
+        const d = new Date();
+        d.setDate(d.getDate() + 1);
+        setInputValue(toIso(d));
+        closePopover();
+      } else if (quick === "clear") {
+        setInputValue("");
+        closePopover();
+      }
+    });
+
+    document.addEventListener("click", (e) => {
+      if (popover.classList.contains("hidden")) return;
+      if (!popover.contains(e.target) && (!activeAnchor || !activeAnchor.contains(e.target))) {
+        closePopover();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !popover.classList.contains("hidden")) {
+        closePopover();
+      }
+    });
+
+    for (const input of inputs) {
+      if (input.parentElement?.classList.contains("date-picker-wrap")) continue;
+      const wrap = document.createElement("div");
+      wrap.className = "date-picker-wrap";
+      input.parentNode.insertBefore(wrap, input);
+      wrap.appendChild(input);
+
+      const trigger = document.createElement("button");
+      trigger.type = "button";
+      trigger.className = "date-picker-trigger";
+      trigger.setAttribute("aria-label", "Open calendar");
+      trigger.textContent = "\uD83D\uDCC5";
+      trigger.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openPopoverFor(input, wrap);
+      });
+      wrap.appendChild(trigger);
+
+      input.addEventListener("click", (e) => {
+        // On Desktop WebView2 (or clicking the calendar icon zone on right), open our dark popover cleanly
+        const rect = input.getBoundingClientRect();
+        const clickedIconZone = e.clientX >= rect.right - 36;
+        if (clickedIconZone || window.pywebview) {
+          e.preventDefault();
+          openPopoverFor(input, wrap);
+        }
+      });
+    }
+  }
+
   // --- Initial Boot ---
+  initUniversalDatePickers();
   populateFormFromState();
   renderMoviesList();
   scheduleRender();

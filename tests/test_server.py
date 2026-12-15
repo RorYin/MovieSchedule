@@ -1710,6 +1710,7 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertIn("Copy outerHTML", index_html)
         self.assertIn("Open &amp; Import", index_html)
         self.assertIn("openBookMyShowImporter", app_js)
+        self.assertIn("initUniversalDatePickers", app_js)
         self.assertIn("fetchUrl: true", app_js)
         self.assertIn("Import Shown Schedule", desktop_launcher._BMS_BAR_INJECT_JS)
         self.assertIn("window.__INITIAL_STATE__", desktop_launcher._BMS_CAPTURE_JS)
