@@ -27,24 +27,33 @@ if errorlevel 1 (
     )
 )
 
-echo [2/4] Staging webapp assets and .env configuration...
+echo [2/4] Staging webapp assets and binding .env directly into EXE module...
 set "STAGE_DIR=%CD%\build\webapp_pkg"
+set "GEN_MOD_DIR=%CD%\build\generated_mod"
 if exist "%STAGE_DIR%" rmdir /s /q "%STAGE_DIR%"
+if exist "%GEN_MOD_DIR%" rmdir /s /q "%GEN_MOD_DIR%"
 mkdir "%STAGE_DIR%"
 mkdir "%STAGE_DIR%\static"
 mkdir "%STAGE_DIR%\template"
 mkdir "%STAGE_DIR%\presets"
+mkdir "%GEN_MOD_DIR%"
 
 xcopy /E /I /Q /Y "%CD%\static\*" "%STAGE_DIR%\static\" >nul
 xcopy /E /I /Q /Y "%CD%\template\*" "%STAGE_DIR%\template\" >nul
 xcopy /E /I /Q /Y "%CD%\presets\*" "%STAGE_DIR%\presets\" >nul
 
 if exist "%CD%\.env" (
-    echo       Using local .env as bundled env.default
-    copy /Y "%CD%\.env" "%STAGE_DIR%\env.default" >nul
+    echo       Binding local .env inside EXE bytecode (never exposed in LocalAppData)
+    set "ENV_SRC=%CD%\.env"
 ) else (
-    echo       [WARN] Local .env not found; using .env.example as env.default
-    copy /Y "%CD%\.env.example" "%STAGE_DIR%\env.default" >nul
+    echo       [WARN] Local .env not found; binding .env.example inside EXE bytecode
+    set "ENV_SRC=%CD%\.env.example"
+)
+python -c "from pathlib import Path; import desktop_launcher; desktop_launcher.build_embedded_env_module(Path(r'%ENV_SRC%'), Path(r'%GEN_MOD_DIR%\_embedded_env.py'))"
+if errorlevel 1 (
+    echo [ERROR] Failed to prepare embedded environment module.
+    if /i "%~1" neq "--no-pause" pause
+    exit /b 1
 )
 
 set "ICON_SRC=%CD%\android\app\src\main\res\mipmap-xxxhdpi\ic_launcher.png"
@@ -66,9 +75,11 @@ python -m PyInstaller ^
     --windowed ^
     --name CineScheduleStudio ^
     %ICON_ARG% ^
+    --paths "%GEN_MOD_DIR%" ^
     --add-data "%STAGE_DIR%;webapp" ^
     --collect-all webview ^
     --collect-all certifi ^
+    --hidden-import _embedded_env ^
     --hidden-import app ^
     --hidden-import bookmyshow_import ^
     --hidden-import subscriptions ^
@@ -79,15 +90,18 @@ python -m PyInstaller ^
     --hidden-import webview.platforms.winforms ^
     "%CD%\desktop_launcher.py"
 
-if errorlevel 1 (
+set "BUILD_ERR=%ERRORLEVEL%"
+
+echo [4/4] Cleaning temporary build staging and generated secret module...
+if exist "%STAGE_DIR%" rmdir /s /q "%STAGE_DIR%"
+if exist "%GEN_MOD_DIR%" rmdir /s /q "%GEN_MOD_DIR%"
+
+if not "%BUILD_ERR%"=="0" (
     echo.
     echo [ERROR] PyInstaller build failed.
     if /i "%~1" neq "--no-pause" pause
     exit /b 1
 )
-
-echo [4/4] Cleaning temporary build staging...
-if exist "%STAGE_DIR%" rmdir /s /q "%STAGE_DIR%"
 
 if exist "%CD%\dist\CineScheduleStudio.exe" (
     echo.

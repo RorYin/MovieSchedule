@@ -123,6 +123,8 @@ def load_dotenv(env_path: Path = ENV_PATH) -> dict[str, str]:
 def save_tmdb_key_to_env(api_key: str, env_path: Path = ENV_PATH) -> None:
     """Persist TMDB_API_KEY cleanly to the local .env file and update os.environ."""
     os.environ["TMDB_API_KEY"] = api_key
+    if (os.environ.get("MOVIESCHEDULE_DISABLE_DOTENV_WRITE") or "").strip() == "1":
+        return
     lines: list[str] = []
     if env_path.is_file():
         lines = env_path.read_text(encoding="utf-8").splitlines()

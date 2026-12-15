@@ -1635,21 +1635,48 @@ class MovieScheduleServerTests(unittest.TestCase):
             self.assertIn(f'id="{dom_id}"', index_html)
 
     def test_desktop_launcher_env_sync_and_chooser(self) -> None:
+        import sys
         import desktop_launcher
 
         bundle = Path(self._tmpdir.name) / "desk_bundle"
         data_root = Path(self._tmpdir.name) / "desk_data"
+        mod_dir = Path(self._tmpdir.name) / "desk_mod"
         bundle.mkdir(parents=True, exist_ok=True)
         data_root.mkdir(parents=True, exist_ok=True)
 
-        (bundle / "env.default").write_text(
-            "TMDB_API_KEY=demo_key\nSUBSCRIPTION_SYNC_SECRET=sync_123\nSUBSCRIPTION_ENFORCE=1\n",
+        src_env = Path(self._tmpdir.name) / "desk_src.env"
+        src_env.write_text(
+            "TMDB_API_KEY=demo_key\nSUBSCRIPTION_SYNC_SECRET=sync_secret_987\nSUBSCRIPTION_ENFORCE=1\n",
             encoding="utf-8",
         )
-        dest_env = desktop_launcher._sync_default_env(bundle, data_root)
-        self.assertTrue(dest_env.is_file())
-        content = dest_env.read_text(encoding="utf-8")
-        self.assertIn("SUBSCRIPTION_SYNC_SECRET=sync_123", content)
+        # Simulate legacy LocalAppData files from earlier EXE runs that must be wiped
+        (data_root / ".env").write_text("OLD_LEAKED=1\n", encoding="utf-8")
+        (data_root / ".desktop_version").write_text("1.0.25", encoding="utf-8")
+
+        mod_file = desktop_launcher.build_embedded_env_module(src_env, mod_dir / "_embedded_env.py")
+        mod_text = mod_file.read_text(encoding="utf-8")
+        self.assertNotIn("sync_secret_987", mod_text)
+
+        sys.path.insert(0, str(mod_dir))
+        sys.modules.pop("_embedded_env", None)
+        try:
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("SUBSCRIPTION_SYNC_SECRET", None)
+                loaded = desktop_launcher._load_embedded_env(bundle, data_root)
+                self.assertEqual(loaded["SUBSCRIPTION_SYNC_SECRET"], "sync_secret_987")
+                self.assertEqual(os.environ.get("SUBSCRIPTION_SYNC_SECRET"), "sync_secret_987")
+        finally:
+            sys.modules.pop("_embedded_env", None)
+            if str(mod_dir) in sys.path:
+                sys.path.remove(str(mod_dir))
+
+        self.assertFalse((data_root / ".env").exists())
+        self.assertFalse((data_root / ".desktop_version").exists())
+
+        with patch.dict(os.environ, {"MOVIESCHEDULE_DISABLE_DOTENV_WRITE": "1"}, clear=False):
+            app.save_tmdb_key_to_env("runtime_only_key", data_root / ".env")
+            self.assertFalse((data_root / ".env").exists())
+            self.assertEqual(os.environ.get("TMDB_API_KEY"), "runtime_only_key")
 
         html = desktop_launcher._build_chooser_html("http://127.0.0.1:8000")
         for expected in ("/grand", "/raghavendra"):
@@ -1670,7 +1697,6 @@ class MovieScheduleServerTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertNotIn("All Cinemas (Admin)", main_java)
         self.assertNotIn('selectCinema("All Cinemas", "/")', main_java)
-
 
 if __name__ == "__main__":
     unittest.main()
