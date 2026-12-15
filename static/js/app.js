@@ -1109,7 +1109,7 @@
 
       const formatSelect = document.createElement("select");
       formatSelect.className = "select select-xs";
-      const formatOptions = ["2D", "3D", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D"];
+      const formatOptions = ["2D", "3D", "MS INFVSN 3D", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D"];
       const currentFormat = movie.format || "2D";
       if (!formatOptions.includes(currentFormat)) {
         formatOptions.unshift(currentFormat);
@@ -1185,6 +1185,7 @@
         ["premiere", "PREMIERE SHOW"],
         ["special", "SPECIAL SHOW"],
         ["fans", "FANS SHOW"],
+        ["ms_infvsn_3d", "MS INFVSN 3D"],
       ]) {
         const opt = document.createElement("option");
         opt.value = val;
@@ -1539,7 +1540,7 @@
 
         const subFmtSelect = document.createElement("select");
         subFmtSelect.className = "select select-xs";
-        const subFmtOpts = ["2D", "3D", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D"];
+        const subFmtOpts = ["2D", "3D", "MS INFVSN 3D", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D"];
         const curSubFmt = audioShow.format || movie.format || "2D";
         if (!subFmtOpts.includes(curSubFmt)) subFmtOpts.unshift(curSubFmt);
         for (const fv of subFmtOpts) {

@@ -361,11 +361,20 @@ window.CineRenderer = (() => {
       borderWidth: 1.6,
       borderColor: "rgba(255, 255, 255, 0.88)",
     },
+    ms_infvsn_3d: {
+      label: "MS INFVSN 3D",
+      topColor: "#06b6d4",
+      bottomColor: "#0369a1",
+      glowColor: "rgba(6, 182, 212, 0.58)",
+      textColor: "#ffffff",
+      borderWidth: 1.5,
+      borderColor: "rgba(255, 255, 255, 0.88)",
+    },
   };
 
   function resolveMovieShowTag(movie) {
     const tag = String(movie?.showTag || "").trim().toLowerCase();
-    if (tag === "new" || tag === "premiere" || tag === "special" || tag === "fans") {
+    if (tag === "new" || tag === "premiere" || tag === "special" || tag === "fans" || tag === "ms_infvsn_3d") {
       return tag;
     }
     return movie?.isPremiereShow ? "premiere" : "";
@@ -435,8 +444,9 @@ window.CineRenderer = (() => {
 
   function drawTopRightPosterBadges(ctx, movie, x, y, w, h, leftOccupied = null) {
     const styles = [];
-    if (isMovie3D(movie)) {
-      styles.push(POSTER_BADGE_STYLES.threeD);
+    if (isMovie3D(movie) && resolveMovieShowTag(movie) !== "ms_infvsn_3d") {
+      const fmtUpper = String(movie?.format || "").trim().toUpperCase();
+      styles.push(fmtUpper.includes("INFVSN") ? POSTER_BADGE_STYLES.ms_infvsn_3d : POSTER_BADGE_STYLES.threeD);
     }
     if (movie.isDciFlat || movie.isFlatRatio) {
       styles.push(POSTER_BADGE_STYLES.flatRatio);
