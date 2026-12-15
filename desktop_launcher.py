@@ -22,7 +22,7 @@ import webbrowser
 from pathlib import Path
 
 APP_TITLE = "CineSchedule Studio"
-DESKTOP_BUILD_VERSION = "1.0.29"
+DESKTOP_BUILD_VERSION = "1.0.30"
 DEFAULT_PORT = 8000
 
 
@@ -386,9 +386,20 @@ def _launch_with_pywebview(base_url: str, data_root: Path, icon_path: Path | Non
             win.load_html(chooser_html)
 
     def _reload() -> None:
-        win = win_ref.get("window")
-        if win is not None:
-            win.evaluate_js("window.location.reload()")
+        def _do_reload() -> None:
+            win = win_ref.get("window")
+            if win is None:
+                return
+            try:
+                cur_url = str(win.get_current_url() or "").strip()
+            except Exception:
+                cur_url = ""
+            if cur_url.startswith(("http://", "https://")):
+                win.load_url(cur_url)
+            else:
+                win.load_html(chooser_html)
+
+        threading.Thread(target=_do_reload, daemon=True).start()
 
     def _close_bms_window() -> None:
         with bms_lock:
@@ -409,11 +420,14 @@ def _launch_with_pywebview(base_url: str, data_root: Path, icon_path: Path | Non
     def _reload_bms_window() -> None:
         with bms_lock:
             bwin = bms_win_ref.get("window")
-        if bwin is not None:
-            try:
-                bwin.evaluate_js("window.location.reload()")
-            except Exception:
-                pass
+        if bwin is None:
+            return
+        try:
+            cur_url = str(bwin.get_current_url() or "").strip()
+            if cur_url.startswith(("http://", "https://")):
+                bwin.load_url(cur_url)
+        except Exception:
+            pass
 
     def _capture_bms_schedule() -> None:
         with bms_lock:
@@ -470,9 +484,9 @@ def _launch_with_pywebview(base_url: str, data_root: Path, icon_path: Path | Non
             Menu(
                 "BookMyShow",
                 [
-                    MenuAction("Import Shown Schedule", _capture_bms_schedule),
-                    MenuAction("Reload Page", _reload_bms_window),
-                    MenuAction("Close", _close_bms_window),
+                    MenuAction("Import Shown Schedule", lambda: threading.Thread(target=_capture_bms_schedule, daemon=True).start()),
+                    MenuAction("Reload Page", lambda: threading.Thread(target=_reload_bms_window, daemon=True).start()),
+                    MenuAction("Close", lambda: threading.Thread(target=_close_bms_window, daemon=True).start()),
                 ],
             )
         ]
@@ -494,10 +508,13 @@ def _launch_with_pywebview(base_url: str, data_root: Path, icon_path: Path | Non
             bms_win_ref["window"] = bwin
 
         def _on_loaded() -> None:
-            try:
-                bwin.evaluate_js(_BMS_BAR_INJECT_JS)
-            except Exception:
-                pass
+            def _inject() -> None:
+                try:
+                    bwin.evaluate_js(_BMS_BAR_INJECT_JS)
+                except Exception:
+                    pass
+
+            threading.Thread(target=_inject, daemon=True).start()
 
         def _on_closed() -> None:
             with bms_lock:
