@@ -20,7 +20,7 @@ import webbrowser
 from pathlib import Path
 
 APP_TITLE = "CineSchedule Studio"
-DESKTOP_BUILD_VERSION = "1.0.24"
+DESKTOP_BUILD_VERSION = "1.0.25"
 DEFAULT_PORT = 8000
 
 
@@ -240,24 +240,16 @@ def _build_chooser_html(base_url: str) -> str:
   <div class="wrap">
     <span class="badge">Desktop Studio v{DESKTOP_BUILD_VERSION}</span>
     <h1>{APP_TITLE}</h1>
-    <p class="sub">Choose a cinema workspace to open. Each endpoint uses its own password &amp; active subscription status. You can also switch workspaces anytime from the top <strong>Workspace</strong> menu.</p>
+    <p class="sub">Choose your cinema workspace to continue. You will be asked for that cinema's password and active subscription access. You can switch cinemas anytime from the top <strong>Workspace</strong> menu.</p>
     <div class="grid">
       <a class="card" href="{base_url}/grand">
         <div class="card-title">Grand Cinemas</div>
-        <div class="card-desc">Hosur • 4 Screens • TicketNew Auto-Sync &amp; Multi-Layout Schedule Studio</div>
+        <div class="card-desc">Hosur &bull; 4 Screens &bull; 4K RGB Laser &bull; TicketNew Sync</div>
       </a>
       <a class="card" href="{base_url}/raghavendra">
-        <div class="card-title">Sri Raghavendra Cinemas</div>
-        <div class="card-desc">Hoskote • BookMyShow Import &amp; 4:5 Instagram Poster Studio</div>
+        <div class="card-title">Raghavendra Cinemas</div>
+        <div class="card-desc">Hoskote &bull; BookMyShow Import &bull; 4K Laser &bull; Dolby Atmos</div>
       </a>
-      <a class="card" href="{base_url}/">
-        <div class="card-title">Master Admin Studio</div>
-        <div class="card-desc">All presets, templates &amp; full multi-cinema controls</div>
-      </a>
-    </div>
-    <div class="admin-row">
-      <span>Local WebServer running at <code>{base_url}</code></span>
-      <a href="{base_url}/admin/subscriptions">Subscriptions &amp; QR Generator &rarr;</a>
     </div>
   </div>
 </body>
@@ -313,10 +305,8 @@ def _launch_with_pywebview(base_url: str, data_root: Path, icon_path: Path | Non
             "Workspace",
             [
                 MenuAction("Cinema Chooser", _go_chooser),
-                MenuAction("Grand Cinemas (/grand)", lambda: _go("/grand")),
-                MenuAction("Sri Raghavendra Cinemas (/raghavendra)", lambda: _go("/raghavendra")),
-                MenuAction("Master Admin Studio (/)", lambda: _go("/")),
-                MenuAction("Subscriptions Admin (/admin/subscriptions)", lambda: _go("/admin/subscriptions")),
+                MenuAction("Grand Cinemas", lambda: _go("/grand")),
+                MenuAction("Raghavendra Cinemas", lambda: _go("/raghavendra")),
                 MenuAction("Reload Page", _reload),
             ],
         )
@@ -354,11 +344,15 @@ def _launch_with_browser_app_mode(base_url: str, data_root: Path) -> None:
     profile_dir = data_root / "browser_profile"
     profile_dir.mkdir(parents=True, exist_ok=True)
 
+    chooser_file = data_root / "chooser.html"
+    chooser_file.write_text(_build_chooser_html(base_url), encoding="utf-8")
+    target_url = chooser_file.as_uri()
+
     if browser_exe:
         proc = subprocess.Popen(
             [
                 browser_exe,
-                f"--app={base_url}",
+                f"--app={target_url}",
                 f"--user-data-dir={profile_dir}",
                 "--new-window",
             ]
@@ -366,7 +360,7 @@ def _launch_with_browser_app_mode(base_url: str, data_root: Path) -> None:
         proc.wait()
         return
 
-    webbrowser.open(base_url)
+    webbrowser.open(target_url)
     # Fallback keep-alive if neither WebView2 nor Chrome/Edge app executable was found
     try:
         while True:

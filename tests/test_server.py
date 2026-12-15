@@ -1651,8 +1651,24 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertIn("SUBSCRIPTION_SYNC_SECRET=sync_123", content)
 
         html = desktop_launcher._build_chooser_html("http://127.0.0.1:8000")
-        for expected in ("/grand", "/raghavendra", "/admin/subscriptions"):
+        for expected in ("/grand", "/raghavendra"):
             self.assertIn(expected, html)
+        for forbidden in ("/admin/subscriptions", "Master Admin", 'href="http://127.0.0.1:8000/"'):
+            self.assertNotIn(forbidden, html)
+        main_java = (
+            Path(app.BASE_DIR)
+            / "android"
+            / "app"
+            / "src"
+            / "main"
+            / "java"
+            / "com"
+            / "cineschedule"
+            / "studio"
+            / "MainActivity.java"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("All Cinemas (Admin)", main_java)
+        self.assertNotIn('selectCinema("All Cinemas", "/")', main_java)
 
 
 if __name__ == "__main__":

@@ -499,13 +499,6 @@ public class MainActivity extends AppCompatActivity {
             () -> selectCinema("Raghavendra Cinemas", "/raghavendra")
         ));
 
-        container.addView(makeCinemaCard(
-            "All Cinemas (Admin)",
-            "Master password login • Access all cinema presets",
-            false,
-            () -> selectCinema("All Cinemas", "/")
-        ));
-
         scroll.addView(container);
         return scroll;
     }
