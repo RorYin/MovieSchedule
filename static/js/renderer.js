@@ -1124,7 +1124,7 @@ window.CineRenderer = (() => {
       unclamped = false,
     } = options || {};
     const count = tracks.length;
-    const pref = String(movie?.audioLayout || "auto");
+    const pref = String(movie?.audioLayout || "new_row");
     let cols = 1;
     if (count > 1) {
       if (pref === "same_row") {
@@ -4590,7 +4590,7 @@ window.CineRenderer = (() => {
             }
           }
           if (!existing.audioLayout || existing.audioLayout === "auto") {
-            existing.audioLayout = "same_row";
+            existing.audioLayout = "new_row";
           }
           continue;
         }

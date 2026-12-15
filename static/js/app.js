@@ -1466,16 +1466,16 @@
         audioLayoutSelect.className = "select select-xs";
         audioLayoutSelect.title = "Display audio shows side-by-side on the same row or stacked in new rows";
         for (const [lv, ll] of [
-          ["auto", "Audio: Auto Fit"],
-          ["same_row", "Audio: Same Row"],
           ["new_row", "Audio: New Row"],
+          ["same_row", "Audio: Same Row"],
+          ["auto", "Audio: Auto Fit"],
         ]) {
           const opt = document.createElement("option");
           opt.value = lv;
           opt.textContent = ll;
           audioLayoutSelect.appendChild(opt);
         }
-        audioLayoutSelect.value = movie.audioLayout || "auto";
+        audioLayoutSelect.value = movie.audioLayout || "new_row";
         audioLayoutSelect.addEventListener("change", (e) => {
           movie.audioLayout = e.target.value;
           scheduleRender();
@@ -1504,7 +1504,7 @@
           color: "",
           timings: [],
         });
-        if (!movie.audioLayout) movie.audioLayout = "auto";
+        if (!movie.audioLayout || movie.audioLayout === "auto") movie.audioLayout = "new_row";
         renderMoviesList();
         scheduleRender();
         showToast(`Added ${nextLang} audio show to "${movie.title}"`);
@@ -2832,7 +2832,7 @@
           posterFocusY: m.posterFocusY,
           posterZoom: m.posterZoom,
           keepSeparate: Boolean(m.keepSeparate),
-          audioLayout: m.audioLayout || "auto",
+          audioLayout: m.audioLayout || "new_row",
           audioShows: Array.isArray(m.audioShows)
             ? m.audioShows.map((s) => {
                 const rawNote = s.audioNote !== undefined ? String(s.audioNote) : "";
@@ -3608,7 +3608,7 @@
           });
         }
         if (!existing.audioLayout || existing.audioLayout === "auto") {
-          existing.audioLayout = "same_row";
+          existing.audioLayout = "new_row";
         }
       };
 
@@ -3656,7 +3656,7 @@
       backdrops: Array.isArray(m.backdrops) ? m.backdrops : [],
       posterRatioMode: "poster",
       timings: Array.isArray(m.timings) ? m.timings : [],
-      audioLayout: m.audioLayout || (Array.isArray(m.audioShows) && m.audioShows.length ? "same_row" : "auto"),
+      audioLayout: m.audioLayout || "new_row",
       audioShows: Array.isArray(m.audioShows)
         ? m.audioShows.map((s) => ({
             uid: cryptoRandomId(),

@@ -1063,7 +1063,7 @@ def _club_ticketnew_movies_by_title(movies: list[dict[str, Any]]) -> list[dict[s
             if color_v:
                 track_obj["color"] = color_v
             audio_shows.append(track_obj)
-        existing["audioLayout"] = "same_row"
+        existing["audioLayout"] = "new_row"
 
     for item in movies:
         raw_title = str(item.get("title") or "").strip()
@@ -1135,7 +1135,7 @@ def _club_ticketnew_movies_by_title(movies: list[dict[str, Any]]) -> list[dict[s
 
         entry = dict(item)
         entry["audioShows"] = [dict(s) for s in (item.get("audioShows") or [])]
-        entry.setdefault("audioLayout", "same_row" if entry["audioShows"] else "auto")
+        entry.setdefault("audioLayout", "new_row")
         clubbed.append(entry)
         if not entry.get("keepSeparate"):
             if title_key and title_key not in by_title:

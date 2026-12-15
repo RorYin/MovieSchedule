@@ -676,7 +676,7 @@ class MovieScheduleServerTests(unittest.TestCase):
                 self.assertEqual(headers.get("Content-Type"), "image/jpeg")
                 self.assertEqual(raw, b"TN_IMG")
 
-        # Same movie title differing only by language is clubbed side-by-side (audioLayout='same_row')
+        # Same movie title differing only by language is clubbed side-by-side (audioLayout='new_row')
         multi_lang_next_data = {
             "props": {
                 "pageProps": {
@@ -728,7 +728,7 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertEqual(m0["title"], "Ramayana")
         self.assertEqual(m0["language"], "Tamil")
         self.assertEqual(m0["timings"], ["06:00 PM"])
-        self.assertEqual(m0["audioLayout"], "same_row")
+        self.assertEqual(m0["audioLayout"], "new_row")
         self.assertEqual(len(m0["audioShows"]), 1)
         self.assertEqual(m0["audioShows"][0]["language"], "Kannada")
         self.assertEqual(m0["audioShows"][0]["format"], "3D")
@@ -1030,7 +1030,7 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertEqual(rama["posterSource"], "tmdb")
         self.assertEqual(rama["tmdbId"], 777)
         self.assertIn("/api/tmdb/image", rama["posterUrl"])
-        self.assertEqual(rama["audioLayout"], "same_row")
+        self.assertEqual(rama["audioLayout"], "new_row")
         self.assertEqual(rama["timings"], ["06:00 PM"])
         self.assertEqual(rama["audioShows"][0]["language"], "Hindi")
         self.assertEqual(rama["audioShows"][0]["timings"], ["11:20 AM"])
@@ -1215,7 +1215,7 @@ class MovieScheduleServerTests(unittest.TestCase):
         by_title = {m["title"]: m for m in payload["movies"]}
         rama = by_title["Ramayana"]
         self.assertEqual(rama["posterSource"], "tmdb")
-        self.assertEqual(rama["audioLayout"], "same_row")
+        self.assertEqual(rama["audioLayout"], "new_row")
         self.assertEqual(rama["timings"], ["06:00 PM"])
         self.assertEqual(rama["audioShows"][0]["language"], "Kannada")
         self.assertEqual(rama["audioShows"][0]["timings"], ["11:20 AM"])
@@ -1317,7 +1317,7 @@ class MovieScheduleServerTests(unittest.TestCase):
         ]
         clubbed_variants = app._club_ticketnew_movies_by_title(variants)
         self.assertEqual(len(clubbed_variants), 1)
-        self.assertEqual(clubbed_variants[0]["audioLayout"], "same_row")
+        self.assertEqual(clubbed_variants[0]["audioLayout"], "new_row")
         self.assertEqual(len(clubbed_variants[0]["audioShows"]), 3)
         self.assertEqual(clubbed_variants[0]["audioShows"][0]["format"], "2D")
         self.assertEqual(clubbed_variants[0]["audioShows"][1]["audioNote"], "CC")
