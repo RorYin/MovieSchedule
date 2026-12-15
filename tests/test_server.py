@@ -1630,6 +1630,7 @@ class MovieScheduleServerTests(unittest.TestCase):
 
         # 8. Frontend HTML contains top-right subscription badge, QR canvas & WhatsApp extend button
         index_html = (app.STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        self.assertIn("CineSchedule Studio Subscription", index_html)
         for dom_id in ("topSubscriptionPill", "topSubPillText", "subGateQrCanvas", "btnSubWhatsApp"):
             self.assertIn(f'id="{dom_id}"', index_html)
 
