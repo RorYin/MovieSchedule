@@ -137,6 +137,8 @@
         highlightPoster: true,
         showMetaBadges: true,
         showCinemaGrain: true,
+        formatTagBgColor: "",
+        formatTagTextColor: "",
         bgImageDataUrl: "",
         bgImageName: "",
         singleHeroTag: {
@@ -167,8 +169,8 @@
         uid: cryptoRandomId(),
         tmdbId: null,
         title: "Solaris Horizon",
-        format: "2D",
-        isDciFlat: true,
+        format: "DCI-FLAT",
+        isDciFlat: false,
         certification: "PG-13",
         language: "English",
         runtime: "2h 28m",
@@ -639,13 +641,12 @@
   function getNewMovieDefaults() {
     const formatEl = document.getElementById("defaultFormat");
     const langEl = document.getElementById("defaultLanguage");
-    const flatEl = document.getElementById("defaultDciFlat");
     const showTagEl = document.getElementById("defaultShowTag");
     const showTag = showTagEl ? showTagEl.value : "";
     return {
       format: formatEl ? formatEl.value : "2D",
       languageChoice: langEl ? langEl.value : "auto",
-      isDciFlat: flatEl ? flatEl.checked : false,
+      isDciFlat: false,
       showTag,
       isPremiereShow: showTag === "premiere",
     };
@@ -1109,7 +1110,11 @@
 
       const formatSelect = document.createElement("select");
       formatSelect.className = "select select-xs";
-      const formatOptions = ["2D", "3D", "MS INFVSN 3D", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D"];
+      const formatOptions = ["2D", "3D", "MS INFVSN 2D", "MS INFVSN 3D", "DCI-FLAT", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D"];
+      if (movie.isDciFlat && (!movie.format || movie.format === "2D")) {
+        movie.format = "DCI-FLAT";
+        movie.isDciFlat = false;
+      }
       const currentFormat = movie.format || "2D";
       if (!formatOptions.includes(currentFormat)) {
         formatOptions.unshift(currentFormat);
@@ -1158,22 +1163,9 @@
       metaRow.append(formatSelect, certInput, langInput, langDatalist);
       fields.appendChild(metaRow);
 
-      // DCI-FLAT Ratio & Show Tag (Premiere / Special / Fans) toggle row
+      // Audio Note & Show Tag (Premiere / Special / Fans) toggle row
       const flagsRow = document.createElement("div");
       flagsRow.className = "movie-flags-row";
-
-      const flatLabel = document.createElement("label");
-      flatLabel.className = "flat-toggle";
-      const flatCheckbox = document.createElement("input");
-      flatCheckbox.type = "checkbox";
-      flatCheckbox.checked = Boolean(movie.isDciFlat);
-      flatCheckbox.addEventListener("change", (e) => {
-        movie.isDciFlat = e.target.checked;
-        scheduleRender();
-      });
-      const flatText = document.createElement("span");
-      flatText.textContent = "FLAT RATIO";
-      flatLabel.append(flatCheckbox, flatText);
 
       const currentShowTag = window.CineRenderer.resolveMovieShowTag(movie);
       const showTagSelect = document.createElement("select");
@@ -1185,7 +1177,6 @@
         ["premiere", "PREMIERE SHOW"],
         ["special", "SPECIAL SHOW"],
         ["fans", "FANS SHOW"],
-        ["ms_infvsn_3d", "MS INFVSN 3D"],
       ]) {
         const opt = document.createElement("option");
         opt.value = val;
@@ -1222,7 +1213,7 @@
         scheduleRender();
       });
 
-      flagsRow.append(flatLabel, primaryNoteSelect, showTagSelect);
+      flagsRow.append(primaryNoteSelect, showTagSelect);
       fields.appendChild(flagsRow);
 
       // Poster actions row
@@ -1540,7 +1531,7 @@
 
         const subFmtSelect = document.createElement("select");
         subFmtSelect.className = "select select-xs";
-        const subFmtOpts = ["2D", "3D", "MS INFVSN 3D", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D"];
+        const subFmtOpts = ["2D", "3D", "MS INFVSN 2D", "MS INFVSN 3D", "DCI-FLAT", "IMAX 2D", "IMAX 3D", "4DX 2D", "4DX 3D"];
         const curSubFmt = audioShow.format || movie.format || "2D";
         if (!subFmtOpts.includes(curSubFmt)) subFmtOpts.unshift(curSubFmt);
         for (const fv of subFmtOpts) {
@@ -1880,6 +1871,10 @@
     document.getElementById("highlightPoster").checked = state.design.highlightPoster !== false;
     document.getElementById("showMetaBadges").checked = state.design.showMetaBadges;
     document.getElementById("showCinemaGrain").checked = state.design.showCinemaGrain;
+    const tagBgInput = document.getElementById("formatTagBgColor");
+    const tagTxtInput = document.getElementById("formatTagTextColor");
+    if (tagBgInput) tagBgInput.value = state.design.formatTagBgColor || "#0ea5e9";
+    if (tagTxtInput) tagTxtInput.value = state.design.formatTagTextColor || "#ffffff";
 
     const heroTag = state.design.singleHeroTag || {};
     document.getElementById("singleHeroTagEnabled").checked = Boolean(heroTag.enabled);
@@ -2126,6 +2121,17 @@
   bindInput("highlightPoster", "change", (el) => { state.design.highlightPoster = el.checked; });
   bindInput("showMetaBadges", "change", (el) => { state.design.showMetaBadges = el.checked; });
   bindInput("showCinemaGrain", "change", (el) => { state.design.showCinemaGrain = el.checked; });
+  bindInput("formatTagBgColor", "input", (el) => { state.design.formatTagBgColor = el.value; });
+  bindInput("formatTagTextColor", "input", (el) => { state.design.formatTagTextColor = el.value; });
+  document.getElementById("btnResetFormatTagColors")?.addEventListener("click", () => {
+    state.design.formatTagBgColor = "";
+    state.design.formatTagTextColor = "";
+    const tagBgInput = document.getElementById("formatTagBgColor");
+    const tagTxtInput = document.getElementById("formatTagTextColor");
+    if (tagBgInput) tagBgInput.value = "#0ea5e9";
+    if (tagTxtInput) tagTxtInput.value = "#ffffff";
+    scheduleRender();
+  });
 
   bindInput("exportFormat", "change", (el) => { state.exportOptions.format = el.value; });
   bindInput("exportScale", "change", (el) => { state.exportOptions.scale = Number(el.value); });

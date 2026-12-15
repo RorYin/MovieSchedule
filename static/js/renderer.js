@@ -344,7 +344,7 @@ window.CineRenderer = (() => {
       borderColor: "rgba(255, 255, 255, 0.88)",
     },
     flatRatio: {
-      label: "FLAT RATIO",
+      label: "DCI-FLAT",
       topColor: "#fff033",
       bottomColor: "#ffca00",
       glowColor: "rgba(255, 224, 0, 0.55)",
@@ -361,6 +361,15 @@ window.CineRenderer = (() => {
       borderWidth: 1.6,
       borderColor: "rgba(255, 255, 255, 0.88)",
     },
+    ms_infvsn_2d: {
+      label: "MS INFVSN 2D",
+      topColor: "#14b8a6",
+      bottomColor: "#0f766e",
+      glowColor: "rgba(20, 184, 166, 0.58)",
+      textColor: "#ffffff",
+      borderWidth: 1.5,
+      borderColor: "rgba(255, 255, 255, 0.88)",
+    },
     ms_infvsn_3d: {
       label: "MS INFVSN 3D",
       topColor: "#06b6d4",
@@ -372,16 +381,71 @@ window.CineRenderer = (() => {
     },
   };
 
+  let activeRenderDesign = null;
+
   function resolveMovieShowTag(movie) {
     const tag = String(movie?.showTag || "").trim().toLowerCase();
-    if (tag === "new" || tag === "premiere" || tag === "special" || tag === "fans" || tag === "ms_infvsn_3d") {
+    if (tag === "new" || tag === "premiere" || tag === "special" || tag === "fans") {
       return tag;
+    }
+    if (tag === "ms_infvsn_3d") {
+      const fmtUpper = String(movie?.format || "").trim().toUpperCase();
+      return fmtUpper.includes("INFVSN") ? "" : tag;
     }
     return movie?.isPremiereShow ? "premiere" : "";
   }
 
   function isMovie3D(movie) {
     return /\b3D\b/i.test(String(movie?.format || ""));
+  }
+
+  function lightenHexColor(hex, ratio = 0.24) {
+    const { r, g, b } = hexToRgb(hex || "#0ea5e9");
+    const lr = Math.min(255, Math.round(r + (255 - r) * ratio));
+    const lg = Math.min(255, Math.round(g + (255 - g) * ratio));
+    const lb = Math.min(255, Math.round(b + (255 - b) * ratio));
+    return `rgb(${lr}, ${lg}, ${lb})`;
+  }
+
+  function buildTopRightFormatStyle(label, design) {
+    const upper = String(label || "").trim().toUpperCase();
+    const customBg = String(design?.formatTagBgColor || "").trim();
+    const customText = String(design?.formatTagTextColor || "").trim();
+    if (customBg) {
+      return {
+        label: upper,
+        topColor: lightenHexColor(customBg, 0.22),
+        bottomColor: customBg,
+        glowColor: rgba(customBg, 0.56),
+        textColor: customText || "#ffffff",
+        borderWidth: 1.5,
+        borderColor: "rgba(255, 255, 255, 0.88)",
+      };
+    }
+    let preset;
+    if (upper === "DCI-FLAT" || upper === "FLAT RATIO") {
+      preset = { ...POSTER_BADGE_STYLES.flatRatio, label: "DCI-FLAT" };
+    } else if (upper === "MS INFVSN 2D") {
+      preset = { ...POSTER_BADGE_STYLES.ms_infvsn_2d };
+    } else if (upper === "MS INFVSN 3D") {
+      preset = { ...POSTER_BADGE_STYLES.ms_infvsn_3d };
+    } else if (upper === "3D") {
+      preset = { ...POSTER_BADGE_STYLES.threeD };
+    } else {
+      preset = {
+        label: upper,
+        topColor: "#6366f1",
+        bottomColor: "#4338ca",
+        glowColor: "rgba(99, 102, 241, 0.55)",
+        textColor: "#ffffff",
+        borderWidth: 1.5,
+        borderColor: "rgba(255, 255, 255, 0.88)",
+      };
+    }
+    if (customText) {
+      preset.textColor = customText;
+    }
+    return preset;
   }
 
   function measurePosterBadge(ctx, label, fontSize) {
@@ -442,16 +506,22 @@ window.CineRenderer = (() => {
     return { rightX: bx + badgeW, bottomY: by + badgeH };
   }
 
-  function drawTopRightPosterBadges(ctx, movie, x, y, w, h, leftOccupied = null) {
-    const styles = [];
-    if (isMovie3D(movie) && resolveMovieShowTag(movie) !== "ms_infvsn_3d") {
-      const fmtUpper = String(movie?.format || "").trim().toUpperCase();
-      styles.push(fmtUpper.includes("INFVSN") ? POSTER_BADGE_STYLES.ms_infvsn_3d : POSTER_BADGE_STYLES.threeD);
+  function drawTopRightPosterBadges(ctx, movie, x, y, w, h, leftOccupied = null, designOverride = null) {
+    const design = designOverride || activeRenderDesign || {};
+    const fmtRaw = String(movie?.format || "2D").trim();
+    const fmtUpper = fmtRaw.toUpperCase();
+    const isLegacyFlat = Boolean(movie?.isDciFlat || movie?.isFlatRatio);
+    const labels = [];
+
+    // When 2D is selected (and no legacy flat flag), show no special top-right tag.
+    if (fmtRaw && fmtUpper !== "2D") {
+      labels.push(fmtUpper);
     }
-    if (movie.isDciFlat || movie.isFlatRatio) {
-      styles.push(POSTER_BADGE_STYLES.flatRatio);
+    if (isLegacyFlat && fmtUpper !== "DCI-FLAT" && fmtUpper !== "FLAT RATIO") {
+      labels.push("DCI-FLAT");
     }
-    if (!styles.length) return;
+    if (!labels.length) return;
+    const styles = labels.map((lbl) => buildTopRightFormatStyle(lbl, design));
 
     const fontSize = Math.max(10.5, Math.min(16, Math.round(w * 0.056)));
     const margin = Math.max(7, Math.round(w * 0.038));
@@ -4923,6 +4993,8 @@ window.CineRenderer = (() => {
     const activeMovies = clubSameTitleMoviesForRender(
       (state.movies || []).filter((m) => m.visible !== false)
     );
+    activeRenderDesign = state.design || {};
+    try {
     const palette = resolvePalette(state.design || {});
 
     const bmsLogoPath = palette.isLight
@@ -5057,6 +5129,9 @@ window.CineRenderer = (() => {
     }
 
     ctx.restore();
+    } finally {
+      activeRenderDesign = null;
+    }
   }
 
   return {

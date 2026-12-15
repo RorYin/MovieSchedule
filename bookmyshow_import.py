@@ -50,7 +50,7 @@ LANG_ABBREV = {
     "en": "English",
 }
 
-FORMAT_TOKENS = ("MS INFVSN 3D", "INFVSN 3D", "IMAX 3D", "IMAX 2D", "IMAX", "4DX", "3D", "2D", "4K", "ATMOS")
+FORMAT_TOKENS = ("MS INFVSN 3D", "MS INFVSN 2D", "INFVSN 3D", "INFVSN 2D", "DCI-FLAT", "IMAX 3D", "IMAX 2D", "IMAX", "4DX", "3D", "2D", "4K", "ATMOS")
 
 SHOWTIME_RE = re.compile(r"\b(1[0-2]|0?[1-9]):([0-5]\d)\s*(AM|PM)\b", re.I)
 URL_DATE_RE = re.compile(r"/buytickets/[A-Z0-9]+/(\d{8})\b", re.I)
@@ -427,7 +427,7 @@ def _strip_meta_from_title_line(line: str) -> tuple[str, str, str, str]:
 
         # Trailing dash/pipe language suffix like "Jailer 2 - Tamil" or "Jailer 2 - Tamil 3D"
         m_dash_lang = re.search(
-            rf"\s*[-–—|•]\s*({lang_alt})(?:\s+(MS\s*INFVSN\s*3D|INFVSN\s*3D|IMAX\s*3D|IMAX\s*2D|IMAX|4DX|3D|2D|4K|ATMOS))?\s*$",
+            rf"\s*[-–—|•]\s*({lang_alt})(?:\s+(MS\s*INFVSN\s*3D|MS\s*INFVSN\s*2D|INFVSN\s*3D|INFVSN\s*2D|DCI-FLAT|IMAX\s*3D|IMAX\s*2D|IMAX|4DX|3D|2D|4K|ATMOS))?\s*$",
             text,
             re.I,
         )
@@ -439,7 +439,7 @@ def _strip_meta_from_title_line(line: str) -> tuple[str, str, str, str]:
 
         # Trailing dash format suffix like "Jailer 2 - 3D" / "Jailer 2 - 2D"
         m_dash_fmt = re.search(
-            r"\s*[-–—|•]\s*(MS\s*INFVSN\s*3D|INFVSN\s*3D|IMAX\s*3D|IMAX\s*2D|IMAX|4DX|3D|2D|4K|ATMOS)\s*$",
+            r"\s*[-–—|•]\s*(MS\s*INFVSN\s*3D|MS\s*INFVSN\s*2D|INFVSN\s*3D|INFVSN\s*2D|DCI-FLAT|IMAX\s*3D|IMAX\s*2D|IMAX|4DX|3D|2D|4K|ATMOS)\s*$",
             text,
             re.I,
         )
