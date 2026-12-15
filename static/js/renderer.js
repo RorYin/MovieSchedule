@@ -513,7 +513,7 @@ window.CineRenderer = (() => {
     const styles = [];
 
     // When 2D is selected, show no special format tag; any other format renders if enabled.
-    const allowFormatTag = design?.showFormatTag !== false && movie?.showFormatTag !== false;
+    const allowFormatTag = design?.showFormatTag !== false && Boolean(movie?.showFormatTag);
     if (allowFormatTag && fmtRaw && fmtUpper !== "2D") {
       styles.push(buildTopRightFormatStyle(fmtUpper, design));
     }
@@ -1526,7 +1526,7 @@ window.CineRenderer = (() => {
       const theaterName = (header.theaterName || "THEATER SHOWTIMES").trim();
       const subtitle = (header.subtitle || "").trim();
       const scheduleRangeText = formatScheduleDateRange(header);
-      const showUpdateDate = header.showUpdateDate !== false;
+      const showUpdateDate = Boolean(header.showUpdateDate);
       const updateDateVal = showUpdateDate ? (header.updateDate || "").trim() : "";
       const rawLetterSpacing = header.letterSpacing;
       const letterSpacing =

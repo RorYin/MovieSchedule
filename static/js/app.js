@@ -69,7 +69,7 @@
         subtitle: "DOWNTOWN • SCREEN 1, 2 & IMAX",
         fromDate: getTodayIso(),
         toDate: "",
-        showUpdateDate: true,
+        showUpdateDate: false,
         updateDate: getTodayIso(),
         scheduleTagLabel: "SCHEDULE",
         dateText: "",
@@ -650,7 +650,7 @@
       format: formatEl ? formatEl.value : "2D",
       languageChoice: langEl ? langEl.value : "auto",
       isDciFlat: flatEl ? flatEl.checked : false,
-      showFormatTag: showFmtEl ? showFmtEl.checked : true,
+      showFormatTag: showFmtEl ? showFmtEl.checked : false,
       showTag,
       isPremiereShow: showTag === "premiere",
     };
@@ -1187,7 +1187,7 @@
       showFmtLabel.title = "Show format badge (e.g. MS INFVSN 2D/3D, 3D, IMAX) on poster top-right corner";
       const showFmtCheckbox = document.createElement("input");
       showFmtCheckbox.type = "checkbox";
-      showFmtCheckbox.checked = movie.showFormatTag !== false;
+      showFmtCheckbox.checked = Boolean(movie.showFormatTag);
       showFmtCheckbox.addEventListener("change", (e) => {
         movie.showFormatTag = e.target.checked;
         scheduleRender();
@@ -1802,7 +1802,7 @@
     const updateDateEl = document.getElementById("scheduleUpdateDate");
     if (updateDateEl) updateDateEl.value = state.header.updateDate || "";
     const showUpdateDateEl = document.getElementById("showUpdateDate");
-    if (showUpdateDateEl) showUpdateDateEl.checked = state.header.showUpdateDate !== false;
+    if (showUpdateDateEl) showUpdateDateEl.checked = Boolean(state.header.showUpdateDate);
     const schedTagEl = document.getElementById("scheduleTagLabel");
     if (schedTagEl) schedTagEl.value = state.header.scheduleTagLabel ?? "SCHEDULE";
     document.getElementById("scheduleDateText").value = state.header.dateText || "";
@@ -3645,6 +3645,7 @@
       format: m.format || "2D",
       audioNote: m.audioNote || "",
       isDciFlat: false,
+      showFormatTag: Boolean(m.showFormatTag),
       showTag: m.showTag || (m.isNew ? "new" : ""),
       isPremiereShow: false,
       certification: m.certification || "",

@@ -1775,5 +1775,14 @@ class MovieScheduleServerTests(unittest.TestCase):
         renderer_js = (app.STATIC_DIR / "js" / "renderer.js").read_text(encoding="utf-8")
         self.assertIn("formatRuntimeDisplay", renderer_js)
 
+        index_html = (app.STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        app_js = (app.STATIC_DIR / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('<input id="defaultShowFormatTag" type="checkbox" />', index_html)
+        self.assertIn('<input id="showUpdateDate" type="checkbox" />', index_html)
+        self.assertIn("showUpdateDate: false,", app_js)
+        self.assertIn("showFmtCheckbox.checked = Boolean(movie.showFormatTag);", app_js)
+        grand_tpl = (Path(app.BASE_DIR) / "template" / "grand-cinemas-preset.json").read_text(encoding="utf-8")
+        self.assertIn('"showUpdateDate": false', grand_tpl)
+
 if __name__ == "__main__":
     unittest.main()
