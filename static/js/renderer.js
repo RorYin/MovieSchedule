@@ -2587,11 +2587,43 @@ window.CineRenderer = (() => {
     const radius = Math.max(16, (Number.isFinite(rawRadius) ? rawRadius : 14) + 4);
     const showMeta = state.design.showMetaBadges !== false;
 
-    const cardH = area.h - 10;
-    const cardW = area.w;
-    const cardX = area.x;
+    const maxH = area.h - 10;
+    const imgRatio = pImg && pImg.width && pImg.height ? pImg.width / pImg.height : 2 / 3;
+    const areaRatio = area.w / maxH;
+    const isLandscapeImg = Boolean(pImg && pImg.width && pImg.height && imgRatio > areaRatio * 1.05);
+
+    // Match the card rectangle to portrait posters (so they are never magnified/cropped into a square),
+    // and keep wide backdrops in their true upper aspect frame fading down into the showtime panel.
+    const cardH = maxH;
+    const cardW = isLandscapeImg
+      ? area.w
+      : Math.min(area.w, Math.max(Math.min(area.w, 540), Math.round(cardH * imgRatio)));
+    const cardX = area.x + (area.w - cardW) / 2;
     const cardY = area.y + (area.h - cardH) / 2;
     const cardBounds = { x: cardX, y: cardY, w: cardW, h: cardH };
+
+    // Subtle full-width ambient poster glow behind narrower portrait promo rectangles
+    if (pImg && cardW < area.w - 20) {
+      ctx.save();
+      roundedRectPath(ctx, area.x, cardY + 24, area.w, cardH - 48, radius + 6);
+      ctx.clip();
+      ctx.globalAlpha = palette.isLight ? 0.14 : 0.22;
+      drawImageCover(ctx, pImg, area.x, cardY + 24, area.w, cardH - 48, 0);
+      ctx.globalAlpha = 1;
+      const sideFade = ctx.createRadialGradient(
+        BASE_WIDTH / 2,
+        cardY + cardH / 2,
+        cardW * 0.35,
+        BASE_WIDTH / 2,
+        cardY + cardH / 2,
+        area.w * 0.62
+      );
+      sideFade.addColorStop(0, "rgba(0,0,0,0)");
+      sideFade.addColorStop(1, rgba(palette.bg, 0.96));
+      ctx.fillStyle = sideFade;
+      ctx.fillRect(area.x, cardY + 24, area.w, cardH - 48);
+      ctx.restore();
+    }
 
     ctx.save();
     roundedRectPath(ctx, cardX, cardY, cardW, cardH, radius);
@@ -2600,14 +2632,17 @@ window.CineRenderer = (() => {
     ctx.clip();
 
     if (pImg) {
-      const focus = resolveFadeFocus(movie, 0.22);
+      const artH = isLandscapeImg
+        ? Math.min(cardH - 210, Math.max(240, Math.round(cardW / imgRatio)))
+        : cardH;
+      const focus = resolveFadeFocus(movie, isLandscapeImg ? 0.35 : 0.5);
       const metrics = drawCoverAligned(
         ctx,
         pImg,
         cardX,
         cardY,
         cardW,
-        cardH,
+        artH,
         focus.alignX,
         focus.alignY,
         focus.zoom
@@ -2617,11 +2652,21 @@ window.CineRenderer = (() => {
         x: cardX,
         y: cardY,
         w: cardW,
-        h: cardH,
-        defaultY: 22,
+        h: artH,
+        defaultY: isLandscapeImg ? 35 : 50,
         overflowW: metrics.overflowW,
         overflowH: metrics.overflowH,
       });
+      if (isLandscapeImg && artH < cardH) {
+        const artFadeStart = cardY + Math.round(artH * 0.56);
+        const artFade = ctx.createLinearGradient(0, artFadeStart, 0, cardY + artH);
+        artFade.addColorStop(0, "rgba(6, 8, 14, 0)");
+        artFade.addColorStop(1, "rgba(6, 8, 14, 0.98)");
+        ctx.fillStyle = artFade;
+        ctx.fillRect(cardX, artFadeStart, cardW, cardY + artH - artFadeStart);
+        ctx.fillStyle = "rgba(6, 8, 14, 0.98)";
+        ctx.fillRect(cardX, cardY + artH - 1, cardW, cardH - artH + 2);
+      }
     } else {
       drawPosterPlaceholder(ctx, cardX, cardY, cardW, cardH, 0, palette, movie.title);
     }
@@ -2634,7 +2679,7 @@ window.CineRenderer = (() => {
     ctx.fillStyle = topScrim;
     ctx.fillRect(cardX, cardY, cardW, topVignetteH);
 
-    const padX = 38;
+    const padX = Math.max(26, Math.min(38, Math.round(cardW * 0.048)));
     const textW = cardW - padX * 2;
     const textX = cardX + padX;
     const bottomPad = 30;
