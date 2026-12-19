@@ -2587,22 +2587,16 @@ window.CineRenderer = (() => {
     const radius = Math.max(16, (Number.isFinite(rawRadius) ? rawRadius : 14) + 4);
     const showMeta = state.design.showMetaBadges !== false;
 
-    const maxH = area.h - 10;
+    const cardH = area.h - 12;
+    const cardW = Math.min(area.w, Math.round(cardH * 0.76));
+    const cardRatio = cardW / cardH;
     const imgRatio = pImg && pImg.width && pImg.height ? pImg.width / pImg.height : 2 / 3;
-    const areaRatio = area.w / maxH;
-    const isLandscapeImg = Boolean(pImg && pImg.width && pImg.height && imgRatio > areaRatio * 1.05);
-
-    // Match the card rectangle to portrait posters (so they are never magnified/cropped into a square),
-    // and keep wide backdrops in their true upper aspect frame fading down into the showtime panel.
-    const cardH = maxH;
-    const cardW = isLandscapeImg
-      ? area.w
-      : Math.min(area.w, Math.max(Math.min(area.w, 540), Math.round(cardH * imgRatio)));
+    const isLandscapeImg = Boolean(pImg && pImg.width && pImg.height && imgRatio > cardRatio * 1.18);
     const cardX = area.x + (area.w - cardW) / 2;
     const cardY = area.y + (area.h - cardH) / 2;
     const cardBounds = { x: cardX, y: cardY, w: cardW, h: cardH };
 
-    // Subtle full-width ambient poster glow behind narrower portrait promo rectangles
+    // Subtle full-width ambient poster glow behind the hero rectangle (matching single_hero_fill)
     if (pImg && cardW < area.w - 20) {
       ctx.save();
       roundedRectPath(ctx, area.x, cardY + 24, area.w, cardH - 48, radius + 6);
