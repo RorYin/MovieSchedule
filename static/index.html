@@ -704,6 +704,7 @@
                   <select id="layoutMode" class="select">
                     <option value="auto">Auto (Smart Fit)</option>
                     <option value="single_hero_fill">1 Movie • Large Poster Fill (Title &amp; Timings)</option>
+                    <option value="single_promo_poster">1 Movie • Promotional Showcase (Overlay Saying &amp; Timings)</option>
                     <option value="two_cols_only">2 Movies • 2 Columns Only</option>
                     <option value="two_rows_below">2 Movies • 2 Rows (Poster + Timings Below)</option>
                     <option value="four_grid_2x2">4 Movies • 2 Columns × 2 Rows (2×2 Grid)</option>
@@ -906,6 +907,126 @@
                   <label class="field">
                     <span>Move Y (<span id="singleHeroTagOffsetYVal">0</span>px)</span>
                     <input id="singleHeroTagOffsetY" type="range" min="-420" max="420" step="2" value="0" />
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Single Movie Promotional Overlay Saying Config -->
+          <div id="singlePromoQuoteCard" class="panel-card hidden">
+            <div class="panel-card-header">
+              <h2>Promotional Overlay Text</h2>
+              <label class="checkbox-label small">
+                <input id="singlePromoQuoteEnabled" type="checkbox" />
+                <span>Show Overlay</span>
+              </label>
+            </div>
+            <p class="muted small mb-8">
+              Display a promotional theater saying or quote over single-movie schedules with full typography &amp; placement control.
+            </p>
+            <div id="singlePromoQuoteControls" class="form-grid hidden">
+              <label class="field">
+                <span>Overlay Saying Text (Multi-line Supported)</span>
+                <textarea id="singlePromoQuoteText" class="input" rows="2" placeholder="Best Single Screen Theater in Bengaluru to Experience"></textarea>
+              </label>
+              <div class="field-row-2">
+                <label class="field">
+                  <span>Overlay Visual Style</span>
+                  <select id="singlePromoQuoteOverlayStyle" class="select">
+                    <option value="editorial_lines">Editorial Accent Lines</option>
+                    <option value="clean_shadow">Clean Text + Shadow</option>
+                    <option value="frosted_card">Frosted Glass Banner</option>
+                    <option value="highlight_pill">Solid Highlight Pill</option>
+                    <option value="gold_frame">Framed Marquee Box</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Font Style</span>
+                  <select id="singlePromoQuoteFontStyle" class="select">
+                    <option value="italic 700">Bold Italic</option>
+                    <option value="italic 600">SemiBold Italic</option>
+                    <option value="italic 400">Italic</option>
+                    <option value="800">ExtraBold</option>
+                    <option value="700">Bold</option>
+                    <option value="600">SemiBold</option>
+                    <option value="500">Medium</option>
+                    <option value="400">Regular</option>
+                  </select>
+                </label>
+              </div>
+              <div class="field-row-2">
+                <label class="field">
+                  <span>Font Family</span>
+                  <select id="singlePromoQuoteFont" class="select">
+                    <option value="Playfair Display">Playfair Display (Editorial Serif)</option>
+                    <option value="Cormorant Garamond">Cormorant Garamond (Luxury Serif)</option>
+                    <option value="Cinzel">Cinzel (Classic Cinema)</option>
+                    <option value="Montserrat">Montserrat (Geometric)</option>
+                    <option value="Plus Jakarta Sans">Plus Jakarta Sans</option>
+                    <option value="Poppins">Poppins</option>
+                    <option value="Bebas Neue">Bebas Neue (Marquee)</option>
+                    <option value="Oswald">Oswald (Condensed)</option>
+                    <option value="Anton">Anton (Heavy Impact)</option>
+                    <option value="Barlow Condensed">Barlow Condensed</option>
+                    <option value="Inter">Inter</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Font Size (<span id="singlePromoQuoteSizeVal">28</span>px)</span>
+                  <input id="singlePromoQuoteSize" type="range" min="16" max="58" step="1" value="28" />
+                </label>
+              </div>
+              <div class="field-row-2">
+                <div class="color-grid" style="grid-template-columns: repeat(2, minmax(0, 1fr));">
+                  <label class="color-field">
+                    <span>Text Color</span>
+                    <input id="singlePromoQuoteTextColor" type="color" value="#f8fafc" />
+                  </label>
+                  <label class="color-field">
+                    <span>Accent / Box Color</span>
+                    <input id="singlePromoQuoteAccentColor" type="color" value="#f5c451" />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Alignment</span>
+                  <select id="singlePromoQuoteAlign" class="select">
+                    <option value="center">Center</option>
+                    <option value="left">Left</option>
+                    <option value="right">Right</option>
+                  </select>
+                </label>
+              </div>
+              <div class="field-row-2">
+                <label class="field">
+                  <span>Position Anchor</span>
+                  <select id="singlePromoQuotePosition" class="select">
+                    <option value="above_title">Above Movie Title</option>
+                    <option value="top_poster">Top of Poster</option>
+                    <option value="upper_poster">Upper Third of Poster</option>
+                    <option value="center_poster">Center of Poster</option>
+                    <option value="below_title">Below Title / Meta</option>
+                    <option value="bottom_poster">Bottom Below Timings</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Letter Spacing (<span id="singlePromoQuoteSpacingVal">0.5</span>px)</span>
+                  <input id="singlePromoQuoteSpacing" type="range" min="-1" max="6" step="0.5" value="0.5" />
+                </label>
+              </div>
+              <div class="fade-focus-box">
+                <div class="fade-focus-header">
+                  <span>Overlay Position Offset</span>
+                  <button id="btnResetSinglePromoQuotePos" class="btn-link" type="button">Reset</button>
+                </div>
+                <div class="slider-grid">
+                  <label class="field">
+                    <span>Move X (<span id="singlePromoQuoteOffsetXVal">0</span>px)</span>
+                    <input id="singlePromoQuoteOffsetX" type="range" min="-360" max="360" step="2" value="0" />
+                  </label>
+                  <label class="field">
+                    <span>Move Y (<span id="singlePromoQuoteOffsetYVal">0</span>px)</span>
+                    <input id="singlePromoQuoteOffsetY" type="range" min="-500" max="500" step="2" value="0" />
                   </label>
                 </div>
               </div>

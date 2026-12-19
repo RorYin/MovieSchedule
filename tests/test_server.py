@@ -1056,10 +1056,10 @@ class MovieScheduleServerTests(unittest.TestCase):
             seeded = app.read_presets_store()
             self.assertEqual(len(seeded), len(shipped_list))
             grand_visible = app.filter_presets_for_scope(seeded, "grand-cinemas")
-            self.assertEqual(len(grand_visible), 25)
+            self.assertEqual(len(grand_visible), 26)
             self.assertTrue(all(p["data"].get("useTemplateHeaderFooter") for p in grand_visible))
             rag_visible = app.filter_presets_for_scope(seeded, "raghavendra-cinemas")
-            self.assertEqual(len(rag_visible), 25)
+            self.assertEqual(len(rag_visible), 26)
             self.assertIn("raghavendra-cinemas", [p["id"] for p in rag_visible])
 
             # Existing custom preset stays intact when merging missing shipped presets
@@ -1783,6 +1783,56 @@ class MovieScheduleServerTests(unittest.TestCase):
         self.assertIn("showFmtCheckbox.checked = Boolean(movie.showFormatTag);", app_js)
         grand_tpl = (Path(app.BASE_DIR) / "template" / "grand-cinemas-preset.json").read_text(encoding="utf-8")
         self.assertIn('"showUpdateDate": false', grand_tpl)
+
+    def test_single_movie_promotional_showcase_template(self) -> None:
+        index_html = (app.STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        app_js = (app.STATIC_DIR / "js" / "app.js").read_text(encoding="utf-8")
+        renderer_js = (app.STATIC_DIR / "js" / "renderer.js").read_text(encoding="utf-8")
+
+        self.assertIn('value="single_promo_poster"', index_html)
+        for ctrl in (
+            "singlePromoQuoteCard",
+            "singlePromoQuoteEnabled",
+            "singlePromoQuoteText",
+            "singlePromoQuoteOverlayStyle",
+            "singlePromoQuoteFontStyle",
+            "singlePromoQuoteFont",
+            "singlePromoQuoteSize",
+            "singlePromoQuoteTextColor",
+            "singlePromoQuoteAccentColor",
+            "singlePromoQuoteAlign",
+            "singlePromoQuotePosition",
+            "singlePromoQuoteOffsetX",
+            "singlePromoQuoteOffsetY",
+        ):
+            self.assertIn(ctrl, index_html)
+            self.assertIn(ctrl, app_js)
+
+        self.assertIn("Best Single Screen Theater in Bengaluru to Experience", app_js)
+        self.assertIn("renderSinglePromoPosterLayout", renderer_js)
+        self.assertIn("drawSinglePromoQuoteBlock", renderer_js)
+
+        tmp_promo_presets = Path(self._tmpdir.name) / "promo_test_presets.json"
+        with (
+            patch.object(app, "PRESETS_PATH", tmp_promo_presets),
+            patch.object(app, "DEFAULT_PRESETS_PATH", self._orig_default_presets_path),
+        ):
+            app.merge_missing_default_presets()
+            stored = app.read_presets_store()
+        by_id = {p["id"]: p for p in stored}
+        for pid, owner in (
+            ("grand-cinemas-style-single-promo", "grand-cinemas"),
+            ("raghavendra-cinemas-style-single-promo", "raghavendra-cinemas"),
+        ):
+            self.assertIn(pid, by_id)
+            self.assertEqual(by_id[pid]["owner"], owner)
+            design = by_id[pid]["data"]["design"]
+            self.assertEqual(design["layoutMode"], "single_promo_poster")
+            self.assertTrue(design["singlePromoQuote"]["enabled"])
+            self.assertEqual(
+                design["singlePromoQuote"]["text"],
+                "Best Single Screen Theater in Bengaluru to Experience",
+            )
 
 if __name__ == "__main__":
     unittest.main()

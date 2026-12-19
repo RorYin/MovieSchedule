@@ -153,6 +153,21 @@
           offsetX: 0,
           offsetY: 0,
         },
+        singlePromoQuote: {
+          enabled: false,
+          text: "Best Single Screen Theater in Bengaluru to Experience",
+          fontFamily: "Playfair Display",
+          fontSize: 28,
+          fontStyle: "italic 700",
+          overlayStyle: "editorial_lines",
+          textColor: "#f8fafc",
+          accentColor: "#f5c451",
+          textAlign: "center",
+          position: "above_title",
+          letterSpacing: 0.5,
+          offsetX: 0,
+          offsetY: 0,
+        },
       },
       exportOptions: {
         format: "png",
@@ -1729,14 +1744,26 @@
   }
 
   function syncSingleMovieTagCardVisibility() {
-    const tagCard = document.getElementById("singleMovieTagCard");
-    if (!tagCard) return;
     const activeCount = state.movies.filter((m) => m.visible !== false).length;
-    const isSingleLayout = state.design?.layoutMode === "single_hero_fill" || activeCount === 1;
-    tagCard.classList.toggle("hidden", !isSingleLayout);
-    const controlsEl = document.getElementById("singleHeroTagControls");
-    if (controlsEl) {
-      controlsEl.classList.toggle("hidden", !Boolean(state.design?.singleHeroTag?.enabled));
+    const layoutMode = state.design?.layoutMode;
+    const isSingleLayout = layoutMode === "single_hero_fill" || layoutMode === "single_promo_poster" || activeCount === 1;
+
+    const tagCard = document.getElementById("singleMovieTagCard");
+    if (tagCard) {
+      tagCard.classList.toggle("hidden", !isSingleLayout);
+      const controlsEl = document.getElementById("singleHeroTagControls");
+      if (controlsEl) {
+        controlsEl.classList.toggle("hidden", !Boolean(state.design?.singleHeroTag?.enabled));
+      }
+    }
+
+    const promoCard = document.getElementById("singlePromoQuoteCard");
+    if (promoCard) {
+      promoCard.classList.toggle("hidden", !isSingleLayout);
+      const promoControlsEl = document.getElementById("singlePromoQuoteControls");
+      if (promoControlsEl) {
+        promoControlsEl.classList.toggle("hidden", !Boolean(state.design?.singlePromoQuote?.enabled));
+      }
     }
   }
 
@@ -1924,6 +1951,30 @@
     document.getElementById("singleHeroTagOffsetY").value = tagOffY;
     document.getElementById("singleHeroTagOffsetYVal").textContent = tagOffY;
 
+    const pq = state.design.singlePromoQuote || {};
+    const pqEnabled = Boolean(pq.enabled);
+    document.getElementById("singlePromoQuoteEnabled").checked = pqEnabled;
+    document.getElementById("singlePromoQuoteText").value = pq.text ?? "Best Single Screen Theater in Bengaluru to Experience";
+    setSelectValueWithFallback("singlePromoQuoteOverlayStyle", pq.overlayStyle || "editorial_lines", "editorial_lines");
+    setSelectValueWithFallback("singlePromoQuoteFontStyle", pq.fontStyle || "italic 700", "italic 700");
+    setSelectValueWithFallback("singlePromoQuoteFont", pq.fontFamily || "Playfair Display", "Playfair Display");
+    const pqSize = Number.isFinite(Number(pq.fontSize)) ? Number(pq.fontSize) : 28;
+    document.getElementById("singlePromoQuoteSize").value = pqSize;
+    document.getElementById("singlePromoQuoteSizeVal").textContent = pqSize;
+    document.getElementById("singlePromoQuoteTextColor").value = pq.textColor || "#f8fafc";
+    document.getElementById("singlePromoQuoteAccentColor").value = pq.accentColor || "#f5c451";
+    setSelectValueWithFallback("singlePromoQuoteAlign", pq.textAlign || "center", "center");
+    setSelectValueWithFallback("singlePromoQuotePosition", pq.position || "above_title", "above_title");
+    const pqSpacing = Number.isFinite(Number(pq.letterSpacing)) ? Number(pq.letterSpacing) : 0.5;
+    document.getElementById("singlePromoQuoteSpacing").value = pqSpacing;
+    document.getElementById("singlePromoQuoteSpacingVal").textContent = pqSpacing;
+    const pqOffX = Number.isFinite(Number(pq.offsetX)) ? Number(pq.offsetX) : 0;
+    const pqOffY = Number.isFinite(Number(pq.offsetY)) ? Number(pq.offsetY) : 0;
+    document.getElementById("singlePromoQuoteOffsetX").value = pqOffX;
+    document.getElementById("singlePromoQuoteOffsetXVal").textContent = pqOffX;
+    document.getElementById("singlePromoQuoteOffsetY").value = pqOffY;
+    document.getElementById("singlePromoQuoteOffsetYVal").textContent = pqOffY;
+
     document.getElementById("exportFormat").value = state.exportOptions.format;
     document.getElementById("exportScale").value = String(Number(state.exportOptions.scale) === 1 ? 1 : 2);
     document.getElementById("jpgQuality").value = state.exportOptions.jpgQuality;
@@ -2088,6 +2139,11 @@
   bindInput("layoutMode", "change", (el) => {
     if (el.disabled) return;
     state.design.layoutMode = el.value;
+    if (el.value === "single_promo_poster") {
+      ensureSinglePromoQuoteCfg().enabled = true;
+      const pqChk = document.getElementById("singlePromoQuoteEnabled");
+      if (pqChk) pqChk.checked = true;
+    }
     renderMoviesList();
   });
   bindInput("fontFamily", "change", (el) => { state.design.fontFamily = el.value; });
@@ -2147,6 +2203,61 @@
     document.getElementById("singleHeroTagOffsetXVal").textContent = "0";
     document.getElementById("singleHeroTagOffsetY").value = 0;
     document.getElementById("singleHeroTagOffsetYVal").textContent = "0";
+    scheduleRender();
+  });
+  function ensureSinglePromoQuoteCfg() {
+    if (!state.design.singlePromoQuote || typeof state.design.singlePromoQuote !== "object") {
+      state.design.singlePromoQuote = {
+        enabled: false,
+        text: "Best Single Screen Theater in Bengaluru to Experience",
+        fontFamily: "Playfair Display",
+        fontSize: 28,
+        fontStyle: "italic 700",
+        overlayStyle: "editorial_lines",
+        textColor: "#f8fafc",
+        accentColor: "#f5c451",
+        textAlign: "center",
+        position: "above_title",
+        letterSpacing: 0.5,
+        offsetX: 0,
+        offsetY: 0,
+      };
+    }
+    return state.design.singlePromoQuote;
+  }
+  bindInput("singlePromoQuoteEnabled", "change", (el) => { ensureSinglePromoQuoteCfg().enabled = el.checked; });
+  bindInput("singlePromoQuoteText", "input", (el) => { ensureSinglePromoQuoteCfg().text = el.value; });
+  bindInput("singlePromoQuoteOverlayStyle", "change", (el) => { ensureSinglePromoQuoteCfg().overlayStyle = el.value; });
+  bindInput("singlePromoQuoteFontStyle", "change", (el) => { ensureSinglePromoQuoteCfg().fontStyle = el.value; });
+  bindInput("singlePromoQuoteFont", "change", (el) => { ensureSinglePromoQuoteCfg().fontFamily = el.value; });
+  bindInput("singlePromoQuoteSize", "input", (el) => {
+    ensureSinglePromoQuoteCfg().fontSize = Number(el.value);
+    document.getElementById("singlePromoQuoteSizeVal").textContent = el.value;
+  });
+  bindInput("singlePromoQuoteTextColor", "input", (el) => { ensureSinglePromoQuoteCfg().textColor = el.value; });
+  bindInput("singlePromoQuoteAccentColor", "input", (el) => { ensureSinglePromoQuoteCfg().accentColor = el.value; });
+  bindInput("singlePromoQuoteAlign", "change", (el) => { ensureSinglePromoQuoteCfg().textAlign = el.value; });
+  bindInput("singlePromoQuotePosition", "change", (el) => { ensureSinglePromoQuoteCfg().position = el.value; });
+  bindInput("singlePromoQuoteSpacing", "input", (el) => {
+    ensureSinglePromoQuoteCfg().letterSpacing = Number(el.value);
+    document.getElementById("singlePromoQuoteSpacingVal").textContent = el.value;
+  });
+  bindInput("singlePromoQuoteOffsetX", "input", (el) => {
+    ensureSinglePromoQuoteCfg().offsetX = Number(el.value);
+    document.getElementById("singlePromoQuoteOffsetXVal").textContent = el.value;
+  });
+  bindInput("singlePromoQuoteOffsetY", "input", (el) => {
+    ensureSinglePromoQuoteCfg().offsetY = Number(el.value);
+    document.getElementById("singlePromoQuoteOffsetYVal").textContent = el.value;
+  });
+  document.getElementById("btnResetSinglePromoQuotePos")?.addEventListener("click", () => {
+    const cfg = ensureSinglePromoQuoteCfg();
+    cfg.offsetX = 0;
+    cfg.offsetY = 0;
+    document.getElementById("singlePromoQuoteOffsetX").value = 0;
+    document.getElementById("singlePromoQuoteOffsetXVal").textContent = "0";
+    document.getElementById("singlePromoQuoteOffsetY").value = 0;
+    document.getElementById("singlePromoQuoteOffsetYVal").textContent = "0";
     scheduleRender();
   });
   bindInput("highlightPoster", "change", (el) => { state.design.highlightPoster = el.checked; });

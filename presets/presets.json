@@ -66,6 +66,54 @@
     }
   },
   {
+    "id": "grand-cinemas-style-single-promo",
+    "name": "Grand Cinemas \u2014 1 Movie \u2022 Promotional Showcase",
+    "owner": "grand-cinemas",
+    "data": {
+      "useTemplateHeaderFooter": true,
+      "preserveCurrentMovies": true,
+      "design": {
+        "theme": "velvet",
+        "bgGradientMode": "theme",
+        "bgGradStart": "#0d162c",
+        "bgGradEnd": "#05070e",
+        "customColors": {
+          "bg": "#090d1a",
+          "card": "#11182b",
+          "accent": "#38bdf8",
+          "text": "#ffffff"
+        },
+        "layoutMode": "single_promo_poster",
+        "fontFamily": "Montserrat",
+        "timingSizeMode": "auto",
+        "timingScale": 105,
+        "movieTitleScale": 108,
+        "pillStyle": "pipe_text",
+        "posterRadius": 14,
+        "highlightPoster": true,
+        "showMetaBadges": true,
+        "showCinemaGrain": true,
+        "bgImageDataUrl": "",
+        "bgImageName": "",
+        "singlePromoQuote": {
+          "enabled": true,
+          "text": "Best Single Screen Theater in Bengaluru to Experience",
+          "fontFamily": "Playfair Display",
+          "fontSize": 28,
+          "fontStyle": "italic 700",
+          "overlayStyle": "editorial_lines",
+          "textColor": "#f8fafc",
+          "accentColor": "#38bdf8",
+          "textAlign": "center",
+          "position": "above_title",
+          "letterSpacing": 0.5,
+          "offsetX": 0,
+          "offsetY": 0
+        }
+      }
+    }
+  },
+  {
     "id": "grand-cinemas-style-two-cols-only",
     "name": "Grand Cinemas \u2014 2 Movies \u2022 2 Columns Only",
     "owner": "grand-cinemas",
@@ -887,6 +935,54 @@
         "showCinemaGrain": true,
         "bgImageDataUrl": "",
         "bgImageName": ""
+      }
+    }
+  },
+  {
+    "id": "raghavendra-cinemas-style-single-promo",
+    "name": "Raghavendra \u2014 1 Movie \u2022 Promotional Showcase",
+    "owner": "raghavendra-cinemas",
+    "data": {
+      "useTemplateHeaderFooter": true,
+      "preserveCurrentMovies": true,
+      "design": {
+        "theme": "midnight",
+        "bgGradientMode": "theme",
+        "bgGradStart": "#1a243b",
+        "bgGradEnd": "#090b12",
+        "customColors": {
+          "bg": "#0b0e17",
+          "card": "#141928",
+          "accent": "#e8b85a",
+          "text": "#f5f7fa"
+        },
+        "layoutMode": "single_promo_poster",
+        "fontFamily": "Poppins",
+        "timingSizeMode": "auto",
+        "timingScale": 105,
+        "movieTitleScale": 100,
+        "pillStyle": "soft",
+        "posterRadius": 14,
+        "highlightPoster": true,
+        "showMetaBadges": true,
+        "showCinemaGrain": true,
+        "bgImageDataUrl": "",
+        "bgImageName": "",
+        "singlePromoQuote": {
+          "enabled": true,
+          "text": "Best Single Screen Theater in Bengaluru to Experience",
+          "fontFamily": "Playfair Display",
+          "fontSize": 28,
+          "fontStyle": "italic 700",
+          "overlayStyle": "editorial_lines",
+          "textColor": "#f8fafc",
+          "accentColor": "#e8b85a",
+          "textAlign": "center",
+          "position": "above_title",
+          "letterSpacing": 0.5,
+          "offsetX": 0,
+          "offsetY": 0
+        }
       }
     }
   },

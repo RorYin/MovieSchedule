@@ -2314,6 +2314,433 @@ window.CineRenderer = (() => {
     drawSingleMovieHeroTagPill(ctx, tagMetrics, cx + tagMetrics.offsetX, topY + tagMetrics.offsetY);
   }
 
+  function wrapPromoQuoteLines(ctx, rawText, maxWidth, letterSpacing = 0, maxLines = 4) {
+    const paragraphs = String(rawText || "")
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .map((p) => p.trim())
+      .filter(Boolean);
+    const lines = [];
+    for (const para of paragraphs) {
+      const words = para.split(/\s+/).filter(Boolean);
+      let current = "";
+      for (const word of words) {
+        const test = current ? `${current} ${word}` : word;
+        if (measureSpacedTextWidth(ctx, test, letterSpacing) <= maxWidth || !current) {
+          current = test;
+        } else {
+          lines.push(current);
+          current = word;
+          if (lines.length >= maxLines) break;
+        }
+      }
+      if (lines.length < maxLines && current) {
+        lines.push(current);
+      }
+      if (lines.length >= maxLines) break;
+    }
+    return lines.slice(0, maxLines);
+  }
+
+  function parseFontStyleSpec(rawStyle) {
+    const s = String(rawStyle || "italic 700").trim();
+    const isItalic = s.startsWith("italic");
+    const m = s.match(/(400|500|600|700|800)/);
+    const weight = m ? Number(m[1]) : 700;
+    return { weight, style: isItalic ? "italic" : "normal" };
+  }
+
+  function measureSinglePromoQuote(ctx, state, maxWidth = 840, palette = null) {
+    const cfg = state.design?.singlePromoQuote;
+    if (!cfg || !cfg.enabled) return null;
+    const text = String(cfg.text || "").trim();
+    if (!text) return null;
+
+    const fontFamily = cfg.fontFamily || "Playfair Display";
+    const { weight, style } = parseFontStyleSpec(cfg.fontStyle || "italic 700");
+    let fontSize = Math.max(14, Math.min(62, Number(cfg.fontSize) || 28));
+    const letterSpacing = Number.isFinite(Number(cfg.letterSpacing)) ? Number(cfg.letterSpacing) : 0.5;
+    const overlayStyle = cfg.overlayStyle || "editorial_lines";
+    const textColor = cfg.textColor || "#f8fafc";
+    const accentColor = cfg.accentColor || palette?.accent || "#f5c451";
+    const textAlign = cfg.textAlign || "center";
+    const position = cfg.position || "above_title";
+    const offsetX = Number.isFinite(Number(cfg.offsetX)) ? Number(cfg.offsetX) : 0;
+    const offsetY = Number.isFinite(Number(cfg.offsetY)) ? Number(cfg.offsetY) : 0;
+
+    const isBoxed = overlayStyle === "frosted_card" || overlayStyle === "highlight_pill" || overlayStyle === "gold_frame";
+    const safeMaxW = Math.max(220, maxWidth);
+    const padX = isBoxed ? Math.max(22, Math.round(fontSize * 0.95)) : 18;
+    const padY = isBoxed ? Math.max(12, Math.round(fontSize * 0.5)) : overlayStyle === "editorial_lines" ? 14 : 6;
+    const innerMaxW = Math.max(160, safeMaxW - padX * 2);
+
+    ctx.save();
+    let lines = [];
+    while (fontSize >= 14) {
+      ctx.font = getDisplayFont(fontFamily, fontSize, weight, style);
+      lines = wrapPromoQuoteLines(ctx, text, innerMaxW, letterSpacing, 4);
+      const widest = lines.reduce((acc, ln) => Math.max(acc, measureSpacedTextWidth(ctx, ln, letterSpacing)), 0);
+      if (widest <= innerMaxW + 8 || fontSize <= 16) break;
+      fontSize -= 1;
+    }
+    const maxLineW = lines.reduce((acc, ln) => Math.max(acc, measureSpacedTextWidth(ctx, ln, letterSpacing)), 0);
+    ctx.restore();
+
+    const lineH = Math.round(fontSize * 1.26);
+    const textBlockH = lines.length * lineH;
+    const boxW = Math.min(safeMaxW, Math.round(maxLineW + padX * 2 + (overlayStyle === "editorial_lines" ? 28 : 0)));
+    const boxH = textBlockH + padY * 2;
+    return {
+      lines,
+      fontFamily,
+      fontSize,
+      weight,
+      style,
+      letterSpacing,
+      overlayStyle,
+      textColor,
+      accentColor,
+      textAlign,
+      position,
+      offsetX,
+      offsetY,
+      lineH,
+      padX,
+      padY,
+      boxW,
+      boxH,
+      isBoxed,
+    };
+  }
+
+  function drawSinglePromoQuoteBlock(ctx, metrics, bounds, anchorX, topY) {
+    if (!metrics || !metrics.lines.length) return;
+    const {
+      lines,
+      fontFamily,
+      fontSize,
+      weight,
+      style,
+      letterSpacing,
+      overlayStyle,
+      textColor,
+      accentColor,
+      textAlign,
+      lineH,
+      padY,
+      boxW,
+      boxH,
+    } = metrics;
+
+    const minX = bounds.x + 24;
+    const maxX = bounds.x + bounds.w - 24;
+    let boxX;
+    if (textAlign === "left") {
+      boxX = Math.max(minX, Math.min(maxX - boxW, anchorX));
+    } else if (textAlign === "right") {
+      boxX = Math.max(minX, Math.min(maxX - boxW, anchorX - boxW));
+    } else {
+      boxX = Math.max(minX, Math.min(maxX - boxW, anchorX - boxW / 2));
+    }
+
+    ctx.save();
+    if (overlayStyle === "frosted_card") {
+      const r = Math.min(18, Math.round(boxH * 0.28));
+      ctx.shadowColor = "rgba(0, 0, 0, 0.5)";
+      ctx.shadowBlur = 22;
+      ctx.shadowOffsetY = 6;
+      roundedRectPath(ctx, boxX, topY, boxW, boxH, r);
+      ctx.fillStyle = "rgba(10, 14, 24, 0.62)";
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      const sheen = ctx.createLinearGradient(boxX, topY, boxX, topY + boxH);
+      sheen.addColorStop(0, "rgba(255, 255, 255, 0.14)");
+      sheen.addColorStop(0.5, "rgba(255, 255, 255, 0.03)");
+      sheen.addColorStop(1, "rgba(0, 0, 0, 0.18)");
+      ctx.fillStyle = sheen;
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = rgba(accentColor, 0.55);
+      ctx.stroke();
+    } else if (overlayStyle === "highlight_pill") {
+      const r = Math.min(20, Math.round(boxH * 0.36));
+      ctx.shadowColor = rgba(accentColor, 0.45);
+      ctx.shadowBlur = 20;
+      ctx.shadowOffsetY = 5;
+      roundedRectPath(ctx, boxX, topY, boxW, boxH, r);
+      ctx.fillStyle = accentColor;
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      const sheen = ctx.createLinearGradient(boxX, topY, boxX, topY + boxH);
+      sheen.addColorStop(0, "rgba(255, 255, 255, 0.18)");
+      sheen.addColorStop(1, "rgba(0, 0, 0, 0.18)");
+      ctx.fillStyle = sheen;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.4)";
+      ctx.stroke();
+    } else if (overlayStyle === "gold_frame") {
+      const r = Math.min(14, Math.round(boxH * 0.2));
+      ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
+      ctx.shadowBlur = 20;
+      ctx.shadowOffsetY = 6;
+      roundedRectPath(ctx, boxX, topY, boxW, boxH, r);
+      ctx.fillStyle = "rgba(8, 10, 18, 0.84)";
+      ctx.fill();
+      ctx.shadowColor = rgba(accentColor, 0.42);
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = accentColor;
+      ctx.stroke();
+      ctx.shadowColor = "transparent";
+      if (boxW > 24 && boxH > 20) {
+        roundedRectPath(ctx, boxX + 5, topY + 5, boxW - 10, boxH - 10, Math.max(4, r - 4));
+        ctx.lineWidth = 0.8;
+        ctx.strokeStyle = rgba(accentColor, 0.4);
+        ctx.stroke();
+      }
+    } else if (overlayStyle === "editorial_lines") {
+      const barW = Math.min(110, Math.max(48, Math.round(boxW * 0.24)));
+      const barCenter = textAlign === "left" ? boxX + barW / 2 : textAlign === "right" ? boxX + boxW - barW / 2 : boxX + boxW / 2;
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(barCenter - barW / 2, topY + 2, barW, 2.5);
+      ctx.fillRect(barCenter - barW / 2, topY + boxH - 4.5, barW, 2.5);
+    }
+
+    ctx.font = getDisplayFont(fontFamily, fontSize, weight, style);
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = textColor;
+    if (overlayStyle !== "highlight_pill") {
+      ctx.shadowColor = "rgba(0, 0, 0, 0.88)";
+      ctx.shadowBlur = 14;
+      ctx.shadowOffsetY = 2;
+    } else {
+      ctx.shadowColor = "rgba(0, 0, 0, 0.25)";
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetY = 1;
+    }
+
+    const drawTextX =
+      textAlign === "left"
+        ? boxX + metrics.padX
+        : textAlign === "right"
+          ? boxX + boxW - metrics.padX
+          : boxX + boxW / 2;
+    const maxTextW = Math.max(80, boxW - 24);
+    let lineY = topY + padY + lineH / 2;
+    for (const ln of lines) {
+      drawSpacedText(ctx, ln, drawTextX, lineY, letterSpacing, maxTextW, textAlign);
+      lineY += lineH;
+    }
+    ctx.restore();
+  }
+
+  function drawSinglePromoQuoteAtAnchor(ctx, metrics, bounds, defaultTopY) {
+    if (!metrics) return;
+    let anchorX;
+    if (metrics.textAlign === "left") {
+      anchorX = bounds.x + 36;
+    } else if (metrics.textAlign === "right") {
+      anchorX = bounds.x + bounds.w - 36;
+    } else {
+      anchorX = bounds.x + bounds.w / 2;
+    }
+    let topY = defaultTopY;
+    if (metrics.position === "top_poster") {
+      topY = bounds.y + 34;
+    } else if (metrics.position === "upper_poster") {
+      topY = bounds.y + Math.round(bounds.h * 0.22);
+    } else if (metrics.position === "center_poster") {
+      topY = bounds.y + Math.round((bounds.h - metrics.boxH) * 0.43);
+    }
+    drawSinglePromoQuoteBlock(ctx, metrics, bounds, anchorX + metrics.offsetX, topY + metrics.offsetY);
+  }
+
+  function renderSinglePromoPosterLayout(ctx, movie, pImg, area, state, palette) {
+    const rawRadius = Number(state.design?.posterRadius);
+    const radius = Math.max(16, (Number.isFinite(rawRadius) ? rawRadius : 14) + 4);
+    const showMeta = state.design.showMetaBadges !== false;
+
+    const cardH = area.h - 10;
+    const cardW = area.w;
+    const cardX = area.x;
+    const cardY = area.y + (area.h - cardH) / 2;
+    const cardBounds = { x: cardX, y: cardY, w: cardW, h: cardH };
+
+    ctx.save();
+    roundedRectPath(ctx, cardX, cardY, cardW, cardH, radius);
+    ctx.fillStyle = palette.card;
+    ctx.fill();
+    ctx.clip();
+
+    if (pImg) {
+      const focus = resolveFadeFocus(movie, 0.22);
+      const metrics = drawCoverAligned(
+        ctx,
+        pImg,
+        cardX,
+        cardY,
+        cardW,
+        cardH,
+        focus.alignX,
+        focus.alignY,
+        focus.zoom
+      );
+      lastFadePosterZones.push({
+        uid: movie.uid,
+        x: cardX,
+        y: cardY,
+        w: cardW,
+        h: cardH,
+        defaultY: 22,
+        overflowW: metrics.overflowW,
+        overflowH: metrics.overflowH,
+      });
+    } else {
+      drawPosterPlaceholder(ctx, cardX, cardY, cardW, cardH, 0, palette, movie.title);
+    }
+
+    // Soft upper vignette so top promotional sayings stay readable over bright sky/artwork
+    const topVignetteH = Math.round(cardH * 0.28);
+    const topScrim = ctx.createLinearGradient(0, cardY, 0, cardY + topVignetteH);
+    topScrim.addColorStop(0, "rgba(6, 8, 14, 0.56)");
+    topScrim.addColorStop(1, "rgba(6, 8, 14, 0)");
+    ctx.fillStyle = topScrim;
+    ctx.fillRect(cardX, cardY, cardW, topVignetteH);
+
+    const padX = 38;
+    const textW = cardW - padX * 2;
+    const textX = cardX + padX;
+    const bottomPad = 30;
+
+    const tagMetrics = measureSingleMovieHeroTag(ctx, state, textW);
+    const tagAboveTitle = Boolean(tagMetrics && tagMetrics.position === "above_title");
+    const extraTagH = tagAboveTitle ? tagMetrics.pillH + 14 : 0;
+
+    const quoteMetrics = measureSinglePromoQuote(ctx, state, textW, palette);
+    const quoteAboveTitle = Boolean(quoteMetrics && quoteMetrics.position === "above_title");
+    const quoteBelowTitle = Boolean(quoteMetrics && quoteMetrics.position === "below_title");
+    const quoteBottomPoster = Boolean(quoteMetrics && quoteMetrics.position === "bottom_poster");
+    const quoteAboveH = quoteAboveTitle ? quoteMetrics.boxH + 16 : 0;
+    const quoteBelowH = quoteBelowTitle ? quoteMetrics.boxH + 14 : 0;
+    const quoteBottomH = quoteBottomPoster ? quoteMetrics.boxH + 14 : 0;
+
+    const titleSize = getMovieTitleFontSize(40, state);
+    ctx.save();
+    ctx.font = getDisplayFont(state.design.fontFamily, titleSize, 700);
+    const titleLines = wrapLines(ctx, movie.title, textW, 2);
+    ctx.restore();
+    const meta = showMeta ? buildMetaString(movie) : "";
+
+    const maxTimingH = Math.min(hasDubbedShows(movie) ? 235 : 175, Math.round(cardH * 0.25));
+    let timingBlockH;
+    if (hasDubbedShows(movie)) {
+      const tracks = getMovieAudioTracks(movie);
+      timingBlockH = Math.min(maxTimingH, tracks.length * 68);
+    } else {
+      const timingLayout = computeSmartTimingLayout(ctx, movie.timings || [], textW, maxTimingH, state.design);
+      timingBlockH = movie.timings && movie.timings.length ? timingLayout.totalH : 32;
+    }
+
+    const titleBlockH = titleLines.length * Math.round(titleSize * 1.15);
+    const metaBlockH = meta ? 30 : 8;
+    const dividerGap = 16;
+    const totalOverlayH = extraTagH + quoteAboveH + titleBlockH + metaBlockH + quoteBelowH + dividerGap + timingBlockH + quoteBottomH;
+
+    let cursorY = cardY + cardH - bottomPad - totalOverlayH;
+
+    const scrimStart = Math.max(cardY + Math.round(cardH * 0.22), Math.min(cardY + cardH * 0.44, cursorY - 120));
+    const scrim = ctx.createLinearGradient(0, scrimStart, 0, cardY + cardH);
+    scrim.addColorStop(0, "rgba(6, 8, 14, 0)");
+    scrim.addColorStop(0.42, "rgba(6, 8, 14, 0.78)");
+    scrim.addColorStop(1, "rgba(6, 8, 14, 0.96)");
+    ctx.fillStyle = scrim;
+    ctx.fillRect(cardX, scrimStart, cardW, cardY + cardH - scrimStart);
+    ctx.restore();
+
+    if (state.design?.highlightPoster !== false) {
+      ctx.save();
+      roundedRectPath(ctx, cardX, cardY, cardW, cardH, radius);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = rgba(palette.accent, 0.46);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawPosterCornerBadges(ctx, movie, cardX, cardY, cardW, cardH);
+
+    if (tagAboveTitle) {
+      drawSingleMovieHeroTagAtAnchor(ctx, tagMetrics, cardBounds, cardX + cardW / 2, cursorY);
+      cursorY += extraTagH;
+    }
+
+    if (quoteAboveTitle) {
+      drawSinglePromoQuoteAtAnchor(ctx, quoteMetrics, cardBounds, cursorY);
+      cursorY += quoteAboveH;
+    }
+
+    ctx.save();
+    ctx.font = getDisplayFont(state.design.fontFamily, titleSize, 700);
+    ctx.shadowColor = "rgba(0, 0, 0, 0.82)";
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    for (const line of titleLines) {
+      ctx.fillText(line, cardX + cardW / 2, cursorY, textW);
+      cursorY += Math.round(titleSize * 1.15);
+    }
+
+    if (meta) {
+      ctx.fillStyle = "rgba(226, 232, 240, 0.92)";
+      ctx.font = '600 17px "Plus Jakarta Sans", "Inter", sans-serif';
+      ctx.fillText(meta, cardX + cardW / 2, cursorY + 4, textW);
+      cursorY += 30;
+    } else {
+      cursorY += 8;
+    }
+    ctx.restore();
+
+    if (quoteBelowTitle) {
+      drawSinglePromoQuoteAtAnchor(ctx, quoteMetrics, cardBounds, cursorY + 4);
+      cursorY += quoteBelowH;
+    }
+
+    // Accent divider above showtime pills
+    ctx.save();
+    const divW = Math.min(440, Math.round(textW * 0.56));
+    const divGrad = ctx.createLinearGradient(cardX + cardW / 2 - divW / 2, 0, cardX + cardW / 2 + divW / 2, 0);
+    divGrad.addColorStop(0, "rgba(255,255,255,0)");
+    divGrad.addColorStop(0.5, rgba(palette.accent, 0.72));
+    divGrad.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = divGrad;
+    ctx.fillRect(cardX + cardW / 2 - divW / 2, cursorY + 4, divW, 1.8);
+    ctx.restore();
+    cursorY += dividerGap;
+
+    drawMovieShowtimeGroups(
+      ctx,
+      movie,
+      textX,
+      cursorY,
+      textW,
+      timingBlockH + 8,
+      { centerAlign: true, pillStyle: state.design.pillStyle },
+      state.design,
+      palette
+    );
+
+    if (quoteBottomPoster) {
+      drawSinglePromoQuoteAtAnchor(ctx, quoteMetrics, cardBounds, cursorY + timingBlockH + 12);
+    } else if (quoteMetrics && !quoteAboveTitle && !quoteBelowTitle) {
+      drawSinglePromoQuoteAtAnchor(ctx, quoteMetrics, cardBounds, cardY + 34);
+    }
+
+    if (tagMetrics && !tagAboveTitle) {
+      drawSingleMovieHeroTagAtAnchor(ctx, tagMetrics, cardBounds, cardX + cardW / 2, cursorY);
+    }
+  }
+
   function renderSingleHeroFillLayout(ctx, movie, pImg, area, state, palette) {
     const radius = Math.max(14, Number(state.design.posterRadius) ?? 18);
     const showMeta = state.design.showMetaBadges !== false;
@@ -2439,6 +2866,16 @@ window.CineRenderer = (() => {
         { x: cardX, y: cardY, w: cardW, h: cardH },
         cardX + cardW / 2,
         cursorY
+      );
+    }
+
+    const heroQuote = measureSinglePromoQuote(ctx, state, textW, palette);
+    if (heroQuote) {
+      drawSinglePromoQuoteAtAnchor(
+        ctx,
+        heroQuote,
+        { x: cardX, y: cardY, w: cardW, h: cardH },
+        Math.max(cardY + 32, cardY + cardH - bottomPad - totalOverlayH - heroQuote.boxH - 16)
       );
     }
   }
@@ -5090,7 +5527,9 @@ window.CineRenderer = (() => {
       ctx.restore();
     } else {
       const layout = resolveLayout(state.design?.layoutMode, activeMovies.length, activeMovies);
-      if (layout === "single_hero_fill") {
+      if (layout === "single_promo_poster") {
+        renderSinglePromoPosterLayout(ctx, activeMovies[0], posterImgs[0], area, state, palette);
+      } else if (layout === "single_hero_fill") {
         renderSingleHeroFillLayout(ctx, activeMovies[0], posterImgs[0], area, state, palette);
       } else if (layout === "two_cols_only") {
         renderGridLayout(ctx, activeMovies.slice(0, 2), area, 2, state, palette, posterImgs.slice(0, 2));
