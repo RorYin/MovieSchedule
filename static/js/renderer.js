@@ -2413,6 +2413,28 @@ window.CineRenderer = (() => {
     };
   }
 
+  function drawFadingAccentLine(ctx, x, y, width, height, colorHex, align = "center", peakAlpha = 0.86) {
+    if (width <= 0) return;
+    const grad = ctx.createLinearGradient(x, 0, x + width, 0);
+    if (align === "left") {
+      grad.addColorStop(0, rgba(colorHex, peakAlpha));
+      grad.addColorStop(0.55, rgba(colorHex, peakAlpha * 0.65));
+      grad.addColorStop(1, rgba(colorHex, 0));
+    } else if (align === "right") {
+      grad.addColorStop(0, rgba(colorHex, 0));
+      grad.addColorStop(0.45, rgba(colorHex, peakAlpha * 0.65));
+      grad.addColorStop(1, rgba(colorHex, peakAlpha));
+    } else {
+      grad.addColorStop(0, rgba(colorHex, 0));
+      grad.addColorStop(0.25, rgba(colorHex, peakAlpha * 0.55));
+      grad.addColorStop(0.5, rgba(colorHex, peakAlpha));
+      grad.addColorStop(0.75, rgba(colorHex, peakAlpha * 0.55));
+      grad.addColorStop(1, rgba(colorHex, 0));
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y, width, height);
+  }
+
   function drawSinglePromoQuoteBlock(ctx, metrics, bounds, anchorX, topY) {
     if (!metrics || !metrics.lines.length) return;
     const {
@@ -2500,11 +2522,15 @@ window.CineRenderer = (() => {
         ctx.stroke();
       }
     } else if (overlayStyle === "editorial_lines") {
-      const barW = Math.min(110, Math.max(48, Math.round(boxW * 0.24)));
-      const barCenter = textAlign === "left" ? boxX + barW / 2 : textAlign === "right" ? boxX + boxW - barW / 2 : boxX + boxW / 2;
-      ctx.fillStyle = accentColor;
-      ctx.fillRect(barCenter - barW / 2, topY + 2, barW, 2.5);
-      ctx.fillRect(barCenter - barW / 2, topY + boxH - 4.5, barW, 2.5);
+      const barW = Math.min(bounds.w - 76, Math.max(240, Math.round(boxW * 0.82)));
+      const barX =
+        textAlign === "left"
+          ? boxX + metrics.padX
+          : textAlign === "right"
+            ? boxX + boxW - metrics.padX - barW
+            : boxX + boxW / 2 - barW / 2;
+      drawFadingAccentLine(ctx, barX, topY + 2, barW, 2, accentColor, textAlign, 0.88);
+      drawFadingAccentLine(ctx, barX, topY + boxH - 4, barW, 2, accentColor, textAlign, 0.88);
     }
 
     ctx.font = getDisplayFont(fontFamily, fontSize, weight, style);
@@ -2709,12 +2735,7 @@ window.CineRenderer = (() => {
     // Accent divider above showtime pills
     ctx.save();
     const divW = Math.min(440, Math.round(textW * 0.56));
-    const divGrad = ctx.createLinearGradient(cardX + cardW / 2 - divW / 2, 0, cardX + cardW / 2 + divW / 2, 0);
-    divGrad.addColorStop(0, "rgba(255,255,255,0)");
-    divGrad.addColorStop(0.5, rgba(palette.accent, 0.72));
-    divGrad.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.fillStyle = divGrad;
-    ctx.fillRect(cardX + cardW / 2 - divW / 2, cursorY + 4, divW, 1.8);
+    drawFadingAccentLine(ctx, cardX + cardW / 2 - divW / 2, cursorY + 4, divW, 1.8, palette.accent, "center", 0.72);
     ctx.restore();
     cursorY += dividerGap;
 
