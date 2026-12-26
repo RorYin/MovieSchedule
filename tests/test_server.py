@@ -1986,6 +1986,109 @@ class MovieScheduleServerTests(unittest.TestCase):
         desktop_launcher._sync_bundled_templates(desk_bundle, desk_target)
         self.assertEqual((desk_target / "t.json").read_text(encoding="utf-8"), '{"preset":{"header":{"subtitle":"USER"}}}')
 
+    def test_public_template_endpoint_and_remote_sync(self) -> None:
+        tpl_src_dir = Path(self._tmpdir.name) / "pub_src_tpls"
+        tpl_dst_dir = Path(self._tmpdir.name) / "pub_dst_tpls"
+        tpl_src_dir.mkdir(parents=True, exist_ok=True)
+        tpl_dst_dir.mkdir(parents=True, exist_ok=True)
+
+        rag_tpl = {
+            "app": "CineScheduleStudio",
+            "version": 1,
+            "owner": "raghavendra-cinemas",
+            "preset": {
+                "header": {"theaterName": "SRI Raghavendra Cinemas", "subtitle": "CLOUD SYNCED V2"},
+                "footer": {"mode": "text", "showBookMyShow": True},
+                "design": {"layoutMode": "single_hero_fill"},
+            },
+        }
+        grand_tpl = {
+            "app": "CineScheduleStudio",
+            "version": 1,
+            "owner": "grand-cinemas",
+            "preset": {
+                "header": {"theaterName": "GRAND CINEMAS", "subtitle": "GRAND V1"},
+                "footer": {"mode": "text", "showDistrict": True},
+                "design": {"layoutMode": "auto"},
+            },
+        }
+        (tpl_src_dir / "raghavendra-cinemas-preset.json").write_text(json.dumps(rag_tpl), encoding="utf-8")
+        (tpl_src_dir / "grand-cinemas-preset.json").write_text(json.dumps(grand_tpl), encoding="utf-8")
+
+        # 1. Public endpoint must respond without auth even when APP_PASSWORD is enabled
+        with (
+            patch.object(app, "TEMPLATE_DIR", tpl_src_dir),
+            patch.dict(os.environ, {"APP_PASSWORD": "secret", "TEMPLATE_SYNC_SERVER_URL": ""}, clear=False),
+        ):
+            status, _, raw = self._request("/api/public/templates")
+            self.assertEqual(status, 200)
+            body = json.loads(raw.decode("utf-8"))
+            self.assertTrue(body["ok"])
+            self.assertEqual(body["count"], 2)
+            self.assertEqual({t["filename"] for t in body["templates"]}, {"raghavendra-cinemas-preset.json", "grand-cinemas-preset.json"})
+
+            # Filtered by cinema
+            status_f, _, raw_f = self._request("/api/public/templates?cinema=raghavendra-cinemas")
+            self.assertEqual(status_f, 200)
+            body_f = json.loads(raw_f.decode("utf-8"))
+            self.assertEqual(body_f["count"], 1)
+            self.assertEqual(body_f["templates"][0]["filename"], "raghavendra-cinemas-preset.json")
+
+            # Direct raw template endpoint and invalid path protection
+            status_raw, _, raw_file = self._request("/api/public/templates/raghavendra-cinemas-preset.json?raw=1")
+            self.assertEqual(status_raw, 200)
+            self.assertEqual(json.loads(raw_file.decode("utf-8"))["preset"]["header"]["subtitle"], "CLOUD SYNCED V2")
+
+            status_bad, _, _ = self._request("/api/public/templates/..%2Fapp.py")
+            self.assertEqual(status_bad, 400)
+
+        # 2. Client pulls templates from PythonAnywhere into local TEMPLATE_DIR via /api/templates/pull-remote
+        public_payload = json.dumps({"ok": True, "count": 2, "templates": [
+            {"filename": "raghavendra-cinemas-preset.json", "owner": "raghavendra-cinemas", "raw": rag_tpl},
+            {"filename": "grand-cinemas-preset.json", "owner": "grand-cinemas", "raw": grand_tpl},
+        ]}).encode("utf-8")
+
+        class _MockResp:
+            def __init__(self, content: bytes) -> None:
+                self._content = content
+            def read(self) -> bytes:
+                return self._content
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        with (
+            patch.object(app, "TEMPLATE_DIR", tpl_dst_dir),
+            patch.dict(os.environ, {"SUBSCRIPTION_SERVER_URL": "https://cineschedule.pythonanywhere.com"}, clear=False),
+            patch("subscriptions._urlopen_with_cert", return_value=_MockResp(public_payload)) as mock_open,
+        ):
+            status_cfg, _, raw_cfg = self._request("/api/config")
+            self.assertEqual(status_cfg, 200)
+            cfg = json.loads(raw_cfg.decode("utf-8"))
+            self.assertTrue(cfg["templateSyncEnabled"])
+
+            status_pull, _, raw_pull = self._request("/api/templates/pull-remote", method="POST", body={})
+            self.assertEqual(status_pull, 200)
+            pull = json.loads(raw_pull.decode("utf-8"))
+            self.assertTrue(pull["ok"])
+            self.assertEqual(pull["updatedCount"], 2)
+            self.assertIn("raghavendra-cinemas-preset.json", pull["updatedFiles"])
+            self.assertTrue((tpl_dst_dir / "raghavendra-cinemas-preset.json").is_file())
+            mock_open.assert_called_once()
+            self.assertEqual(
+                mock_open.call_args[0][0].full_url,
+                "https://cineschedule.pythonanywhere.com/api/public/templates",
+            )
+
+            # Second pull with identical payload reports 0 updated, 2 unchanged
+            with patch("subscriptions._urlopen_with_cert", return_value=_MockResp(public_payload)):
+                status_pull2, _, raw_pull2 = self._request("/api/templates/pull-remote", method="POST", body={})
+                self.assertEqual(status_pull2, 200)
+                pull2 = json.loads(raw_pull2.decode("utf-8"))
+                self.assertEqual(pull2["updatedCount"], 0)
+                self.assertEqual(pull2["unchangedCount"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

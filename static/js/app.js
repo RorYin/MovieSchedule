@@ -308,6 +308,7 @@
 
   let state = loadInitialState();
   let hasServerKey = false;
+  let templateSyncEnabled = false;
   let activePosterModalUid = null;
   let activeReplaceModalUid = null;
   let renderRafId = null;
@@ -457,8 +458,14 @@
       const resp = await apiFetch("/api/config");
       const data = await resp.json();
       hasServerKey = Boolean(data.hasServerKey);
+      templateSyncEnabled = Boolean(data.templateSyncEnabled);
     } catch (_) {
       hasServerKey = false;
+      templateSyncEnabled = false;
+    }
+    const syncRemoteBtn = document.getElementById("btnPullRemoteTemplates");
+    if (syncRemoteBtn) {
+      syncRemoteBtn.classList.toggle("hidden", !templateSyncEnabled);
     }
     const configured = hasServerKey || Boolean(getStoredTmdbKey());
     const dotClass = `status-dot ${configured ? "online" : "offline"}`;
@@ -3075,6 +3082,9 @@
       btn.textContent = "↻ ...";
     }
     try {
+      if (templateSyncEnabled) {
+        await syncTemplatesFromRemote({ silent: true, applyIfUpdated: false });
+      }
       const currentKey = getSelectedPresetKey();
       const [tplResp, presetResp] = await Promise.all([
         apiFetch("/api/templates", { cache: "no-store" }),
@@ -3512,6 +3522,63 @@
       // Keep built-in default on network error
     }
   }
+
+  async function syncTemplatesFromRemote({ silent = false, applyIfUpdated = true } = {}) {
+    const btn = document.getElementById("btnPullRemoteTemplates");
+    const origText = btn ? btn.textContent : "";
+    if (!silent && btn) {
+      btn.disabled = true;
+      btn.textContent = "Syncing...";
+    }
+    try {
+      const resp = await apiFetch("/api/templates/pull-remote", { method: "POST" });
+      if (resp.status === 401) {
+        if (!silent) {
+          showLockGate();
+          showToast("Session locked — enter password to sync templates");
+        }
+        return null;
+      }
+      const data = await resp.json();
+      if (!resp.ok || data.skipped) {
+        if (!silent && data.error) showToast(data.error);
+        return data;
+      }
+      templatesCache = data.templates || templatesCache;
+      templatePayloadByFilename = {};
+      templatePayloadByOwner = {};
+      defaultTemplatePayload = null;
+      const activeKey = getSelectedPresetKey();
+      populateTopTemplateSelect(templatesCache, presetsCache, activeKey);
+      renderTemplatesFolderList(templatesCache);
+
+      const updatedCount = Number(data.updatedCount || 0);
+      if (updatedCount > 0 && applyIfUpdated) {
+        const keyToReload = getSelectedPresetKey();
+        if (keyToReload && !isDefaultSelectionKey(keyToReload)) {
+          await selectAndLoadTemplate(keyToReload, { silent: true, forceFetch: true });
+        }
+        showToast(`Synced ${updatedCount} template(s) from server`);
+      } else if (!silent) {
+        showToast("Templates are already up to date with server");
+      }
+      return data;
+    } catch (err) {
+      if (!silent) {
+        showToast(err.message || "Could not sync templates from server");
+      }
+      return null;
+    } finally {
+      if (!silent && btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+  }
+
+  document.getElementById("btnPullRemoteTemplates")?.addEventListener("click", () => {
+    syncTemplatesFromRemote({ silent: false, applyIfUpdated: true });
+  });
 
   async function shrinkDataUrlIfLarge(dataUrl, maxDim = 1500) {
     if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/") || dataUrl.length < 450000) {
@@ -4654,8 +4721,11 @@
     }
     if (!serverDataLoadedAfterAuth) {
       serverDataLoadedAfterAuth = true;
-      refreshConfigStatus();
-      initTemplatesFromServer();
+      Promise.all([refreshConfigStatus(), initTemplatesFromServer()]).then(() => {
+        if (templateSyncEnabled) {
+          syncTemplatesFromRemote({ silent: true, applyIfUpdated: true });
+        }
+      });
     }
   }
 

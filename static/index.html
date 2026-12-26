@@ -1448,12 +1448,20 @@
 
         <div class="panel-section-title mt-16">
           <span>Available Templates in <code>template/</code></span>
-          <button
-            id="btnSyncMainHeaderFooter"
-            class="btn btn-secondary btn-xs"
-            type="button"
-            title="Copy only Header &amp; Footer from the main template and replace in other templates and saved presets"
-          >Copy Header &amp; Footer to Others</button>
+          <div class="inline-actions">
+            <button
+              id="btnPullRemoteTemplates"
+              class="btn btn-secondary btn-xs hidden"
+              type="button"
+              title="Download latest templates from https://cineschedule.pythonanywhere.com/"
+            >Sync from Server</button>
+            <button
+              id="btnSyncMainHeaderFooter"
+              class="btn btn-secondary btn-xs"
+              type="button"
+              title="Copy only Header &amp; Footer from the main template and replace in other templates and saved presets"
+            >Copy Header &amp; Footer to Others</button>
+          </div>
         </div>
         <div class="search-row">
           <input id="templateSaveNameInput" class="input" type="text" placeholder="Save current as template filename (e.g., template.json)" />

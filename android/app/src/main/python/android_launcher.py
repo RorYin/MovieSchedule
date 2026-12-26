@@ -66,4 +66,18 @@ def start_server(webapp_dir: str, preferred_port: int = 8000) -> int:
         _PORT = int(server.server_address[1])
         t = threading.Thread(target=server.serve_forever, name="CineScheduleServer", daemon=True)
         t.start()
+
+        if app.is_template_sync_client_mode():
+            def _bg_sync_templates() -> None:
+                try:
+                    app.sync_templates_from_remote_server()
+                except Exception:
+                    pass
+
+            threading.Thread(
+                target=_bg_sync_templates,
+                name="CineScheduleAndroidTemplateSync",
+                daemon=True,
+            ).start()
+
         return _PORT

@@ -1680,6 +1680,178 @@ def sync_header_footer_from_template(
     }
 
 
+def get_template_sync_server_url() -> str:
+    """Return remote authority URL used to sync templates (empty when acting as server)."""
+    explicit = (os.environ.get("TEMPLATE_SYNC_SERVER_URL") or "").strip().rstrip("/")
+    if explicit:
+        return explicit
+    return subscriptions.get_subscription_server_url()
+
+
+def is_template_sync_client_mode() -> bool:
+    """Return True when desktop/Android/local client should pull templates from PythonAnywhere."""
+    return bool(get_template_sync_server_url())
+
+
+def export_public_templates(
+    cinema_filter: str | None = None,
+    filename: str | None = None,
+) -> dict[str, Any]:
+    """Return public JSON template payload(s) from TEMPLATE_DIR without authentication."""
+    TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
+    clean_file = str(filename or "").strip()
+    if clean_file:
+        if not TEMPLATE_FILENAME_RE.match(clean_file):
+            raise ValueError("Invalid template filename.")
+        target = (TEMPLATE_DIR / clean_file).resolve()
+        if target.parent != TEMPLATE_DIR.resolve() or not target.is_file():
+            raise FileNotFoundError(f"Template '{clean_file}' not found.")
+        raw_text = target.read_text(encoding="utf-8")
+        raw_obj = json.loads(raw_text)
+        payload = _extract_template_payload(raw_obj)
+        owner = _extract_template_owner(raw_obj, target.name, payload)
+        return {
+            "ok": True,
+            "template": {
+                "filename": target.name,
+                "name": _template_display_name(target.name, payload),
+                "owner": owner,
+                "sha256": hashlib.sha256(raw_text.encode("utf-8")).hexdigest(),
+                "sizeBytes": target.stat().st_size,
+                "raw": raw_obj,
+            },
+        }
+
+    resolved_owner = ""
+    if cinema_filter and str(cinema_filter).strip() and str(cinema_filter).strip() != "*":
+        meta = resolve_cinema(str(cinema_filter).strip())
+        resolved_owner = meta["id"] if meta else str(cinema_filter).strip().lower()
+
+    entries: list[dict[str, Any]] = []
+    for p in sorted(TEMPLATE_DIR.iterdir(), key=lambda x: x.name.lower()):
+        if not p.is_file() or p.suffix.lower() != ".json":
+            continue
+        try:
+            raw_text = p.read_text(encoding="utf-8")
+            raw_obj = json.loads(raw_text)
+            payload = _extract_template_payload(raw_obj)
+            owner = _extract_template_owner(raw_obj, p.name, payload)
+        except (OSError, json.JSONDecodeError, ValueError):
+            continue
+        if resolved_owner and owner != resolved_owner:
+            continue
+        entries.append(
+            {
+                "filename": p.name,
+                "name": _template_display_name(p.name, payload),
+                "owner": owner,
+                "sha256": hashlib.sha256(raw_text.encode("utf-8")).hexdigest(),
+                "sizeBytes": p.stat().st_size,
+                "raw": raw_obj,
+            }
+        )
+
+    return {
+        "ok": True,
+        "count": len(entries),
+        "syncedAt": datetime.now(timezone.utc).isoformat(),
+        "templates": entries,
+    }
+
+
+def sync_templates_from_remote_server(
+    owner_scope: str | None = None,
+    timeout: float = 10.0,
+) -> dict[str, Any]:
+    """Pull templates from configured PythonAnywhere /api/public/templates endpoint into TEMPLATE_DIR."""
+    base_url = get_template_sync_server_url()
+    if not base_url:
+        return {
+            "ok": False,
+            "skipped": True,
+            "error": "Remote template sync server URL is not configured.",
+            "updatedCount": 0,
+            "updatedFiles": [],
+            "unchangedCount": 0,
+            "templates": list_templates(owner_scope=owner_scope),
+        }
+
+    url = f"{base_url}/api/public/templates"
+    if owner_scope and owner_scope != "*":
+        url = f"{url}?{urllib.parse.urlencode({'cinema': owner_scope})}"
+
+    req = urllib.request.Request(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "CineScheduleStudio/1.0"},
+        method="GET",
+    )
+    with subscriptions._urlopen_with_cert(req, timeout=timeout) as resp:
+        remote_data = json.loads(resp.read().decode("utf-8"))
+
+    remote_list = remote_data.get("templates") if isinstance(remote_data, dict) else None
+    if not isinstance(remote_list, list):
+        raise ValueError("Remote server returned invalid templates payload.")
+
+    TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
+    updated_files: list[str] = []
+    unchanged_count = 0
+
+    for item in remote_list:
+        if not isinstance(item, dict):
+            continue
+        fname = str(item.get("filename") or "").strip()
+        if not fname or not TEMPLATE_FILENAME_RE.match(fname):
+            continue
+        raw_obj = item.get("raw") if isinstance(item.get("raw"), dict) else item.get("data")
+        if not isinstance(raw_obj, dict):
+            continue
+        try:
+            payload = _extract_template_payload(raw_obj)
+        except ValueError:
+            continue
+        owner = str(item.get("owner") or "").strip() or _extract_template_owner(raw_obj, fname, payload)
+        if owner_scope and owner_scope != "*" and owner != owner_scope:
+            continue
+
+        if isinstance(raw_obj.get("preset"), dict):
+            wrapped = dict(raw_obj)
+            if owner and not wrapped.get("owner"):
+                wrapped["owner"] = owner
+        else:
+            wrapped = {
+                "app": "CineScheduleStudio",
+                "version": 1,
+                "preset": payload,
+            }
+            if owner:
+                wrapped["owner"] = owner
+
+        target = (TEMPLATE_DIR / fname).resolve()
+        if target.parent != TEMPLATE_DIR.resolve():
+            continue
+
+        next_text = json.dumps(wrapped, indent=2)
+        if target.is_file():
+            try:
+                cur_obj = json.loads(target.read_text(encoding="utf-8"))
+                if cur_obj == wrapped:
+                    unchanged_count += 1
+                    continue
+            except (OSError, json.JSONDecodeError):
+                pass
+        target.write_text(next_text, encoding="utf-8")
+        updated_files.append(fname)
+
+    return {
+        "ok": True,
+        "serverUrl": base_url,
+        "updatedCount": len(updated_files),
+        "updatedFiles": updated_files,
+        "unchangedCount": unchanged_count,
+        "templates": list_templates(owner_scope=owner_scope),
+    }
+
+
 def _json_response(
     payload: Any,
     status: int = HTTPStatus.OK,
@@ -1841,6 +2013,34 @@ def dispatch_request(
 
         if path == "/api/health":
             return _json_response({"status": "ok"})
+
+        if path == "/api/public/templates":
+            cinema_filter = (query.get("cinema") or query.get("owner") or [""])[0].strip() or None
+            file_filter = (query.get("filename") or [""])[0].strip() or None
+            want_raw = str((query.get("raw") or [""])[0]).strip().lower() in ("1", "true", "yes")
+            try:
+                exported = export_public_templates(cinema_filter=cinema_filter, filename=file_filter)
+                if file_filter and want_raw:
+                    return _json_response(exported["template"]["raw"])
+                return _json_response(exported)
+            except FileNotFoundError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+            except (ValueError, json.JSONDecodeError) as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+
+        pub_tpl_match = re.match(r"^/api/public/templates/([^/]+)$", path)
+        if pub_tpl_match:
+            filename = urllib.parse.unquote(pub_tpl_match.group(1))
+            want_raw = str((query.get("raw") or [""])[0]).strip().lower() in ("1", "true", "yes")
+            try:
+                exported = export_public_templates(filename=filename)
+                if want_raw:
+                    return _json_response(exported["template"]["raw"])
+                return _json_response(exported["template"])
+            except FileNotFoundError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+            except (ValueError, json.JSONDecodeError) as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
         if path == "/api/auth/status":
             pw_required, authenticated, active_scope, cinema_meta = resolve_request_auth(
@@ -2030,6 +2230,8 @@ def dispatch_request(
                 {
                     "hasServerKey": bool(server_key.strip()),
                     "keySource": "env" if server_key.strip() else "none",
+                    "templateSyncEnabled": is_template_sync_client_mode(),
+                    "templateSyncUrl": get_template_sync_server_url(),
                 }
             )
 
@@ -2136,22 +2338,6 @@ def dispatch_request(
         if path == "/api/presets":
             visible_presets = filter_presets_for_scope(read_presets_store(), active_scope)
             return _json_response({"presets": visible_presets})
-
-        if path == "/api/templates/sync-header-footer":
-            try:
-                body = _parse_json_body(raw_body) if raw_body else {}
-                source_filename = str(body.get("sourceFilename") or "").strip() or None
-                result = sync_header_footer_from_template(
-                    owner_scope=active_scope,
-                    source_filename=source_filename,
-                )
-                return _json_response(result)
-            except FileNotFoundError as exc:
-                return _json_response({"error": str(exc)}, HTTPStatus.NOT_FOUND)
-            except PermissionError as exc:
-                return _json_response({"error": str(exc)}, HTTPStatus.FORBIDDEN)
-            except (ValueError, json.JSONDecodeError) as exc:
-                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
         if path == "/api/templates":
             templates = list_templates(owner_scope=active_scope)
@@ -2340,6 +2526,18 @@ def dispatch_request(
                 enriched = enrich_ticketnew_schedule_with_tmdb(parsed, tmdb_keys)
                 _sort_ticketnew_movies(enriched.get("movies") or [])
                 return _json_response(enriched)
+            except ValueError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+
+        if path == "/api/templates/pull-remote":
+            try:
+                result = sync_templates_from_remote_server(owner_scope=active_scope)
+                return _json_response(result)
+            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError) as exc:
+                return _json_response(
+                    {"error": f"Could not reach PythonAnywhere template server: {exc}"},
+                    HTTPStatus.BAD_GATEWAY,
+                )
             except ValueError as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 

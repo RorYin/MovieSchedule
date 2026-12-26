@@ -23,7 +23,7 @@ import webbrowser
 from pathlib import Path
 
 APP_TITLE = "CineSchedule Studio"
-DESKTOP_BUILD_VERSION = "1.0.44"
+DESKTOP_BUILD_VERSION = "1.0.45"
 DEFAULT_PORT = 8000
 
 
@@ -201,6 +201,19 @@ def _setup_environment_and_boot_server() -> tuple[object, int, Path]:
                     break
         except Exception:
             time.sleep(0.1)
+
+    if app.is_template_sync_client_mode():
+        def _bg_sync_templates() -> None:
+            try:
+                app.sync_templates_from_remote_server()
+            except Exception:
+                pass
+
+        threading.Thread(
+            target=_bg_sync_templates,
+            name="CineScheduleTemplateSync",
+            daemon=True,
+        ).start()
 
     return server, port, data_root
 
