@@ -23,7 +23,7 @@ import webbrowser
 from pathlib import Path
 
 APP_TITLE = "CineSchedule Studio"
-DESKTOP_BUILD_VERSION = "1.0.45"
+DESKTOP_BUILD_VERSION = "1.0.46"
 DEFAULT_PORT = 8000
 
 

@@ -1693,9 +1693,26 @@ def is_template_sync_client_mode() -> bool:
     return bool(get_template_sync_server_url())
 
 
+def export_public_presets(cinema_filter: str | None = None) -> dict[str, Any]:
+    """Return public presets JSON list from PRESETS_PATH without authentication."""
+    presets = read_presets_store()
+    resolved_scope = "*"
+    if cinema_filter and str(cinema_filter).strip() and str(cinema_filter).strip() != "*":
+        meta = resolve_cinema(str(cinema_filter).strip())
+        resolved_scope = meta["id"] if meta else str(cinema_filter).strip().lower()
+    visible = filter_presets_for_scope(presets, resolved_scope)
+    return {
+        "ok": True,
+        "count": len(visible),
+        "syncedAt": datetime.now(timezone.utc).isoformat(),
+        "presets": visible,
+    }
+
+
 def export_public_templates(
     cinema_filter: str | None = None,
     filename: str | None = None,
+    include_presets: bool = False,
 ) -> dict[str, Any]:
     """Return public JSON template payload(s) from TEMPLATE_DIR without authentication."""
     TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -1751,19 +1768,84 @@ def export_public_templates(
             }
         )
 
-    return {
+    res: dict[str, Any] = {
         "ok": True,
         "count": len(entries),
         "syncedAt": datetime.now(timezone.utc).isoformat(),
         "templates": entries,
     }
+    if include_presets:
+        res["presets"] = export_public_presets(cinema_filter=cinema_filter)["presets"]
+    return res
+
+
+def _merge_remote_presets_into_store(
+    remote_presets: list[Any],
+    owner_scope: str | None = None,
+) -> tuple[int, int, list[dict[str, Any]]]:
+    """Merge presets pulled from PythonAnywhere into local PRESETS_PATH."""
+    local_presets = read_presets_store()
+    default_by_id = {
+        str(item.get("id") or "").strip(): item
+        for item in read_default_presets()
+        if isinstance(item, dict) and str(item.get("id") or "").strip()
+    }
+    local_idx_by_id: dict[str, int] = {}
+    for idx, item in enumerate(local_presets):
+        if isinstance(item, dict):
+            pid = str(item.get("id") or "").strip()
+            if pid and pid not in local_idx_by_id:
+                local_idx_by_id[pid] = idx
+
+    updated_count = 0
+    unchanged_count = 0
+    changed = False
+
+    for remote_item in remote_presets:
+        if not isinstance(remote_item, dict):
+            continue
+        pid = str(remote_item.get("id") or "").strip()
+        if not pid or not isinstance(remote_item.get("data"), dict):
+            continue
+        owner = get_preset_owner(remote_item)
+        if owner_scope and owner_scope != "*" and owner != owner_scope:
+            continue
+
+        candidate = copy.deepcopy(remote_item)
+        default_match = default_by_id.get(pid)
+        if default_match is not None and candidate.get("data") != default_match.get("data"):
+            candidate["userModified"] = True
+
+        if pid in local_idx_by_id:
+            cur_idx = local_idx_by_id[pid]
+            if local_presets[cur_idx] == candidate:
+                unchanged_count += 1
+            else:
+                local_presets[cur_idx] = candidate
+                updated_count += 1
+                changed = True
+        else:
+            local_presets.insert(0, candidate)
+            local_idx_by_id = {
+                str(it.get("id") or "").strip(): i
+                for i, it in enumerate(local_presets)
+                if isinstance(it, dict) and str(it.get("id") or "").strip()
+            }
+            updated_count += 1
+            changed = True
+
+    if changed:
+        write_presets_store(local_presets[:100])
+        local_presets = read_presets_store()
+
+    return updated_count, unchanged_count, filter_presets_for_scope(local_presets, owner_scope)
 
 
 def sync_templates_from_remote_server(
     owner_scope: str | None = None,
     timeout: float = 10.0,
 ) -> dict[str, Any]:
-    """Pull templates from configured PythonAnywhere /api/public/templates endpoint into TEMPLATE_DIR."""
+    """Pull templates and presets from PythonAnywhere /api/public/templates into local storage."""
     base_url = get_template_sync_server_url()
     if not base_url:
         return {
@@ -1773,12 +1855,16 @@ def sync_templates_from_remote_server(
             "updatedCount": 0,
             "updatedFiles": [],
             "unchangedCount": 0,
+            "updatedPresetsCount": 0,
+            "unchangedPresetsCount": 0,
             "templates": list_templates(owner_scope=owner_scope),
+            "presets": filter_presets_for_scope(read_presets_store(), owner_scope),
         }
 
-    url = f"{base_url}/api/public/templates"
+    qs: dict[str, str] = {"includePresets": "1"}
     if owner_scope and owner_scope != "*":
-        url = f"{url}?{urllib.parse.urlencode({'cinema': owner_scope})}"
+        qs["cinema"] = owner_scope
+    url = f"{base_url}/api/public/templates?{urllib.parse.urlencode(qs)}"
 
     req = urllib.request.Request(
         url,
@@ -1842,13 +1928,43 @@ def sync_templates_from_remote_server(
         target.write_text(next_text, encoding="utf-8")
         updated_files.append(fname)
 
+    remote_presets = remote_data.get("presets") if isinstance(remote_data, dict) else None
+    if not isinstance(remote_presets, list):
+        try:
+            p_url = f"{base_url}/api/public/presets"
+            if owner_scope and owner_scope != "*":
+                p_url = f"{p_url}?{urllib.parse.urlencode({'cinema': owner_scope})}"
+            p_req = urllib.request.Request(
+                p_url,
+                headers={"Accept": "application/json", "User-Agent": "CineScheduleStudio/1.0"},
+                method="GET",
+            )
+            with subscriptions._urlopen_with_cert(p_req, timeout=timeout) as p_resp:
+                p_data = json.loads(p_resp.read().decode("utf-8"))
+                if isinstance(p_data, dict) and isinstance(p_data.get("presets"), list):
+                    remote_presets = p_data["presets"]
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError):
+            remote_presets = None
+
+    if isinstance(remote_presets, list):
+        upd_presets, unch_presets, visible_presets = _merge_remote_presets_into_store(
+            remote_presets,
+            owner_scope=owner_scope,
+        )
+    else:
+        upd_presets, unch_presets = 0, 0
+        visible_presets = filter_presets_for_scope(read_presets_store(), owner_scope)
+
     return {
         "ok": True,
         "serverUrl": base_url,
         "updatedCount": len(updated_files),
         "updatedFiles": updated_files,
         "unchangedCount": unchanged_count,
+        "updatedPresetsCount": upd_presets,
+        "unchangedPresetsCount": unch_presets,
         "templates": list_templates(owner_scope=owner_scope),
+        "presets": visible_presets,
     }
 
 
@@ -2018,8 +2134,13 @@ def dispatch_request(
             cinema_filter = (query.get("cinema") or query.get("owner") or [""])[0].strip() or None
             file_filter = (query.get("filename") or [""])[0].strip() or None
             want_raw = str((query.get("raw") or [""])[0]).strip().lower() in ("1", "true", "yes")
+            want_presets = str((query.get("includePresets") or [""])[0]).strip().lower() in ("1", "true", "yes")
             try:
-                exported = export_public_templates(cinema_filter=cinema_filter, filename=file_filter)
+                exported = export_public_templates(
+                    cinema_filter=cinema_filter,
+                    filename=file_filter,
+                    include_presets=want_presets,
+                )
                 if file_filter and want_raw:
                     return _json_response(exported["template"]["raw"])
                 return _json_response(exported)
@@ -2027,6 +2148,10 @@ def dispatch_request(
                 return _json_response({"error": str(exc)}, HTTPStatus.NOT_FOUND)
             except (ValueError, json.JSONDecodeError) as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+
+        if path == "/api/public/presets":
+            cinema_filter = (query.get("cinema") or query.get("owner") or [""])[0].strip() or None
+            return _json_response(export_public_presets(cinema_filter=cinema_filter))
 
         pub_tpl_match = re.match(r"^/api/public/templates/([^/]+)$", path)
         if pub_tpl_match:

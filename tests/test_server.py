@@ -2042,11 +2042,50 @@ class MovieScheduleServerTests(unittest.TestCase):
             status_bad, _, _ = self._request("/api/public/templates/..%2Fapp.py")
             self.assertEqual(status_bad, 400)
 
-        # 2. Client pulls templates from PythonAnywhere into local TEMPLATE_DIR via /api/templates/pull-remote
-        public_payload = json.dumps({"ok": True, "count": 2, "templates": [
-            {"filename": "raghavendra-cinemas-preset.json", "owner": "raghavendra-cinemas", "raw": rag_tpl},
-            {"filename": "grand-cinemas-preset.json", "owner": "grand-cinemas", "raw": grand_tpl},
-        ]}).encode("utf-8")
+        # 2. Client pulls templates + presets from PythonAnywhere into local storage via /api/templates/pull-remote
+        src_presets_file = Path(self._tmpdir.name) / "pub_src_presets.json"
+        dst_presets_file = Path(self._tmpdir.name) / "pub_dst_presets.json"
+        default_presets_file = Path(self._tmpdir.name) / "pub_def_presets.json"
+        default_preset_entry = {
+            "id": "raghavendra-cinemas-style-single-price-drop",
+            "name": "Price Slash",
+            "owner": "raghavendra-cinemas",
+            "data": {"useTemplateHeaderFooter": True, "design": {"singlePromoConfig": {"offerPriceColor": "#22c55e"}}},
+        }
+        remote_preset_entry = {
+            "id": "raghavendra-cinemas-style-single-price-drop",
+            "name": "Price Slash",
+            "owner": "raghavendra-cinemas",
+            "data": {"useTemplateHeaderFooter": True, "design": {"singlePromoConfig": {"offerPriceColor": "#f5c451"}}},
+        }
+        src_presets_file.write_text(json.dumps([remote_preset_entry]), encoding="utf-8")
+        default_presets_file.write_text(json.dumps([default_preset_entry]), encoding="utf-8")
+        dst_presets_file.write_text(json.dumps([default_preset_entry]), encoding="utf-8")
+
+        with (
+            patch.object(app, "TEMPLATE_DIR", tpl_src_dir),
+            patch.object(app, "PRESETS_PATH", src_presets_file),
+            patch.dict(os.environ, {"APP_PASSWORD": "secret", "TEMPLATE_SYNC_SERVER_URL": ""}, clear=False),
+        ):
+            status_pub_all, _, raw_pub_all = self._request("/api/public/templates?includePresets=1")
+            self.assertEqual(status_pub_all, 200)
+            pub_all = json.loads(raw_pub_all.decode("utf-8"))
+            self.assertIn("presets", pub_all)
+            self.assertEqual(pub_all["presets"][0]["data"]["design"]["singlePromoConfig"]["offerPriceColor"], "#f5c451")
+
+            status_pub_pre, _, raw_pub_pre = self._request("/api/public/presets?cinema=raghavendra-cinemas")
+            self.assertEqual(status_pub_pre, 200)
+            self.assertEqual(json.loads(raw_pub_pre.decode("utf-8"))["count"], 1)
+
+        public_payload = json.dumps({
+            "ok": True,
+            "count": 2,
+            "templates": [
+                {"filename": "raghavendra-cinemas-preset.json", "owner": "raghavendra-cinemas", "raw": rag_tpl},
+                {"filename": "grand-cinemas-preset.json", "owner": "grand-cinemas", "raw": grand_tpl},
+            ],
+            "presets": [remote_preset_entry],
+        }).encode("utf-8")
 
         class _MockResp:
             def __init__(self, content: bytes) -> None:
@@ -2060,6 +2099,8 @@ class MovieScheduleServerTests(unittest.TestCase):
 
         with (
             patch.object(app, "TEMPLATE_DIR", tpl_dst_dir),
+            patch.object(app, "PRESETS_PATH", dst_presets_file),
+            patch.object(app, "DEFAULT_PRESETS_PATH", default_presets_file),
             patch.dict(os.environ, {"SUBSCRIPTION_SERVER_URL": "https://cineschedule.pythonanywhere.com"}, clear=False),
             patch("subscriptions._urlopen_with_cert", return_value=_MockResp(public_payload)) as mock_open,
         ):
@@ -2073,21 +2114,31 @@ class MovieScheduleServerTests(unittest.TestCase):
             pull = json.loads(raw_pull.decode("utf-8"))
             self.assertTrue(pull["ok"])
             self.assertEqual(pull["updatedCount"], 2)
+            self.assertEqual(pull["updatedPresetsCount"], 1)
             self.assertIn("raghavendra-cinemas-preset.json", pull["updatedFiles"])
             self.assertTrue((tpl_dst_dir / "raghavendra-cinemas-preset.json").is_file())
+            synced_presets = json.loads(dst_presets_file.read_text(encoding="utf-8"))
+            self.assertEqual(synced_presets[0]["data"]["design"]["singlePromoConfig"]["offerPriceColor"], "#f5c451")
+            self.assertTrue(synced_presets[0].get("userModified"))
+            # Ensure next startup merge_missing_default_presets does NOT revert synced preset color!
+            app.merge_missing_default_presets()
+            after_merge = json.loads(dst_presets_file.read_text(encoding="utf-8"))
+            self.assertEqual(after_merge[0]["data"]["design"]["singlePromoConfig"]["offerPriceColor"], "#f5c451")
             mock_open.assert_called_once()
             self.assertEqual(
                 mock_open.call_args[0][0].full_url,
-                "https://cineschedule.pythonanywhere.com/api/public/templates",
+                "https://cineschedule.pythonanywhere.com/api/public/templates?includePresets=1",
             )
 
-            # Second pull with identical payload reports 0 updated, 2 unchanged
+            # Second pull with identical payload reports 0 updated, 2 templates unchanged, 1 preset unchanged
             with patch("subscriptions._urlopen_with_cert", return_value=_MockResp(public_payload)):
                 status_pull2, _, raw_pull2 = self._request("/api/templates/pull-remote", method="POST", body={})
                 self.assertEqual(status_pull2, 200)
                 pull2 = json.loads(raw_pull2.decode("utf-8"))
                 self.assertEqual(pull2["updatedCount"], 0)
                 self.assertEqual(pull2["unchangedCount"], 2)
+                self.assertEqual(pull2["updatedPresetsCount"], 0)
+                self.assertEqual(pull2["unchangedPresetsCount"], 1)
 
 
 if __name__ == "__main__":

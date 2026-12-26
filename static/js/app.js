@@ -3545,22 +3545,28 @@
         return data;
       }
       templatesCache = data.templates || templatesCache;
+      if (Array.isArray(data.presets)) {
+        presetsCache = data.presets;
+      }
       templatePayloadByFilename = {};
       templatePayloadByOwner = {};
       defaultTemplatePayload = null;
       const activeKey = getSelectedPresetKey();
       populateTopTemplateSelect(templatesCache, presetsCache, activeKey);
       renderTemplatesFolderList(templatesCache);
+      renderPresetsList(presetsCache);
 
-      const updatedCount = Number(data.updatedCount || 0);
-      if (updatedCount > 0 && applyIfUpdated) {
+      const updatedTemplates = Number(data.updatedCount || 0);
+      const updatedPresets = Number(data.updatedPresetsCount || 0);
+      const updatedTotal = updatedTemplates + updatedPresets;
+      if (updatedTotal > 0 && applyIfUpdated) {
         const keyToReload = getSelectedPresetKey();
         if (keyToReload && !isDefaultSelectionKey(keyToReload)) {
           await selectAndLoadTemplate(keyToReload, { silent: true, forceFetch: true });
         }
-        showToast(`Synced ${updatedCount} template(s) from server`);
+        showToast(`Synced ${updatedTotal} template/preset update(s) from server`);
       } else if (!silent) {
-        showToast("Templates are already up to date with server");
+        showToast("Templates & presets are already up to date with server");
       }
       return data;
     } catch (err) {
