@@ -309,6 +309,7 @@
   let state = loadInitialState();
   let hasServerKey = false;
   let templateSyncEnabled = false;
+  let encryptedPushEnabled = false;
   let activePosterModalUid = null;
   let activeReplaceModalUid = null;
   let renderRafId = null;
@@ -459,13 +460,19 @@
       const data = await resp.json();
       hasServerKey = Boolean(data.hasServerKey);
       templateSyncEnabled = Boolean(data.templateSyncEnabled);
+      encryptedPushEnabled = Boolean(data.encryptedPushEnabled);
     } catch (_) {
       hasServerKey = false;
       templateSyncEnabled = false;
+      encryptedPushEnabled = false;
     }
     const syncRemoteBtn = document.getElementById("btnPullRemoteTemplates");
     if (syncRemoteBtn) {
       syncRemoteBtn.classList.toggle("hidden", !templateSyncEnabled);
+    }
+    const pushRemoteBtn = document.getElementById("btnPushRemoteTemplates");
+    if (pushRemoteBtn) {
+      pushRemoteBtn.classList.toggle("hidden", !encryptedPushEnabled);
     }
     const configured = hasServerKey || Boolean(getStoredTmdbKey());
     const dotClass = `status-dot ${configured ? "online" : "offline"}`;
@@ -2911,6 +2918,12 @@
     syncLayoutLockState();
   }
 
+  function remoteSyncToastSuffix(data) {
+    const rs = data?.remoteSync;
+    if (!rs || !rs.attempted) return "";
+    return rs.ok ? " • Synced to server" : " (local only; server sync failed)";
+  }
+
   async function saveStateToTarget(targetKey) {
     if (targetKey.startsWith("preset:")) {
       const presetId = targetKey.slice("preset:".length);
@@ -2944,9 +2957,9 @@
       populateTopTemplateSelect(templatesCache, presetsCache, targetKey);
       renderPresetsList(presetsCache);
       showToast(
-        isStylePreset
+        (isStylePreset
           ? `Saved style "${preset.name}" (Header & Footer follow template)`
-          : `Saved changes to "${preset.name}"`
+          : `Saved changes to "${preset.name}"`) + remoteSyncToastSuffix(data)
       );
       return true;
     }
@@ -2972,7 +2985,7 @@
       localStorage.setItem(ACTIVE_TEMPLATE_KEY, saved.filename);
       populateTopTemplateSelect(templatesCache, presetsCache, saved.filename);
       renderTemplatesFolderList(templatesCache);
-      showToast(`Saved changes to "${saved.name || saved.filename}"`);
+      showToast(`Saved changes to "${saved.name || saved.filename}"${remoteSyncToastSuffix(data)}`);
       return true;
     }
 
@@ -3220,7 +3233,7 @@
       }
       populateTopTemplateSelect(templatesCache, presetsCache, newKey);
       renderPresetsList(presetsCache);
-      showToast(`Saved preset "${name}"`);
+      showToast(`Saved preset "${name}"${remoteSyncToastSuffix(data)}`);
     } catch (err) {
       showToast(err.message);
     }
@@ -3586,6 +3599,35 @@
     syncTemplatesFromRemote({ silent: false, applyIfUpdated: true });
   });
 
+  document.getElementById("btnPushRemoteTemplates")?.addEventListener("click", async () => {
+    const btn = document.getElementById("btnPushRemoteTemplates");
+    const origText = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Pushing...";
+    }
+    try {
+      const resp = await apiFetch("/api/templates/push-remote", { method: "POST" });
+      if (resp.status === 401) {
+        showLockGate();
+        showToast("Session locked — enter password to push saves");
+        return;
+      }
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Could not push saves to server");
+      showToast(
+        `Encrypted & synced ${data.appliedTemplates || 0} template(s), ${data.appliedPresets || 0} preset(s) to server`
+      );
+    } catch (err) {
+      showToast(err.message || "Could not push saves to server");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+  });
+
   async function shrinkDataUrlIfLarge(dataUrl, maxDim = 1500) {
     if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/") || dataUrl.length < 450000) {
       return dataUrl;
@@ -3696,7 +3738,7 @@
       renderTemplatesFolderList(templates);
       applyTemplateData(saved.data);
       closeModal("presetsModal");
-      showToast(`Saved "${saved.filename}" to template/ and loaded it`);
+      showToast(`Saved "${saved.filename}" to template/ and loaded it${remoteSyncToastSuffix(data)}`);
     } catch (err) {
       // Fallback: apply valid template locally even if server upload failed (e.g., proxy size limit or offline)
       applyTemplateData(templateData);
@@ -3740,7 +3782,7 @@
       localStorage.setItem(ACTIVE_TEMPLATE_KEY, saved.filename);
       populateTopTemplateSelect(templates, presetsCache, saved.filename);
       renderTemplatesFolderList(templates);
-      showToast(`Saved to template/${saved.filename}`);
+      showToast(`Saved to template/${saved.filename}${remoteSyncToastSuffix(data)}`);
     } catch (err) {
       showToast(err.message);
     }

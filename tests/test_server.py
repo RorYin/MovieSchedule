@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import tempfile
@@ -33,6 +34,8 @@ class MovieScheduleServerTests(unittest.TestCase):
                 "SUBSCRIPTION_SERVER_URL",
                 "SUBSCRIPTION_ENFORCE",
                 "SUBSCRIPTION_SYNC_SECRET",
+                "TEMPLATE_SYNC_SERVER_URL",
+                "AUTH_SECRET",
             )
         }
         cls._tmpdir = tempfile.TemporaryDirectory()
@@ -48,6 +51,8 @@ class MovieScheduleServerTests(unittest.TestCase):
         os.environ["RAGHAVENDRA_PASSWORD"] = ""
         os.environ["GRAND_PASSWORD"] = ""
         os.environ["SUBSCRIPTION_SERVER_URL"] = ""
+        os.environ["TEMPLATE_SYNC_SERVER_URL"] = ""
+        os.environ["AUTH_SECRET"] = ""
         os.environ["SUBSCRIPTION_ENFORCE"] = "0"
         cls.port = cls.server.server_address[1]
         cls.base_url = f"http://127.0.0.1:{cls.port}"
@@ -2139,6 +2144,124 @@ class MovieScheduleServerTests(unittest.TestCase):
                 self.assertEqual(pull2["unchangedCount"], 2)
                 self.assertEqual(pull2["updatedPresetsCount"], 0)
                 self.assertEqual(pull2["unchangedPresetsCount"], 1)
+
+    def test_encrypted_auth_secret_sync_push_from_client_to_server(self) -> None:
+        auth_secret = "shared_auth_secret_demo_value_12345"
+        auth_tpl_dir = Path(self._tmpdir.name) / "enc_auth_tpls"
+        auth_presets_file = Path(self._tmpdir.name) / "enc_auth_presets.json"
+        auth_tpl_dir.mkdir(parents=True, exist_ok=True)
+        auth_presets_file.write_text("[]", encoding="utf-8")
+
+        # 1. Server authority receives encrypted save_template & save_preset via POST /api/sync/templates/push
+        tpl_payload = {
+            "app": "CineScheduleStudio",
+            "version": 1,
+            "owner": "raghavendra-cinemas",
+            "preset": {
+                "header": {"theaterName": "SRI Raghavendra Cinemas", "subtitle": "ENCRYPTED SYNC SUB"},
+                "footer": {"mode": "text", "showBookMyShow": True},
+                "design": {"layoutMode": "single_price_drop"},
+            },
+        }
+        preset_entry = {
+            "id": "raghavendra-cinemas-style-single-price-drop",
+            "name": "Style Price Slash",
+            "owner": "raghavendra-cinemas",
+            "data": {"useTemplateHeaderFooter": True, "design": {"singlePromoConfig": {"offerPriceColor": "#eab308"}}},
+        }
+
+        with (
+            patch.object(app, "TEMPLATE_DIR", auth_tpl_dir),
+            patch.object(app, "PRESETS_PATH", auth_presets_file),
+            patch.dict(os.environ, {"AUTH_SECRET": auth_secret, "SUBSCRIPTION_SERVER_URL": "", "APP_PASSWORD": "pw"}, clear=False),
+        ):
+            env_tpl = app.encrypt_sync_payload(
+                {
+                    "action": "save_template",
+                    "scope": "raghavendra-cinemas",
+                    "filename": "raghavendra-cinemas-preset.json",
+                    "raw": tpl_payload,
+                }
+            )
+            self.assertEqual(env_tpl["alg"], "sha256-ctr-hmac")
+            self.assertNotIn("ENCRYPTED SYNC SUB", env_tpl["ciphertext"])
+
+            st1, _, raw1 = self._request("/api/sync/templates/push", method="POST", body=env_tpl)
+            self.assertEqual(st1, 200)
+            self.assertTrue(json.loads(raw1.decode("utf-8"))["ok"])
+            saved_disk_tpl = json.loads((auth_tpl_dir / "raghavendra-cinemas-preset.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved_disk_tpl["preset"]["header"]["subtitle"], "ENCRYPTED SYNC SUB")
+
+            env_pre = app.encrypt_sync_payload(
+                {
+                    "action": "save_preset",
+                    "scope": "raghavendra-cinemas",
+                    "preset": preset_entry,
+                }
+            )
+            st2, _, raw2 = self._request("/api/sync/templates/push", method="POST", body=env_pre)
+            self.assertEqual(st2, 200)
+            self.assertEqual(json.loads(auth_presets_file.read_text(encoding="utf-8"))[0]["data"]["design"]["singlePromoConfig"]["offerPriceColor"], "#eab308")
+
+            # Wrong AUTH_SECRET and tampered ciphertext are both rejected with 401
+            bad_env = app.encrypt_sync_payload({"action": "save_preset", "scope": "*", "preset": preset_entry}, secret="wrong_secret")
+            st_bad, _, _ = self._request("/api/sync/templates/push", method="POST", body=bad_env)
+            self.assertEqual(st_bad, 401)
+
+            tampered = dict(env_pre)
+            ct = bytearray(base64.b64decode(tampered["ciphertext"]))
+            ct[0] ^= 0xFF
+            tampered["ciphertext"] = base64.b64encode(bytes(ct)).decode("ascii")
+            st_tamper, _, _ = self._request("/api/sync/templates/push", method="POST", body=tampered)
+            self.assertEqual(st_tamper, 401)
+
+        # 2. Client mode save automatically encrypts with AUTH_SECRET and pushes to PythonAnywhere URL
+        client_tpl_dir = Path(self._tmpdir.name) / "enc_client_tpls"
+        client_presets_file = Path(self._tmpdir.name) / "enc_client_presets.json"
+        client_tpl_dir.mkdir(parents=True, exist_ok=True)
+        client_presets_file.write_text("[]", encoding="utf-8")
+
+        class _PushResp:
+            def read(self) -> bytes:
+                return json.dumps({"ok": True, "appliedPresets": 1}).encode("utf-8")
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        captured_envelopes: list[dict] = []
+
+        def _fake_urlopen(req, timeout=8.0):
+            captured_envelopes.append(json.loads(req.data.decode("utf-8")))
+            self.assertEqual(req.full_url, "https://cineschedule.pythonanywhere.com/api/sync/templates/push")
+            return _PushResp()
+
+        with (
+            patch.object(app, "TEMPLATE_DIR", client_tpl_dir),
+            patch.object(app, "PRESETS_PATH", client_presets_file),
+            patch.dict(
+                os.environ,
+                {"AUTH_SECRET": auth_secret, "SUBSCRIPTION_SERVER_URL": "https://cineschedule.pythonanywhere.com"},
+                clear=False,
+            ),
+            patch("subscriptions._urlopen_with_cert", side_effect=_fake_urlopen),
+        ):
+            st_cfg, _, raw_cfg = self._request("/api/config")
+            self.assertEqual(st_cfg, 200)
+            self.assertTrue(json.loads(raw_cfg.decode("utf-8"))["encryptedPushEnabled"])
+
+            st_save, _, raw_save = self._request(
+                "/api/presets",
+                method="POST",
+                body={"id": "custom-push-test", "name": "Gold Style", "data": {"design": {"theme": "midnight"}}},
+            )
+            self.assertEqual(st_save, 200)
+            save_json = json.loads(raw_save.decode("utf-8"))
+            self.assertTrue(save_json["remoteSync"]["ok"])
+            self.assertEqual(len(captured_envelopes), 1)
+            decrypted = app.decrypt_sync_payload(captured_envelopes[0], secret=auth_secret)
+            self.assertEqual(decrypted["action"], "save_preset")
+            self.assertEqual(decrypted["preset"]["id"], "custom-push-test")
 
 
 if __name__ == "__main__":

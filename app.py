@@ -7,6 +7,7 @@ PNG/JPG exports never encounter cross-origin taint issues.
 
 from __future__ import annotations
 
+import base64
 import copy
 import hashlib
 import hmac
@@ -14,12 +15,14 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 import ssl
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -1693,6 +1696,297 @@ def is_template_sync_client_mode() -> bool:
     return bool(get_template_sync_server_url())
 
 
+def get_sync_encryption_secret() -> str:
+    """Return configured AUTH_SECRET used to encrypt/verify remote template & preset saves."""
+    return (os.environ.get("AUTH_SECRET") or "").strip()
+
+
+def is_encrypted_push_client_mode() -> bool:
+    """Return True when client can push AUTH_SECRET-encrypted saves to PythonAnywhere."""
+    return is_template_sync_client_mode() and bool(get_sync_encryption_secret())
+
+
+def _derive_sync_keys(secret: str) -> tuple[bytes, bytes]:
+    raw_secret = secret.encode("utf-8")
+    enc_key = hashlib.sha256(b"CineScheduleSyncEnc:v1:" + raw_secret).digest()
+    mac_key = hashlib.sha256(b"CineScheduleSyncMac:v1:" + raw_secret).digest()
+    return enc_key, mac_key
+
+
+def _xor_sha256_ctr(enc_key: bytes, nonce: bytes, data: bytes) -> bytes:
+    """Stream XOR transform using SHA-256 counter blocks (pure stdlib, portable to Android/EXE)."""
+    if not data:
+        return b""
+    out = bytearray(len(data))
+    total = len(data)
+    offset = 0
+    counter = 0
+    while offset < total:
+        block = hashlib.sha256(enc_key + nonce + counter.to_bytes(4, "big")).digest()
+        chunk_len = min(32, total - offset)
+        for i in range(chunk_len):
+            out[offset + i] = data[offset + i] ^ block[i]
+        offset += chunk_len
+        counter += 1
+    return bytes(out)
+
+
+def encrypt_sync_payload(payload: dict[str, Any], secret: str | None = None) -> dict[str, Any]:
+    """Compress, encrypt, and HMAC-authenticate a JSON sync payload using AUTH_SECRET."""
+    key_secret = (secret if secret is not None else get_sync_encryption_secret()).strip()
+    if not key_secret:
+        raise PermissionError("AUTH_SECRET is not configured for encrypted sync.")
+    enc_key, mac_key = _derive_sync_keys(key_secret)
+    envelope_inner = {
+        "ts": int(time.time()),
+        "nonceId": secrets.token_hex(8),
+        "data": payload,
+    }
+    compressed = zlib.compress(json.dumps(envelope_inner, separators=(",", ":")).encode("utf-8"), level=6)
+    nonce = secrets.token_bytes(16)
+    ciphertext = _xor_sha256_ctr(enc_key, nonce, compressed)
+    mac = hmac.new(mac_key, b"v1:" + nonce + ciphertext, hashlib.sha256).digest()
+    return {
+        "v": 1,
+        "alg": "sha256-ctr-hmac",
+        "nonce": base64.b64encode(nonce).decode("ascii"),
+        "ciphertext": base64.b64encode(ciphertext).decode("ascii"),
+        "mac": base64.b64encode(mac).decode("ascii"),
+    }
+
+
+def decrypt_sync_payload(
+    envelope: dict[str, Any],
+    secret: str | None = None,
+    max_age_seconds: int = 300,
+) -> dict[str, Any]:
+    """Verify HMAC, decrypt, decompress, and validate timestamp of an AUTH_SECRET sync envelope."""
+    key_secret = (secret if secret is not None else get_sync_encryption_secret()).strip()
+    if not key_secret:
+        raise PermissionError("Server AUTH_SECRET is not configured.")
+    if not isinstance(envelope, dict) or envelope.get("v") != 1 or envelope.get("alg") != "sha256-ctr-hmac":
+        raise ValueError("Unsupported encrypted sync envelope.")
+    try:
+        nonce = base64.b64decode(str(envelope.get("nonce") or ""), validate=True)
+        ciphertext = base64.b64decode(str(envelope.get("ciphertext") or ""), validate=True)
+        mac = base64.b64decode(str(envelope.get("mac") or ""), validate=True)
+    except (ValueError, TypeError) as exc:
+        raise ValueError("Invalid base64 fields in encrypted sync envelope.") from exc
+    if len(nonce) != 16 or len(mac) != 32:
+        raise ValueError("Invalid nonce or signature length in encrypted sync envelope.")
+
+    enc_key, mac_key = _derive_sync_keys(key_secret)
+    expected_mac = hmac.new(mac_key, b"v1:" + nonce + ciphertext, hashlib.sha256).digest()
+    if not hmac.compare_digest(mac, expected_mac):
+        raise PermissionError("Invalid AUTH_SECRET encryption signature.")
+
+    try:
+        plain_compressed = _xor_sha256_ctr(enc_key, nonce, ciphertext)
+        inner_raw = zlib.decompress(plain_compressed).decode("utf-8")
+        inner = json.loads(inner_raw)
+    except (zlib.error, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("Could not decode encrypted sync payload.") from exc
+    if not isinstance(inner, dict) or not isinstance(inner.get("data"), dict):
+        raise ValueError("Malformed decrypted sync payload.")
+    try:
+        ts_val = int(inner.get("ts") or 0)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Missing sync timestamp.") from exc
+    if abs(int(time.time()) - ts_val) > max_age_seconds:
+        raise ValueError("Encrypted sync payload expired.")
+    return inner["data"]
+
+
+def _upsert_preset_entry(
+    entry: dict[str, Any],
+    owner_scope: str | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Insert or update a single preset entry inside PRESETS_PATH with scope validation."""
+    pid = str(entry.get("id") or "").strip()
+    name = str(entry.get("name") or "").strip()
+    payload = entry.get("data")
+    if not pid or not name or not isinstance(payload, dict):
+        raise ValueError("Preset id, name, and data object are required.")
+
+    presets = read_presets_store()
+    existing_idx = next((i for i, p in enumerate(presets) if p.get("id") == pid), None)
+    scope = str(owner_scope or "").strip()
+    if scope and scope != "*":
+        if existing_idx is not None and get_preset_owner(presets[existing_idx]) != scope:
+            raise PermissionError("You do not have permission to modify this preset.")
+        owner_val = scope
+    else:
+        owner_val = str(
+            entry.get("owner")
+            or (presets[existing_idx].get("owner") if existing_idx is not None else "")
+            or ""
+        ).strip()
+
+    saved_entry: dict[str, Any] = {
+        "id": pid,
+        "name": name,
+        "data": payload,
+        "userModified": True,
+    }
+    if owner_val:
+        saved_entry["owner"] = owner_val
+
+    if existing_idx is not None:
+        presets[existing_idx] = saved_entry
+    else:
+        presets.insert(0, saved_entry)
+    presets = presets[:100]
+    write_presets_store(presets)
+    return saved_entry, presets
+
+
+def _delete_preset_entry(preset_id: str, owner_scope: str | None = None) -> list[dict[str, Any]]:
+    all_presets = read_presets_store()
+    target = next((p for p in all_presets if p.get("id") == preset_id), None)
+    scope = str(owner_scope or "").strip()
+    if target is not None and scope and scope != "*":
+        if get_preset_owner(target) != scope:
+            raise PermissionError("You do not have permission to delete this preset.")
+    presets = [p for p in all_presets if p.get("id") != preset_id]
+    write_presets_store(presets)
+    return presets
+
+
+def apply_encrypted_sync_push(
+    envelope: dict[str, Any],
+    secret: str | None = None,
+) -> dict[str, Any]:
+    """Decrypt and apply a template/preset save action pushed from APK/EXE."""
+    payload = decrypt_sync_payload(envelope, secret=secret)
+    action = str(payload.get("action") or "").strip()
+    scope = str(payload.get("scope") or "*").strip() or "*"
+    if scope != "*" and resolve_cinema(scope) is None:
+        raise ValueError("Invalid cinema scope in sync payload.")
+
+    if action == "save_template":
+        filename = str(payload.get("filename") or "template.json")
+        raw_content = payload.get("raw") if "raw" in payload else payload.get("data")
+        saved = save_template_file(filename, raw_content, owner_scope=scope)
+        return {"ok": True, "action": action, "appliedTemplates": 1, "filename": saved["filename"]}
+
+    if action == "delete_template":
+        filename = str(payload.get("filename") or "")
+        delete_template_file(filename, owner_scope=scope)
+        return {"ok": True, "action": action, "deletedTemplate": filename}
+
+    if action == "save_preset":
+        entry = payload.get("preset")
+        if not isinstance(entry, dict):
+            raise ValueError("Missing preset object in sync payload.")
+        saved_entry, _ = _upsert_preset_entry(entry, owner_scope=scope)
+        return {"ok": True, "action": action, "appliedPresets": 1, "presetId": saved_entry["id"]}
+
+    if action == "delete_preset":
+        preset_id = str(payload.get("presetId") or "").strip()
+        if not preset_id:
+            raise ValueError("Missing presetId in sync payload.")
+        _delete_preset_entry(preset_id, owner_scope=scope)
+        return {"ok": True, "action": action, "deletedPresetId": preset_id}
+
+    if action == "sync_header_footer":
+        src_fname = str(payload.get("sourceFilename") or "").strip() or None
+        res = sync_header_footer_from_template(owner_scope=scope, source_filename=src_fname)
+        return {
+            "ok": True,
+            "action": action,
+            "updatedTemplates": res["updatedTemplates"],
+            "updatedPresets": res["updatedPresets"],
+        }
+
+    if action == "full_push":
+        tpls = payload.get("templates") if isinstance(payload.get("templates"), list) else []
+        presets_in = payload.get("presets") if isinstance(payload.get("presets"), list) else []
+        applied_tpls = 0
+        applied_presets = 0
+        for t in tpls:
+            if isinstance(t, dict) and t.get("filename") and (isinstance(t.get("raw"), dict) or isinstance(t.get("data"), dict)):
+                raw_obj = t.get("raw") if isinstance(t.get("raw"), dict) else t.get("data")
+                save_template_file(str(t["filename"]), raw_obj, owner_scope=scope)
+                applied_tpls += 1
+        for p in presets_in:
+            if isinstance(p, dict) and p.get("id") and isinstance(p.get("data"), dict):
+                _upsert_preset_entry(p, owner_scope=scope)
+                applied_presets += 1
+        return {
+            "ok": True,
+            "action": action,
+            "appliedTemplates": applied_tpls,
+            "appliedPresets": applied_presets,
+        }
+
+    raise ValueError(f"Unsupported sync action '{action}'.")
+
+
+def push_sync_action_to_remote(
+    action_payload: dict[str, Any],
+    timeout: float = 8.0,
+) -> dict[str, Any]:
+    """Encrypt a save/delete payload with AUTH_SECRET and push it to PythonAnywhere."""
+    if not is_encrypted_push_client_mode():
+        return {"attempted": False, "ok": False, "skipped": True}
+    base_url = get_template_sync_server_url()
+    try:
+        envelope = encrypt_sync_payload(action_payload)
+        req = urllib.request.Request(
+            f"{base_url}/api/sync/templates/push",
+            data=json.dumps(envelope).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "CineScheduleStudio/1.0"},
+            method="POST",
+        )
+        with subscriptions._urlopen_with_cert(req, timeout=timeout) as resp:
+            resp_data = json.loads(resp.read().decode("utf-8"))
+        return {"attempted": True, "ok": bool(resp_data.get("ok", True)), "response": resp_data}
+    except urllib.error.HTTPError as exc:
+        err_msg = f"HTTP {exc.code}"
+        try:
+            err_body = json.loads(exc.read().decode("utf-8"))
+            if err_body.get("error"):
+                err_msg = str(err_body["error"])
+        except Exception:
+            pass
+        return {"attempted": True, "ok": False, "error": err_msg}
+    except (urllib.error.URLError, TimeoutError, OSError, PermissionError, ValueError) as exc:
+        return {"attempted": True, "ok": False, "error": str(exc)}
+
+
+def push_all_local_to_remote_server(
+    owner_scope: str | None = None,
+    timeout: float = 12.0,
+) -> dict[str, Any]:
+    """Encrypt and push all visible local templates & user-modified presets to PythonAnywhere."""
+    if not is_template_sync_client_mode():
+        return {"ok": False, "error": "Remote sync URL is not configured."}
+    if not get_sync_encryption_secret():
+        return {"ok": False, "error": "AUTH_SECRET is not configured for encrypted sync."}
+    scope = str(owner_scope or "*").strip() or "*"
+    exported_tpls = export_public_templates(cinema_filter=None if scope == "*" else scope)["templates"]
+    visible_presets = filter_presets_for_scope(read_presets_store(), scope)
+    push_presets = [p for p in visible_presets if p.get("userModified")]
+    res = push_sync_action_to_remote(
+        {
+            "action": "full_push",
+            "scope": scope,
+            "templates": [{"filename": t["filename"], "raw": t["raw"]} for t in exported_tpls],
+            "presets": push_presets,
+        },
+        timeout=timeout,
+    )
+    if not res.get("ok"):
+        raise RuntimeError(res.get("error") or "Encrypted push to server failed.")
+    resp_data = res.get("response") or {}
+    return {
+        "ok": True,
+        "serverUrl": get_template_sync_server_url(),
+        "appliedTemplates": int(resp_data.get("appliedTemplates", len(exported_tpls))),
+        "appliedPresets": int(resp_data.get("appliedPresets", len(push_presets))),
+    }
+
+
 def export_public_presets(cinema_filter: str | None = None) -> dict[str, Any]:
     """Return public presets JSON list from PRESETS_PATH without authentication."""
     presets = read_presets_store()
@@ -2280,6 +2574,23 @@ def dispatch_request(
                 extra_headers=[_session_cookie_header("", 0, cookie_name)],
             )
 
+        if path == "/api/sync/templates/push":
+            if is_template_sync_client_mode():
+                return _json_response(
+                    {"error": "Sync push endpoint is only active on the authority server."},
+                    HTTPStatus.FORBIDDEN,
+                )
+            try:
+                envelope = _parse_json_body(raw_body)
+                result = apply_encrypted_sync_push(envelope)
+                return _json_response(result)
+            except PermissionError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.UNAUTHORIZED)
+            except FileNotFoundError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+            except (ValueError, json.JSONDecodeError) as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+
     if path.startswith("/api/"):
         _, authenticated, active_scope, _ = resolve_request_auth(req_headers, requested_cinema=requested_cinema)
         if not authenticated and path in ("/api/tmdb/image", "/api/ticketnew/image"):
@@ -2357,6 +2668,7 @@ def dispatch_request(
                     "keySource": "env" if server_key.strip() else "none",
                     "templateSyncEnabled": is_template_sync_client_mode(),
                     "templateSyncUrl": get_template_sync_server_url(),
+                    "encryptedPushEnabled": is_encrypted_push_client_mode(),
                 }
             )
 
@@ -2615,8 +2927,18 @@ def dispatch_request(
                     presets.insert(0, entry)
                 presets = presets[:100]
                 write_presets_store(presets)
+                remote_sync = push_sync_action_to_remote(
+                    {
+                        "action": "save_preset",
+                        "scope": active_scope or "*",
+                        "preset": entry,
+                    }
+                )
                 visible_presets = filter_presets_for_scope(presets, active_scope)
-                return _json_response({"ok": True, "preset": entry, "presets": visible_presets})
+                res_payload: dict[str, Any] = {"ok": True, "preset": entry, "presets": visible_presets}
+                if remote_sync.get("attempted"):
+                    res_payload["remoteSync"] = remote_sync
+                return _json_response(res_payload)
             except ValueError as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
@@ -2666,6 +2988,13 @@ def dispatch_request(
             except ValueError as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
+        if path == "/api/templates/push-remote":
+            try:
+                result = push_all_local_to_remote_server(owner_scope=active_scope)
+                return _json_response(result)
+            except (RuntimeError, PermissionError, ValueError) as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
+
         if path == "/api/templates/sync-header-footer":
             try:
                 body = _parse_json_body(raw_body) if raw_body else {}
@@ -2674,6 +3003,15 @@ def dispatch_request(
                     owner_scope=active_scope,
                     source_filename=source_filename,
                 )
+                remote_sync = push_sync_action_to_remote(
+                    {
+                        "action": "sync_header_footer",
+                        "scope": active_scope or "*",
+                        "sourceFilename": source_filename or "",
+                    }
+                )
+                if remote_sync.get("attempted"):
+                    result["remoteSync"] = remote_sync
                 return _json_response(result)
             except FileNotFoundError as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.NOT_FOUND)
@@ -2690,9 +3028,22 @@ def dispatch_request(
                 if raw_content is None:
                     return _json_response({"error": "Template content or data is required."}, HTTPStatus.BAD_REQUEST)
                 saved = save_template_file(filename, raw_content, owner_scope=active_scope)
-                return _json_response(
-                    {"ok": True, "template": saved, "templates": list_templates(owner_scope=active_scope)}
+                remote_sync = push_sync_action_to_remote(
+                    {
+                        "action": "save_template",
+                        "scope": active_scope or "*",
+                        "filename": saved["filename"],
+                        "raw": json.loads((TEMPLATE_DIR / saved["filename"]).read_text(encoding="utf-8")),
+                    }
                 )
+                res_payload: dict[str, Any] = {
+                    "ok": True,
+                    "template": saved,
+                    "templates": list_templates(owner_scope=active_scope),
+                }
+                if remote_sync.get("attempted"):
+                    res_payload["remoteSync"] = remote_sync
+                return _json_response(res_payload)
             except (ValueError, json.JSONDecodeError) as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
@@ -2712,15 +3063,35 @@ def dispatch_request(
                     )
             presets = [p for p in all_presets if p.get("id") != preset_id]
             write_presets_store(presets)
+            remote_sync = push_sync_action_to_remote(
+                {
+                    "action": "delete_preset",
+                    "scope": active_scope or "*",
+                    "presetId": preset_id,
+                }
+            )
             visible_presets = filter_presets_for_scope(presets, active_scope)
-            return _json_response({"ok": True, "presets": visible_presets})
+            res_payload: dict[str, Any] = {"ok": True, "presets": visible_presets}
+            if remote_sync.get("attempted"):
+                res_payload["remoteSync"] = remote_sync
+            return _json_response(res_payload)
 
         tpl_match = re.match(r"^/api/templates/([^/]+)$", path)
         if tpl_match:
             filename = urllib.parse.unquote(tpl_match.group(1))
             try:
                 delete_template_file(filename, owner_scope=active_scope)
-                return _json_response({"ok": True, "templates": list_templates(owner_scope=active_scope)})
+                remote_sync = push_sync_action_to_remote(
+                    {
+                        "action": "delete_template",
+                        "scope": active_scope or "*",
+                        "filename": filename,
+                    }
+                )
+                res_payload = {"ok": True, "templates": list_templates(owner_scope=active_scope)}
+                if remote_sync.get("attempted"):
+                    res_payload["remoteSync"] = remote_sync
+                return _json_response(res_payload)
             except FileNotFoundError as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.NOT_FOUND)
             except PermissionError as exc:
