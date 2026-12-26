@@ -7,6 +7,7 @@ PNG/JPG exports never encounter cross-origin taint issues.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import hmac
 import json
@@ -1523,6 +1524,162 @@ def delete_template_file(filename: str, owner_scope: str | None = None) -> None:
     target.unlink()
 
 
+def _find_main_template_for_owner(owner: str) -> dict[str, Any] | None:
+    """Return the main template entry (preferring <owner>-preset.json) for a cinema owner."""
+    candidates = list_templates(owner_scope=owner)
+    if not candidates:
+        return None
+    preferred_name = f"{owner}-preset.json".lower()
+    for entry in candidates:
+        if entry["filename"].lower() == preferred_name:
+            return entry
+    return candidates[0]
+
+
+def _sync_owner_header_footer(
+    target_owner: str,
+    src_filename: str,
+    header_data: dict[str, Any],
+    footer_data: dict[str, Any],
+    presets: list[dict[str, Any]],
+) -> tuple[int, int, int, bool]:
+    """Replace only header & footer in other templates and presets belonging to target_owner."""
+    updated_templates = 0
+    updated_presets = 0
+    linked_style_presets = 0
+    presets_changed = False
+
+    if TEMPLATE_DIR.is_dir():
+        for tpl_path in sorted(TEMPLATE_DIR.iterdir(), key=lambda p: p.name.lower()):
+            if not tpl_path.is_file() or tpl_path.suffix.lower() != ".json":
+                continue
+            if tpl_path.name == src_filename:
+                continue
+            try:
+                raw = json.loads(tpl_path.read_text(encoding="utf-8"))
+                payload = _extract_template_payload(raw)
+                owner = _extract_template_owner(raw, tpl_path.name, payload)
+            except (OSError, json.JSONDecodeError, ValueError):
+                continue
+            if owner != target_owner:
+                continue
+            payload["header"] = copy.deepcopy(header_data)
+            payload["footer"] = copy.deepcopy(footer_data)
+            if isinstance(raw.get("preset"), dict):
+                wrapped: dict[str, Any] = dict(raw)
+                wrapped["preset"] = payload
+            else:
+                wrapped = {
+                    "app": "CineScheduleStudio",
+                    "version": 1,
+                    "preset": payload,
+                }
+            if target_owner:
+                wrapped["owner"] = target_owner
+            tpl_path.write_text(json.dumps(wrapped, indent=2), encoding="utf-8")
+            updated_templates += 1
+
+    for idx, preset in enumerate(presets):
+        if not isinstance(preset, dict) or get_preset_owner(preset) != target_owner:
+            continue
+        data = preset.get("data")
+        if not isinstance(data, dict):
+            continue
+        if data.get("useTemplateHeaderFooter"):
+            linked_style_presets += 1
+            removed = False
+            if "header" in data:
+                data.pop("header", None)
+                removed = True
+            if "footer" in data:
+                data.pop("footer", None)
+                removed = True
+            if removed:
+                presets_changed = True
+            continue
+        next_data = copy.deepcopy(data)
+        next_data["header"] = copy.deepcopy(header_data)
+        next_data["footer"] = copy.deepcopy(footer_data)
+        next_preset = dict(preset)
+        next_preset["data"] = next_data
+        next_preset["userModified"] = True
+        presets[idx] = next_preset
+        updated_presets += 1
+        presets_changed = True
+
+    return updated_templates, updated_presets, linked_style_presets, presets_changed
+
+
+def sync_header_footer_from_template(
+    owner_scope: str | None = None,
+    source_filename: str | None = None,
+) -> dict[str, Any]:
+    """Copy only header & footer from the cinema main template into its other templates & presets."""
+    clean_source = str(source_filename or "").strip()
+    sources: list[tuple[str, str, dict[str, Any]]] = []
+
+    if clean_source:
+        loaded = load_template_file(clean_source, owner_scope=owner_scope)
+        src_owner = loaded.get("owner") or (owner_scope if owner_scope and owner_scope != "*" else "")
+        if not src_owner:
+            raise ValueError("Could not determine which cinema owns the source template.")
+        sources.append((src_owner, loaded["filename"], loaded["data"]))
+    elif owner_scope and owner_scope != "*":
+        main_meta = _find_main_template_for_owner(owner_scope)
+        if not main_meta:
+            raise FileNotFoundError(f"No main template found for '{owner_scope}'.")
+        loaded = load_template_file(main_meta["filename"], owner_scope=owner_scope)
+        sources.append((owner_scope, loaded["filename"], loaded["data"]))
+    else:
+        for cid in get_cinema_registry():
+            main_meta = _find_main_template_for_owner(cid)
+            if not main_meta:
+                continue
+            loaded = load_template_file(main_meta["filename"], owner_scope="*")
+            sources.append((cid, loaded["filename"], loaded["data"]))
+
+    if not sources:
+        raise FileNotFoundError("No main template found in template/ folder.")
+
+    presets = read_presets_store()
+    total_templates = 0
+    total_presets = 0
+    total_linked = 0
+    any_preset_write = False
+    synced_sources: list[str] = []
+
+    for target_owner, src_fname, src_data in sources:
+        hdr = src_data.get("header")
+        ftr = src_data.get("footer")
+        if not isinstance(hdr, dict) or not isinstance(ftr, dict):
+            continue
+        u_tpl, u_pre, linked, pre_changed = _sync_owner_header_footer(
+            target_owner,
+            src_fname,
+            hdr,
+            ftr,
+            presets,
+        )
+        total_templates += u_tpl
+        total_presets += u_pre
+        total_linked += linked
+        any_preset_write = any_preset_write or pre_changed
+        synced_sources.append(src_fname)
+
+    if any_preset_write:
+        write_presets_store(presets)
+
+    return {
+        "ok": True,
+        "sourceFilenames": synced_sources,
+        "updatedTemplates": total_templates,
+        "updatedPresets": total_presets,
+        "linkedStylePresets": total_linked,
+        "templates": list_templates(owner_scope=owner_scope),
+        "presets": filter_presets_for_scope(presets, owner_scope),
+    }
+
+
 def _json_response(
     payload: Any,
     status: int = HTTPStatus.OK,
@@ -1980,6 +2137,22 @@ def dispatch_request(
             visible_presets = filter_presets_for_scope(read_presets_store(), active_scope)
             return _json_response({"presets": visible_presets})
 
+        if path == "/api/templates/sync-header-footer":
+            try:
+                body = _parse_json_body(raw_body) if raw_body else {}
+                source_filename = str(body.get("sourceFilename") or "").strip() or None
+                result = sync_header_footer_from_template(
+                    owner_scope=active_scope,
+                    source_filename=source_filename,
+                )
+                return _json_response(result)
+            except FileNotFoundError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+            except PermissionError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.FORBIDDEN)
+            except (ValueError, json.JSONDecodeError) as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+
         if path == "/api/templates":
             templates = list_templates(owner_scope=active_scope)
             first_template = None
@@ -2168,6 +2341,22 @@ def dispatch_request(
                 _sort_ticketnew_movies(enriched.get("movies") or [])
                 return _json_response(enriched)
             except ValueError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+
+        if path == "/api/templates/sync-header-footer":
+            try:
+                body = _parse_json_body(raw_body) if raw_body else {}
+                source_filename = str(body.get("sourceFilename") or "").strip() or None
+                result = sync_header_footer_from_template(
+                    owner_scope=active_scope,
+                    source_filename=source_filename,
+                )
+                return _json_response(result)
+            except FileNotFoundError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+            except PermissionError as exc:
+                return _json_response({"error": str(exc)}, HTTPStatus.FORBIDDEN)
+            except (ValueError, json.JSONDecodeError) as exc:
                 return _json_response({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
 
         if path == "/api/templates":

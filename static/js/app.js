@@ -2797,16 +2797,16 @@
     if (!defaultTemplatePayload) defaultTemplatePayload = data;
   }
 
-  async function ensureTemplatePayloadForOwner(owner) {
+  async function ensureTemplatePayloadForOwner(owner, { forceFetch = false } = {}) {
     const cleanOwner = String(owner || cinemaCtx?.id || "").trim();
-    if (cleanOwner && templatePayloadByOwner[cleanOwner]) {
+    if (!forceFetch && cleanOwner && templatePayloadByOwner[cleanOwner]) {
       return templatePayloadByOwner[cleanOwner];
     }
     const meta =
       (cleanOwner && templatesCache.find((t) => t.owner === cleanOwner)) ||
       templatesCache[0];
     if (meta?.filename) {
-      if (templatePayloadByFilename[meta.filename]) {
+      if (!forceFetch && templatePayloadByFilename[meta.filename]) {
         registerTemplatePayload(meta, templatePayloadByFilename[meta.filename]);
         return templatePayloadByFilename[meta.filename];
       }
@@ -2836,7 +2836,7 @@
       if (tplSource.header) {
         const tplHeader = JSON.parse(JSON.stringify(tplSource.header));
         if (hasCurrentMovies && state.header) {
-          for (const dateKey of ["fromDate", "toDate", "updateDate", "dateText", "scheduleTagLabel", "showUpdateDate"]) {
+          for (const dateKey of ["fromDate", "toDate", "updateDate", "dateText"]) {
             if (state.header[dateKey] !== undefined && state.header[dateKey] !== "") {
               tplHeader[dateKey] = state.header[dateKey];
             }
@@ -3093,6 +3093,9 @@
       const presetData = await presetResp.json();
       templatesCache = tplData.templates || [];
       presetsCache = presetData.presets || [];
+      templatePayloadByFilename = {};
+      templatePayloadByOwner = {};
+      defaultTemplatePayload = null;
       if (tplData.firstTemplate?.data) {
         registerTemplatePayload(tplData.firstTemplate, tplData.firstTemplate.data);
       }
@@ -3123,7 +3126,7 @@
         const presetId = targetKey.slice("preset:".length);
         const freshPreset = presetsCache.find((p) => p.id === presetId);
         if (freshPreset) {
-          const tplSource = await ensureTemplatePayloadForOwner(freshPreset.owner);
+          const tplSource = await ensureTemplatePayloadForOwner(freshPreset.owner, { forceFetch: true });
           applyTemplateData(resolvePresetPayloadWithTemplateBranding(freshPreset.data, tplSource));
           showToast(`Refreshed "${freshPreset.name}" from server`);
         }
@@ -3434,7 +3437,7 @@
         return;
       }
       localStorage.setItem(ACTIVE_TEMPLATE_KEY, filename);
-      const tplSource = await ensureTemplatePayloadForOwner(preset.owner);
+      const tplSource = await ensureTemplatePayloadForOwner(preset.owner, { forceFetch });
       applyTemplateData(resolvePresetPayloadWithTemplateBranding(preset.data, tplSource));
       document.getElementById("topTemplateSelect").value = filename;
       updateSaveChangesButtonState();
@@ -3614,6 +3617,7 @@
 
       const saved = data.template;
       const templates = data.templates || [];
+      registerTemplatePayload(saved, saved.data);
       localStorage.setItem(ACTIVE_TEMPLATE_KEY, saved.filename);
       populateTopTemplateSelect(templates, presetsCache, saved.filename);
       renderTemplatesFolderList(templates);
@@ -3659,12 +3663,64 @@
       nameInput.value = "";
       const saved = data.template;
       const templates = data.templates || [];
+      registerTemplatePayload(saved, saved.data);
       localStorage.setItem(ACTIVE_TEMPLATE_KEY, saved.filename);
       populateTopTemplateSelect(templates, presetsCache, saved.filename);
       renderTemplatesFolderList(templates);
       showToast(`Saved to template/${saved.filename}`);
     } catch (err) {
       showToast(err.message);
+    }
+  });
+
+  document.getElementById("btnSyncMainHeaderFooter")?.addEventListener("click", async () => {
+    const btn = document.getElementById("btnSyncMainHeaderFooter");
+    const origText = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Copying...";
+    }
+    try {
+      const selectedKey = getSelectedPresetKey();
+      const body = {};
+      if (selectedKey && !selectedKey.startsWith("preset:") && !isDefaultSelectionKey(selectedKey)) {
+        body.sourceFilename = selectedKey;
+      }
+      const resp = await apiFetch("/api/templates/sync-header-footer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (resp.status === 401) {
+        showLockGate();
+        showToast("Session locked — enter password to sync header & footer");
+        return;
+      }
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Could not copy header & footer");
+      templatesCache = data.templates || templatesCache;
+      presetsCache = data.presets || presetsCache;
+      templatePayloadByFilename = {};
+      templatePayloadByOwner = {};
+      defaultTemplatePayload = null;
+      populateTopTemplateSelect(templatesCache, presetsCache, getSelectedPresetKey());
+      renderTemplatesFolderList(templatesCache);
+      renderPresetsList(presetsCache);
+      if (selectedKey && !isDefaultSelectionKey(selectedKey)) {
+        await selectAndLoadTemplate(selectedKey, { silent: true, forceFetch: true });
+      }
+      const updatedCount = (data.updatedTemplates || 0) + (data.updatedPresets || 0);
+      const linkedCount = data.linkedStylePresets || 0;
+      showToast(
+        `Copied main Header & Footer (${updatedCount} updated, ${linkedCount} style presets synced)`
+      );
+    } catch (err) {
+      showToast(err.message || "Could not sync header & footer");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
     }
   });
 

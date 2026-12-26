@@ -1861,5 +1861,131 @@ class MovieScheduleServerTests(unittest.TestCase):
             self.assertIn(ctrl, index_html)
             self.assertIn(ctrl, app_js)
 
+    def test_sync_header_footer_from_main_template_only_header_footer(self) -> None:
+        tpl_dir = Path(self._tmpdir.name) / "sync_tpls"
+        tpl_dir.mkdir(parents=True, exist_ok=True)
+        presets_file = Path(self._tmpdir.name) / "sync_presets.json"
+
+        rag_main = {
+            "app": "CineScheduleStudio",
+            "version": 1,
+            "owner": "raghavendra-cinemas",
+            "preset": {
+                "header": {"theaterName": "SRI Raghavendra Cinemas", "subtitle": "NEW 4K LASER"},
+                "footer": {"mode": "text", "showBookMyShow": True, "instagramId": "@new_raghavendra"},
+                "design": {"layoutMode": "single_hero_fill", "theme": "midnight"},
+                "movies": [{"title": "Main Movie"}],
+            },
+        }
+        rag_other = {
+            "app": "CineScheduleStudio",
+            "version": 1,
+            "owner": "raghavendra-cinemas",
+            "preset": {
+                "header": {"theaterName": "OLD", "subtitle": "OLD SUBTITLE"},
+                "footer": {"mode": "text", "showBookMyShow": False, "instagramId": "@old"},
+                "design": {"layoutMode": "single_price_drop", "theme": "ember"},
+                "movies": [{"title": "Offer Movie"}],
+            },
+        }
+        grand_other = {
+            "app": "CineScheduleStudio",
+            "version": 1,
+            "owner": "grand-cinemas",
+            "preset": {
+                "header": {"theaterName": "GRAND CINEMAS", "subtitle": "KEEP GRAND"},
+                "footer": {"mode": "text", "instagramId": "@grandcinemashosur"},
+                "design": {"layoutMode": "grid_4"},
+            },
+        }
+        (tpl_dir / "raghavendra-cinemas-preset.json").write_text(json.dumps(rag_main), encoding="utf-8")
+        (tpl_dir / "raghavendra-offer-copy.json").write_text(json.dumps(rag_other), encoding="utf-8")
+        (tpl_dir / "grand-cinemas-preset.json").write_text(json.dumps(grand_other), encoding="utf-8")
+
+        presets_data = [
+            {
+                "id": "raghavendra-custom-1",
+                "name": "Custom Rag",
+                "owner": "raghavendra-cinemas",
+                "data": {
+                    "header": {"theaterName": "OLD", "subtitle": "STALE"},
+                    "footer": {"instagramId": "@stale"},
+                    "design": {"layoutMode": "single_promo_poster", "theme": "neon"},
+                    "movies": [{"title": "Saved Custom Movie"}],
+                },
+            },
+            {
+                "id": "raghavendra-style-1",
+                "name": "Style Rag",
+                "owner": "raghavendra-cinemas",
+                "data": {
+                    "useTemplateHeaderFooter": True,
+                    "preserveCurrentMovies": True,
+                    "header": {"theaterName": "STALE STYLE SNAPSHOT"},
+                    "design": {"layoutMode": "single_price_drop"},
+                },
+            },
+            {
+                "id": "grand-custom-1",
+                "name": "Custom Grand",
+                "owner": "grand-cinemas",
+                "data": {
+                    "header": {"theaterName": "GRAND CINEMAS", "subtitle": "KEEP GRAND"},
+                    "footer": {"instagramId": "@grandcinemashosur"},
+                    "design": {"layoutMode": "auto"},
+                },
+            },
+        ]
+        presets_file.write_text(json.dumps(presets_data), encoding="utf-8")
+
+        with (
+            patch.object(app, "TEMPLATE_DIR", tpl_dir),
+            patch.object(app, "PRESETS_PATH", presets_file),
+        ):
+            status, _, raw = self._request("/api/templates/sync-header-footer", method="POST", body={})
+            # Wait: master scope syncs per owner cleanly when no sourceFilename passed
+            self.assertEqual(status, 200)
+            body = json.loads(raw.decode("utf-8"))
+            self.assertTrue(body["ok"])
+            self.assertEqual(body["updatedTemplates"], 1)
+            self.assertEqual(body["updatedPresets"], 2)
+            self.assertEqual(body["linkedStylePresets"], 1)
+
+            updated_rag_other = json.loads((tpl_dir / "raghavendra-offer-copy.json").read_text(encoding="utf-8"))
+            self.assertEqual(updated_rag_other["preset"]["header"]["subtitle"], "NEW 4K LASER")
+            self.assertEqual(updated_rag_other["preset"]["footer"]["instagramId"], "@new_raghavendra")
+            # Design & movies must remain untouched
+            self.assertEqual(updated_rag_other["preset"]["design"]["layoutMode"], "single_price_drop")
+            self.assertEqual(updated_rag_other["preset"]["movies"], [{"title": "Offer Movie"}])
+
+            # Grand template must stay untouched with its own header/footer
+            kept_grand = json.loads((tpl_dir / "grand-cinemas-preset.json").read_text(encoding="utf-8"))
+            self.assertEqual(kept_grand["preset"]["header"]["subtitle"], "KEEP GRAND")
+
+            saved_presets = {p["id"]: p for p in json.loads(presets_file.read_text(encoding="utf-8"))}
+            self.assertEqual(saved_presets["raghavendra-custom-1"]["data"]["header"]["subtitle"], "NEW 4K LASER")
+            self.assertEqual(saved_presets["raghavendra-custom-1"]["data"]["footer"]["instagramId"], "@new_raghavendra")
+            self.assertEqual(saved_presets["raghavendra-custom-1"]["data"]["design"]["layoutMode"], "single_promo_poster")
+            self.assertEqual(saved_presets["raghavendra-custom-1"]["data"]["movies"], [{"title": "Saved Custom Movie"}])
+            self.assertNotIn("header", saved_presets["raghavendra-style-1"]["data"])
+            self.assertEqual(saved_presets["grand-custom-1"]["data"]["header"]["subtitle"], "KEEP GRAND")
+
+        # Also test desktop bundled template sync preserves user edits once modified
+        import desktop_launcher
+        desk_bundle = Path(self._tmpdir.name) / "desk_tpl_bundle"
+        desk_target = Path(self._tmpdir.name) / "desk_tpl_target"
+        desk_bundle.mkdir(parents=True, exist_ok=True)
+        (desk_bundle / "t.json").write_text('{"preset":{"header":{"subtitle":"V1"}}}', encoding="utf-8")
+        desktop_launcher._sync_bundled_templates(desk_bundle, desk_target)
+        self.assertEqual((desk_target / "t.json").read_text(encoding="utf-8"), '{"preset":{"header":{"subtitle":"V1"}}}')
+        (desk_bundle / "t.json").write_text('{"preset":{"header":{"subtitle":"V2"}}}', encoding="utf-8")
+        desktop_launcher._sync_bundled_templates(desk_bundle, desk_target)
+        self.assertEqual((desk_target / "t.json").read_text(encoding="utf-8"), '{"preset":{"header":{"subtitle":"V2"}}}')
+        (desk_target / "t.json").write_text('{"preset":{"header":{"subtitle":"USER"}}}', encoding="utf-8")
+        (desk_bundle / "t.json").write_text('{"preset":{"header":{"subtitle":"V3"}}}', encoding="utf-8")
+        desktop_launcher._sync_bundled_templates(desk_bundle, desk_target)
+        self.assertEqual((desk_target / "t.json").read_text(encoding="utf-8"), '{"preset":{"header":{"subtitle":"USER"}}}')
+
+
 if __name__ == "__main__":
     unittest.main()

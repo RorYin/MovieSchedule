@@ -7,6 +7,8 @@ falling back automatically to Edge/Chrome --app mode if WebView2 is unavailable.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -15,14 +17,13 @@ import sys
 import threading
 import time
 import urllib.error
-import json
 import urllib.request
 import zlib
 import webbrowser
 from pathlib import Path
 
 APP_TITLE = "CineSchedule Studio"
-DESKTOP_BUILD_VERSION = "1.0.43"
+DESKTOP_BUILD_VERSION = "1.0.44"
 DEFAULT_PORT = 8000
 
 
@@ -108,9 +109,48 @@ def _load_embedded_env(bundle_dir: Path, data_root: Path) -> dict[str, str]:
     return loaded
 
 
+def _sync_bundled_templates(bundled_dir: Path, target_dir: Path) -> None:
+    """Seed persistent templates and update unedited bundled templates on desktop launch."""
+    target_dir.mkdir(parents=True, exist_ok=True)
+    if not bundled_dir.is_dir():
+        return
+
+    manifest_path = target_dir / ".bundled_hashes.json"
+    try:
+        prev_hashes = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(prev_hashes, dict):
+            prev_hashes = {}
+    except (OSError, json.JSONDecodeError):
+        prev_hashes = {}
+
+    next_hashes: dict[str, str] = dict(prev_hashes)
+    for src in sorted(bundled_dir.glob("*.json")):
+        if not src.is_file():
+            continue
+        src_bytes = src.read_bytes()
+        src_hash = hashlib.sha256(src_bytes).hexdigest()
+        dest = target_dir / src.name
+        if not dest.is_file():
+            dest.write_bytes(src_bytes)
+            next_hashes[src.name] = src_hash
+            continue
+        dest_hash = hashlib.sha256(dest.read_bytes()).hexdigest()
+        recorded_hash = str(prev_hashes.get(src.name) or "")
+        if dest_hash == recorded_hash and dest_hash != src_hash:
+            dest.write_bytes(src_bytes)
+        next_hashes[src.name] = src_hash
+
+    try:
+        manifest_path.write_text(json.dumps(next_hashes, indent=2), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def _setup_environment_and_boot_server() -> tuple[object, int, Path]:
     bundle_dir = _bundle_root()
     data_root = _user_data_root()
+    user_template_dir = data_root / "template"
+    _sync_bundled_templates(bundle_dir / "template", user_template_dir)
 
     try:
         import certifi
@@ -125,18 +165,17 @@ def _setup_environment_and_boot_server() -> tuple[object, int, Path]:
     _load_embedded_env(bundle_dir, data_root)
 
     os.environ["MOVIESCHEDULE_STATIC_DIR"] = str(bundle_dir / "static")
-    os.environ["MOVIESCHEDULE_TEMPLATE_DIR"] = str(bundle_dir / "template")
+    os.environ["MOVIESCHEDULE_TEMPLATE_DIR"] = str(user_template_dir)
     os.environ["MOVIESCHEDULE_DEFAULT_PRESETS_PATH"] = str(bundle_dir / "presets" / "presets.json")
     os.environ["MOVIESCHEDULE_DATA_DIR"] = str(data_root / "data")
     os.environ["MOVIESCHEDULE_DISABLE_DOTENV_WRITE"] = "1"
 
     import app
 
-    if not app.PRESETS_PATH.is_file():
-        try:
-            app.merge_missing_default_presets()
-        except Exception:
-            pass
+    try:
+        app.merge_missing_default_presets()
+    except Exception:
+        pass
 
     server = None
     for port_candidate in (DEFAULT_PORT, 0):
