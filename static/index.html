@@ -705,6 +705,11 @@
                     <option value="auto">Auto (Smart Fit)</option>
                     <option value="single_hero_fill">1 Movie • Large Poster Fill (Title &amp; Timings)</option>
                     <option value="single_promo_poster">1 Movie • Promotional Showcase (Overlay Saying &amp; Timings)</option>
+                    <option value="single_additional_show">1 Movie • Additional / Special Show Banner</option>
+                    <option value="single_price_drop">1 Movie • Ticket Price Slash / Offer Banner</option>
+                    <option value="single_morning_demand">1 Movie • Early Morning / Massive Demand</option>
+                    <option value="single_editorial_split">1 Movie • Editorial Split Feature (Poster + Panel)</option>
+                    <option value="single_marquee_frame">1 Movie • Cinema Marquee Billboard</option>
                     <option value="two_cols_only">2 Movies • 2 Columns Only</option>
                     <option value="two_rows_below">2 Movies • 2 Rows (Poster + Timings Below)</option>
                     <option value="four_grid_2x2">4 Movies • 2 Columns × 2 Rows (2×2 Grid)</option>
@@ -1027,6 +1032,210 @@
                   <label class="field">
                     <span>Move Y (<span id="singlePromoQuoteOffsetYVal">0</span>px)</span>
                     <input id="singlePromoQuoteOffsetY" type="range" min="-500" max="500" step="2" value="0" />
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Single Movie Announcement & Offer Studio Config -->
+          <div id="singlePromoStudioCard" class="panel-card hidden">
+            <div class="panel-card-header">
+              <h2>Single Movie Promo &amp; Banner Config</h2>
+              <button id="btnApplySingleTemplatePreset" class="btn-link" type="button">Reset Defaults</button>
+            </div>
+            <p class="muted small mb-8">
+              Full headline, split pill, ticket price offer, date chip, artwork frame &amp; wash controls for single-movie banner templates.
+            </p>
+            <div class="form-grid">
+              <label class="field">
+                <span>Main Banner Headline (Multi-line)</span>
+                <textarea id="spCfgHeadlineText" class="input" rows="2" placeholder="ADDITIONAL&#10;SHOW"></textarea>
+              </label>
+              <div class="field-row-2">
+                <label class="field">
+                  <span>Headline Font</span>
+                  <select id="spCfgHeadlineFont" class="select">
+                    <option value="Anton">Anton (Heavy Impact)</option>
+                    <option value="Bebas Neue">Bebas Neue (Bold Marquee)</option>
+                    <option value="Oswald">Oswald (Condensed)</option>
+                    <option value="Montserrat">Montserrat (Geometric)</option>
+                    <option value="Cinzel">Cinzel (Classic Cinema)</option>
+                    <option value="Playfair Display">Playfair Display</option>
+                    <option value="Poppins">Poppins</option>
+                    <option value="Plus Jakarta Sans">Plus Jakarta Sans</option>
+                    <option value="Barlow Condensed">Barlow Condensed</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Headline Size (<span id="spCfgHeadlineSizeVal">64</span>px)</span>
+                  <input id="spCfgHeadlineSize" type="range" min="26" max="108" step="1" value="64" />
+                </label>
+              </div>
+              <div class="field-row-2">
+                <label class="color-field">
+                  <span>Headline Color</span>
+                  <input id="spCfgHeadlineColor" type="color" value="#ffffff" />
+                </label>
+                <label class="field">
+                  <span>Headline Spacing (<span id="spCfgHeadlineSpacingVal">1.5</span>px)</span>
+                  <input id="spCfgHeadlineSpacing" type="range" min="-2" max="12" step="0.5" value="1.5" />
+                </label>
+              </div>
+
+              <label class="field">
+                <span>Sub-Headline / Demand Line</span>
+                <input id="spCfgSubheadlineText" class="input" type="text" placeholder="MASSIVE DEMAND - EARLY MORNING SHOWS" />
+              </label>
+              <div class="field-row-2">
+                <label class="field">
+                  <span>Subhead Font</span>
+                  <select id="spCfgSubheadlineFont" class="select">
+                    <option value="Oswald">Oswald (Condensed)</option>
+                    <option value="Bebas Neue">Bebas Neue</option>
+                    <option value="Montserrat">Montserrat</option>
+                    <option value="Plus Jakarta Sans">Plus Jakarta Sans</option>
+                    <option value="Poppins">Poppins</option>
+                    <option value="Playfair Display">Playfair Display</option>
+                    <option value="Inter">Inter</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Subhead Size (<span id="spCfgSubheadlineSizeVal">22</span>px)</span>
+                  <input id="spCfgSubheadlineSize" type="range" min="12" max="40" step="1" value="22" />
+                </label>
+              </div>
+              <div class="field-row-2">
+                <label class="color-field">
+                  <span>Subhead Color</span>
+                  <input id="spCfgSubheadlineColor" type="color" value="#e2e8f0" />
+                </label>
+                <label class="field">
+                  <span>Banner Vertical Offset (<span id="spCfgBlockOffsetYVal">0</span>px)</span>
+                  <input id="spCfgBlockOffsetY" type="range" min="-160" max="160" step="2" value="0" />
+                </label>
+              </div>
+
+              <div class="fade-focus-box">
+                <div class="fade-focus-header">
+                  <span>Schedule Date Strip &amp; Highlight Pill</span>
+                  <label class="checkbox-label small">
+                    <input id="spCfgShowDateChip" type="checkbox" checked />
+                    <span>Show Date</span>
+                  </label>
+                </div>
+                <label class="field mt-6">
+                  <span>Custom Date Text (Blank = Auto Schedule Date)</span>
+                  <input id="spCfgDateOverrideText" class="input" type="text" placeholder="e.g. 21 DEC 2026 (MONDAY)" />
+                </label>
+                <div class="color-grid mt-6">
+                  <label class="color-field">
+                    <span>Pill Bg</span>
+                    <input id="spCfgPillBgColor" type="color" value="#f97316" />
+                  </label>
+                  <label class="color-field">
+                    <span>Pill Text</span>
+                    <input id="spCfgPillTextColor" type="color" value="#ffffff" />
+                  </label>
+                  <label class="color-field">
+                    <span>Date Box Bg</span>
+                    <input id="spCfgDateChipBgColor" type="color" value="#ffffff" />
+                  </label>
+                  <label class="color-field">
+                    <span>Date Box Text</span>
+                    <input id="spCfgDateChipTextColor" type="color" value="#0f172a" />
+                  </label>
+                </div>
+                <div class="field-row-2 mt-6">
+                  <label class="field">
+                    <span>Showtime Pill Radius (<span id="spCfgPillRadiusVal">22</span>px)</span>
+                    <input id="spCfgPillRadius" type="range" min="4" max="42" step="1" value="22" />
+                  </label>
+                  <label class="field">
+                    <span>Pill Highlight Icon</span>
+                    <select id="spCfgPillIconType" class="select">
+                      <option value="sunrise">Sunrise (Morning Show)</option>
+                      <option value="star">Star (Special Show)</option>
+                      <option value="clock">Clock (Extra Show)</option>
+                      <option value="flame">Hot Demand</option>
+                      <option value="none">No Icon</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              <div class="fade-focus-box">
+                <div class="fade-focus-header">
+                  <span>Ticket Price Slash / Offer Callout</span>
+                </div>
+                <div class="field-row-2">
+                  <label class="field">
+                    <span>Offer Label</span>
+                    <input id="spCfgOfferLabelText" class="input" type="text" placeholder="TICKET PRICE SLASHED TO" />
+                  </label>
+                  <label class="field">
+                    <span>Date Pre-Label</span>
+                    <input id="spCfgOfferPreText" class="input" type="text" placeholder="FROM" />
+                  </label>
+                </div>
+                <div class="field-row-2 mt-6">
+                  <label class="field">
+                    <span>Price / Offer Value</span>
+                    <input id="spCfgOfferPriceText" class="input" type="text" placeholder="Rs.150/-" />
+                  </label>
+                  <label class="field">
+                    <span>Price Size (<span id="spCfgOfferPriceSizeVal">108</span>px)</span>
+                    <input id="spCfgOfferPriceSize" type="range" min="48" max="150" step="2" value="108" />
+                  </label>
+                </div>
+                <div class="color-grid mt-6">
+                  <label class="color-field">
+                    <span>Price Color</span>
+                    <input id="spCfgOfferPriceColor" type="color" value="#22c55e" />
+                  </label>
+                  <label class="color-field">
+                    <span>Offer Text</span>
+                    <input id="spCfgOfferLabelColor" type="color" value="#f8fafc" />
+                  </label>
+                  <label class="color-field">
+                    <span>From Box Bg</span>
+                    <input id="spCfgOfferBoxBgColor" type="color" value="#0ea5e9" />
+                  </label>
+                  <label class="color-field">
+                    <span>From Box Text</span>
+                    <input id="spCfgOfferBoxTextColor" type="color" value="#ffffff" />
+                  </label>
+                </div>
+              </div>
+
+              <div class="fade-focus-box">
+                <div class="fade-focus-header">
+                  <span>Poster Frame &amp; Atmospheric Wash</span>
+                </div>
+                <div class="field-row-2">
+                  <label class="field">
+                    <span>Artwork Frame Ratio</span>
+                    <select id="spCfgArtworkAspect" class="select">
+                      <option value="auto">Auto (Natural Fit)</option>
+                      <option value="16_9">16:9 Widescreen Banner</option>
+                      <option value="4_3">4:3 Showcase Card</option>
+                      <option value="square">1:1 Square Frame</option>
+                      <option value="tall">2:3 Tall Poster</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Artwork Corner (<span id="spCfgArtworkRadiusVal">24</span>px)</span>
+                    <input id="spCfgArtworkRadius" type="range" min="0" max="44" step="1" value="24" />
+                  </label>
+                </div>
+                <div class="slider-grid mt-6">
+                  <label class="field">
+                    <span>Top Readability Wash (<span id="spCfgTopWashOpacityVal">36</span>%)</span>
+                    <input id="spCfgTopWashOpacity" type="range" min="0" max="88" step="2" value="36" />
+                  </label>
+                  <label class="field">
+                    <span>Bottom Scrim (<span id="spCfgBottomWashOpacityVal">55</span>%)</span>
+                    <input id="spCfgBottomWashOpacity" type="range" min="0" max="95" step="2" value="55" />
                   </label>
                 </div>
               </div>

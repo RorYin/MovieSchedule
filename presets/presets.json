@@ -114,6 +114,315 @@
     }
   },
   {
+    "id": "grand-cinemas-style-single-additional-show",
+    "name": "Grand Cinemas \u2014 1 Movie \u2022 Additional / Special Show Banner",
+    "owner": "grand-cinemas",
+    "data": {
+      "useTemplateHeaderFooter": true,
+      "preserveCurrentMovies": true,
+      "design": {
+        "theme": "velvet",
+        "bgGradientMode": "theme",
+        "bgGradStart": "#0d162c",
+        "bgGradEnd": "#05070e",
+        "customColors": {
+          "bg": "#090d1a",
+          "card": "#11182b",
+          "accent": "#38bdf8",
+          "text": "#ffffff"
+        },
+        "layoutMode": "single_additional_show",
+        "fontFamily": "Montserrat",
+        "timingSizeMode": "auto",
+        "timingScale": 105,
+        "movieTitleScale": 108,
+        "pillStyle": "pipe_text",
+        "posterRadius": 14,
+        "highlightPoster": true,
+        "showMetaBadges": true,
+        "showCinemaGrain": true,
+        "bgImageDataUrl": "",
+        "bgImageName": "",
+        "singlePromoQuote": {
+          "enabled": true,
+          "text": "Best Single Screen Theater in Bengaluru to Experience",
+          "fontFamily": "Playfair Display",
+          "fontSize": 28,
+          "fontStyle": "italic 700",
+          "overlayStyle": "editorial_lines",
+          "textColor": "#f8fafc",
+          "accentColor": "#38bdf8",
+          "textAlign": "center",
+          "position": "above_title",
+          "letterSpacing": 0.5,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "singlePromoConfig": {
+          "headlineText": "ADDITIONAL\nSHOW",
+          "headlineFont": "Anton",
+          "headlineSize": 72,
+          "headlineColor": "#ffffff",
+          "headlineSpacing": 1.5,
+          "subheadlineText": "",
+          "pillBgColor": "#f97316",
+          "pillTextColor": "#ffffff",
+          "pillRadius": 24,
+          "artworkAspect": "16_9",
+          "artworkRadius": 24,
+          "topWashOpacity": 34
+        }
+      }
+    }
+  },
+  {
+    "id": "grand-cinemas-style-single-price-drop",
+    "name": "Grand Cinemas \u2014 1 Movie \u2022 Ticket Price Slash / Offer Banner",
+    "owner": "grand-cinemas",
+    "data": {
+      "useTemplateHeaderFooter": true,
+      "preserveCurrentMovies": true,
+      "design": {
+        "theme": "velvet",
+        "bgGradientMode": "theme",
+        "bgGradStart": "#0d162c",
+        "bgGradEnd": "#05070e",
+        "customColors": {
+          "bg": "#090d1a",
+          "card": "#11182b",
+          "accent": "#38bdf8",
+          "text": "#ffffff"
+        },
+        "layoutMode": "single_price_drop",
+        "fontFamily": "Montserrat",
+        "timingSizeMode": "auto",
+        "timingScale": 105,
+        "movieTitleScale": 108,
+        "pillStyle": "pipe_text",
+        "posterRadius": 14,
+        "highlightPoster": true,
+        "showMetaBadges": true,
+        "showCinemaGrain": true,
+        "bgImageDataUrl": "",
+        "bgImageName": "",
+        "singlePromoQuote": {
+          "enabled": true,
+          "text": "Best Single Screen Theater in Bengaluru to Experience",
+          "fontFamily": "Playfair Display",
+          "fontSize": 28,
+          "fontStyle": "italic 700",
+          "overlayStyle": "editorial_lines",
+          "textColor": "#f8fafc",
+          "accentColor": "#38bdf8",
+          "textAlign": "center",
+          "position": "above_title",
+          "letterSpacing": 0.5,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "singlePromoConfig": {
+          "headlineText": "SPECIAL OFFER",
+          "offerLabelText": "TICKET PRICE SLASHED TO",
+          "offerLabelColor": "#f8fafc",
+          "offerPreText": "FROM",
+          "offerBoxBgColor": "#0ea5e9",
+          "offerBoxTextColor": "#ffffff",
+          "offerPriceText": "\u20b9150/-",
+          "offerPriceColor": "#22c55e",
+          "offerPriceSize": 108,
+          "artworkAspect": "16_9",
+          "artworkRadius": 22
+        }
+      }
+    }
+  },
+  {
+    "id": "grand-cinemas-style-single-morning-demand",
+    "name": "Grand Cinemas \u2014 1 Movie \u2022 Early Morning / Massive Demand",
+    "owner": "grand-cinemas",
+    "data": {
+      "useTemplateHeaderFooter": true,
+      "preserveCurrentMovies": true,
+      "design": {
+        "theme": "velvet",
+        "bgGradientMode": "theme",
+        "bgGradStart": "#0d162c",
+        "bgGradEnd": "#05070e",
+        "customColors": {
+          "bg": "#090d1a",
+          "card": "#11182b",
+          "accent": "#38bdf8",
+          "text": "#ffffff"
+        },
+        "layoutMode": "single_morning_demand",
+        "fontFamily": "Montserrat",
+        "timingSizeMode": "auto",
+        "timingScale": 105,
+        "movieTitleScale": 108,
+        "pillStyle": "pipe_text",
+        "posterRadius": 14,
+        "highlightPoster": true,
+        "showMetaBadges": true,
+        "showCinemaGrain": true,
+        "bgImageDataUrl": "",
+        "bgImageName": "",
+        "singlePromoQuote": {
+          "enabled": true,
+          "text": "Best Single Screen Theater in Bengaluru to Experience",
+          "fontFamily": "Playfair Display",
+          "fontSize": 28,
+          "fontStyle": "italic 700",
+          "overlayStyle": "editorial_lines",
+          "textColor": "#f8fafc",
+          "accentColor": "#38bdf8",
+          "textAlign": "center",
+          "position": "above_title",
+          "letterSpacing": 0.5,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "singlePromoConfig": {
+          "headlineText": "ROMANTIC BLOCKBUSTER",
+          "headlineFont": "Anton",
+          "headlineSize": 72,
+          "headlineColor": "#0f172a",
+          "headlineSpacing": 1.5,
+          "subheadlineText": "MASSIVE DEMAND - EARLY MORNING SHOWS",
+          "subheadlineFont": "Oswald",
+          "subheadlineSize": 23,
+          "subheadlineColor": "#0f172a",
+          "pillBgColor": "#1d4ed8",
+          "pillTextColor": "#ffffff",
+          "dateChipBgColor": "#ffffff",
+          "dateChipTextColor": "#0f172a",
+          "pillRadius": 24,
+          "pillIconType": "sunrise",
+          "artworkAspect": "auto",
+          "artworkRadius": 20,
+          "topWashOpacity": 26
+        }
+      }
+    }
+  },
+  {
+    "id": "grand-cinemas-style-single-editorial-split",
+    "name": "Grand Cinemas \u2014 1 Movie \u2022 Editorial Split Feature",
+    "owner": "grand-cinemas",
+    "data": {
+      "useTemplateHeaderFooter": true,
+      "preserveCurrentMovies": true,
+      "design": {
+        "theme": "velvet",
+        "bgGradientMode": "theme",
+        "bgGradStart": "#0d162c",
+        "bgGradEnd": "#05070e",
+        "customColors": {
+          "bg": "#090d1a",
+          "card": "#11182b",
+          "accent": "#38bdf8",
+          "text": "#ffffff"
+        },
+        "layoutMode": "single_editorial_split",
+        "fontFamily": "Montserrat",
+        "timingSizeMode": "auto",
+        "timingScale": 105,
+        "movieTitleScale": 108,
+        "pillStyle": "pipe_text",
+        "posterRadius": 14,
+        "highlightPoster": true,
+        "showMetaBadges": true,
+        "showCinemaGrain": true,
+        "bgImageDataUrl": "",
+        "bgImageName": "",
+        "singlePromoQuote": {
+          "enabled": true,
+          "text": "Best Single Screen Theater in Bengaluru to Experience",
+          "fontFamily": "Playfair Display",
+          "fontSize": 28,
+          "fontStyle": "italic 700",
+          "overlayStyle": "editorial_lines",
+          "textColor": "#f8fafc",
+          "accentColor": "#38bdf8",
+          "textAlign": "center",
+          "position": "above_title",
+          "letterSpacing": 0.5,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "singlePromoConfig": {
+          "headlineText": "NOW SHOWING",
+          "headlineFont": "Bebas Neue",
+          "headlineSize": 30,
+          "headlineColor": "#ffffff",
+          "subheadlineText": "",
+          "artworkAspect": "tall",
+          "artworkRadius": 18
+        }
+      }
+    }
+  },
+  {
+    "id": "grand-cinemas-style-single-marquee-frame",
+    "name": "Grand Cinemas \u2014 1 Movie \u2022 Cinema Marquee Billboard",
+    "owner": "grand-cinemas",
+    "data": {
+      "useTemplateHeaderFooter": true,
+      "preserveCurrentMovies": true,
+      "design": {
+        "theme": "velvet",
+        "bgGradientMode": "theme",
+        "bgGradStart": "#0d162c",
+        "bgGradEnd": "#05070e",
+        "customColors": {
+          "bg": "#090d1a",
+          "card": "#11182b",
+          "accent": "#38bdf8",
+          "text": "#ffffff"
+        },
+        "layoutMode": "single_marquee_frame",
+        "fontFamily": "Montserrat",
+        "timingSizeMode": "auto",
+        "timingScale": 105,
+        "movieTitleScale": 108,
+        "pillStyle": "pipe_text",
+        "posterRadius": 14,
+        "highlightPoster": true,
+        "showMetaBadges": true,
+        "showCinemaGrain": true,
+        "bgImageDataUrl": "",
+        "bgImageName": "",
+        "singlePromoQuote": {
+          "enabled": true,
+          "text": "Best Single Screen Theater in Bengaluru to Experience",
+          "fontFamily": "Playfair Display",
+          "fontSize": 28,
+          "fontStyle": "italic 700",
+          "overlayStyle": "editorial_lines",
+          "textColor": "#f8fafc",
+          "accentColor": "#38bdf8",
+          "textAlign": "center",
+          "position": "above_title",
+          "letterSpacing": 0.5,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "singlePromoConfig": {
+          "headlineText": "NOW IN CINEMAS",
+          "headlineFont": "Cinzel",
+          "headlineSize": 44,
+          "headlineColor": "#ffffff",
+          "headlineSpacing": 3,
+          "subheadlineText": "EXPERIENCE ON THE BIG SCREEN",
+          "subheadlineFont": "Plus Jakarta Sans",
+          "subheadlineSize": 15,
+          "subheadlineColor": "#cbd5e1",
+          "artworkAspect": "auto",
+          "artworkRadius": 20
+        }
+      }
+    }
+  },
+  {
     "id": "grand-cinemas-style-two-cols-only",
     "name": "Grand Cinemas \u2014 2 Movies \u2022 2 Columns Only",
     "owner": "grand-cinemas",
@@ -982,6 +1291,315 @@
           "letterSpacing": 0.5,
           "offsetX": 0,
           "offsetY": 0
+        }
+      }
+    }
+  },
+  {
+    "id": "raghavendra-cinemas-style-single-additional-show",
+    "name": "Raghavendra \u2014 1 Movie \u2022 Additional / Special Show Banner",
+    "owner": "raghavendra-cinemas",
+    "data": {
+      "useTemplateHeaderFooter": true,
+      "preserveCurrentMovies": true,
+      "design": {
+        "theme": "midnight",
+        "bgGradientMode": "theme",
+        "bgGradStart": "#1a243b",
+        "bgGradEnd": "#090b12",
+        "customColors": {
+          "bg": "#0b0e17",
+          "card": "#141928",
+          "accent": "#e8b85a",
+          "text": "#f5f7fa"
+        },
+        "layoutMode": "single_additional_show",
+        "fontFamily": "Poppins",
+        "timingSizeMode": "auto",
+        "timingScale": 105,
+        "movieTitleScale": 100,
+        "pillStyle": "soft",
+        "posterRadius": 14,
+        "highlightPoster": true,
+        "showMetaBadges": true,
+        "showCinemaGrain": true,
+        "bgImageDataUrl": "",
+        "bgImageName": "",
+        "singlePromoQuote": {
+          "enabled": true,
+          "text": "Best Single Screen Theater in Bengaluru to Experience",
+          "fontFamily": "Playfair Display",
+          "fontSize": 28,
+          "fontStyle": "italic 700",
+          "overlayStyle": "editorial_lines",
+          "textColor": "#f8fafc",
+          "accentColor": "#e8b85a",
+          "textAlign": "center",
+          "position": "above_title",
+          "letterSpacing": 0.5,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "singlePromoConfig": {
+          "headlineText": "ADDITIONAL\nSHOW",
+          "headlineFont": "Anton",
+          "headlineSize": 72,
+          "headlineColor": "#ffffff",
+          "headlineSpacing": 1.5,
+          "subheadlineText": "",
+          "pillBgColor": "#f97316",
+          "pillTextColor": "#ffffff",
+          "pillRadius": 24,
+          "artworkAspect": "16_9",
+          "artworkRadius": 24,
+          "topWashOpacity": 34
+        }
+      }
+    }
+  },
+  {
+    "id": "raghavendra-cinemas-style-single-price-drop",
+    "name": "Raghavendra \u2014 1 Movie \u2022 Ticket Price Slash / Offer Banner",
+    "owner": "raghavendra-cinemas",
+    "data": {
+      "useTemplateHeaderFooter": true,
+      "preserveCurrentMovies": true,
+      "design": {
+        "theme": "midnight",
+        "bgGradientMode": "theme",
+        "bgGradStart": "#1a243b",
+        "bgGradEnd": "#090b12",
+        "customColors": {
+          "bg": "#0b0e17",
+          "card": "#141928",
+          "accent": "#e8b85a",
+          "text": "#f5f7fa"
+        },
+        "layoutMode": "single_price_drop",
+        "fontFamily": "Poppins",
+        "timingSizeMode": "auto",
+        "timingScale": 105,
+        "movieTitleScale": 100,
+        "pillStyle": "soft",
+        "posterRadius": 14,
+        "highlightPoster": true,
+        "showMetaBadges": true,
+        "showCinemaGrain": true,
+        "bgImageDataUrl": "",
+        "bgImageName": "",
+        "singlePromoQuote": {
+          "enabled": true,
+          "text": "Best Single Screen Theater in Bengaluru to Experience",
+          "fontFamily": "Playfair Display",
+          "fontSize": 28,
+          "fontStyle": "italic 700",
+          "overlayStyle": "editorial_lines",
+          "textColor": "#f8fafc",
+          "accentColor": "#e8b85a",
+          "textAlign": "center",
+          "position": "above_title",
+          "letterSpacing": 0.5,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "singlePromoConfig": {
+          "headlineText": "SPECIAL OFFER",
+          "offerLabelText": "TICKET PRICE SLASHED TO",
+          "offerLabelColor": "#f8fafc",
+          "offerPreText": "FROM",
+          "offerBoxBgColor": "#0ea5e9",
+          "offerBoxTextColor": "#ffffff",
+          "offerPriceText": "\u20b9150/-",
+          "offerPriceColor": "#22c55e",
+          "offerPriceSize": 108,
+          "artworkAspect": "16_9",
+          "artworkRadius": 22
+        }
+      }
+    }
+  },
+  {
+    "id": "raghavendra-cinemas-style-single-morning-demand",
+    "name": "Raghavendra \u2014 1 Movie \u2022 Early Morning / Massive Demand",
+    "owner": "raghavendra-cinemas",
+    "data": {
+      "useTemplateHeaderFooter": true,
+      "preserveCurrentMovies": true,
+      "design": {
+        "theme": "midnight",
+        "bgGradientMode": "theme",
+        "bgGradStart": "#1a243b",
+        "bgGradEnd": "#090b12",
+        "customColors": {
+          "bg": "#0b0e17",
+          "card": "#141928",
+          "accent": "#e8b85a",
+          "text": "#f5f7fa"
+        },
+        "layoutMode": "single_morning_demand",
+        "fontFamily": "Poppins",
+        "timingSizeMode": "auto",
+        "timingScale": 105,
+        "movieTitleScale": 100,
+        "pillStyle": "soft",
+        "posterRadius": 14,
+        "highlightPoster": true,
+        "showMetaBadges": true,
+        "showCinemaGrain": true,
+        "bgImageDataUrl": "",
+        "bgImageName": "",
+        "singlePromoQuote": {
+          "enabled": true,
+          "text": "Best Single Screen Theater in Bengaluru to Experience",
+          "fontFamily": "Playfair Display",
+          "fontSize": 28,
+          "fontStyle": "italic 700",
+          "overlayStyle": "editorial_lines",
+          "textColor": "#f8fafc",
+          "accentColor": "#e8b85a",
+          "textAlign": "center",
+          "position": "above_title",
+          "letterSpacing": 0.5,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "singlePromoConfig": {
+          "headlineText": "ROMANTIC BLOCKBUSTER",
+          "headlineFont": "Anton",
+          "headlineSize": 72,
+          "headlineColor": "#0f172a",
+          "headlineSpacing": 1.5,
+          "subheadlineText": "MASSIVE DEMAND - EARLY MORNING SHOWS",
+          "subheadlineFont": "Oswald",
+          "subheadlineSize": 23,
+          "subheadlineColor": "#0f172a",
+          "pillBgColor": "#1d4ed8",
+          "pillTextColor": "#ffffff",
+          "dateChipBgColor": "#ffffff",
+          "dateChipTextColor": "#0f172a",
+          "pillRadius": 24,
+          "pillIconType": "sunrise",
+          "artworkAspect": "auto",
+          "artworkRadius": 20,
+          "topWashOpacity": 26
+        }
+      }
+    }
+  },
+  {
+    "id": "raghavendra-cinemas-style-single-editorial-split",
+    "name": "Raghavendra \u2014 1 Movie \u2022 Editorial Split Feature",
+    "owner": "raghavendra-cinemas",
+    "data": {
+      "useTemplateHeaderFooter": true,
+      "preserveCurrentMovies": true,
+      "design": {
+        "theme": "midnight",
+        "bgGradientMode": "theme",
+        "bgGradStart": "#1a243b",
+        "bgGradEnd": "#090b12",
+        "customColors": {
+          "bg": "#0b0e17",
+          "card": "#141928",
+          "accent": "#e8b85a",
+          "text": "#f5f7fa"
+        },
+        "layoutMode": "single_editorial_split",
+        "fontFamily": "Poppins",
+        "timingSizeMode": "auto",
+        "timingScale": 105,
+        "movieTitleScale": 100,
+        "pillStyle": "soft",
+        "posterRadius": 14,
+        "highlightPoster": true,
+        "showMetaBadges": true,
+        "showCinemaGrain": true,
+        "bgImageDataUrl": "",
+        "bgImageName": "",
+        "singlePromoQuote": {
+          "enabled": true,
+          "text": "Best Single Screen Theater in Bengaluru to Experience",
+          "fontFamily": "Playfair Display",
+          "fontSize": 28,
+          "fontStyle": "italic 700",
+          "overlayStyle": "editorial_lines",
+          "textColor": "#f8fafc",
+          "accentColor": "#e8b85a",
+          "textAlign": "center",
+          "position": "above_title",
+          "letterSpacing": 0.5,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "singlePromoConfig": {
+          "headlineText": "NOW SHOWING",
+          "headlineFont": "Bebas Neue",
+          "headlineSize": 30,
+          "headlineColor": "#ffffff",
+          "subheadlineText": "",
+          "artworkAspect": "tall",
+          "artworkRadius": 18
+        }
+      }
+    }
+  },
+  {
+    "id": "raghavendra-cinemas-style-single-marquee-frame",
+    "name": "Raghavendra \u2014 1 Movie \u2022 Cinema Marquee Billboard",
+    "owner": "raghavendra-cinemas",
+    "data": {
+      "useTemplateHeaderFooter": true,
+      "preserveCurrentMovies": true,
+      "design": {
+        "theme": "midnight",
+        "bgGradientMode": "theme",
+        "bgGradStart": "#1a243b",
+        "bgGradEnd": "#090b12",
+        "customColors": {
+          "bg": "#0b0e17",
+          "card": "#141928",
+          "accent": "#e8b85a",
+          "text": "#f5f7fa"
+        },
+        "layoutMode": "single_marquee_frame",
+        "fontFamily": "Poppins",
+        "timingSizeMode": "auto",
+        "timingScale": 105,
+        "movieTitleScale": 100,
+        "pillStyle": "soft",
+        "posterRadius": 14,
+        "highlightPoster": true,
+        "showMetaBadges": true,
+        "showCinemaGrain": true,
+        "bgImageDataUrl": "",
+        "bgImageName": "",
+        "singlePromoQuote": {
+          "enabled": true,
+          "text": "Best Single Screen Theater in Bengaluru to Experience",
+          "fontFamily": "Playfair Display",
+          "fontSize": 28,
+          "fontStyle": "italic 700",
+          "overlayStyle": "editorial_lines",
+          "textColor": "#f8fafc",
+          "accentColor": "#e8b85a",
+          "textAlign": "center",
+          "position": "above_title",
+          "letterSpacing": 0.5,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "singlePromoConfig": {
+          "headlineText": "NOW IN CINEMAS",
+          "headlineFont": "Cinzel",
+          "headlineSize": 44,
+          "headlineColor": "#ffffff",
+          "headlineSpacing": 3,
+          "subheadlineText": "EXPERIENCE ON THE BIG SCREEN",
+          "subheadlineFont": "Plus Jakarta Sans",
+          "subheadlineSize": 15,
+          "subheadlineColor": "#cbd5e1",
+          "artworkAspect": "auto",
+          "artworkRadius": 20
         }
       }
     }

@@ -168,6 +168,38 @@
           offsetX: 0,
           offsetY: 0,
         },
+        singlePromoConfig: {
+          headlineText: "ADDITIONAL\nSHOW",
+          headlineFont: "Anton",
+          headlineSize: 72,
+          headlineColor: "#ffffff",
+          headlineSpacing: 1.5,
+          subheadlineText: "",
+          subheadlineFont: "Oswald",
+          subheadlineSize: 22,
+          subheadlineColor: "#e2e8f0",
+          showDateChip: true,
+          dateOverrideText: "",
+          dateChipBgColor: "#ffffff",
+          dateChipTextColor: "#0f172a",
+          pillBgColor: "#f97316",
+          pillTextColor: "#ffffff",
+          pillRadius: 24,
+          pillIconType: "sunrise",
+          offerLabelText: "TICKET PRICE SLASHED TO",
+          offerLabelColor: "#f8fafc",
+          offerPreText: "FROM",
+          offerBoxBgColor: "#0ea5e9",
+          offerBoxTextColor: "#ffffff",
+          offerPriceText: "\u20b9150/-",
+          offerPriceColor: "#22c55e",
+          offerPriceSize: 108,
+          artworkAspect: "16_9",
+          artworkRadius: 24,
+          topWashOpacity: 36,
+          bottomWashOpacity: 55,
+          blockOffsetY: 0,
+        },
       },
       exportOptions: {
         format: "png",
@@ -1746,7 +1778,15 @@
   function syncSingleMovieTagCardVisibility() {
     const activeCount = state.movies.filter((m) => m.visible !== false).length;
     const layoutMode = state.design?.layoutMode;
-    const isSingleLayout = layoutMode === "single_hero_fill" || layoutMode === "single_promo_poster" || activeCount === 1;
+    const isSingleLayout =
+      layoutMode === "single_hero_fill" ||
+      layoutMode === "single_promo_poster" ||
+      layoutMode === "single_additional_show" ||
+      layoutMode === "single_price_drop" ||
+      layoutMode === "single_morning_demand" ||
+      layoutMode === "single_editorial_split" ||
+      layoutMode === "single_marquee_frame" ||
+      activeCount === 1;
 
     const tagCard = document.getElementById("singleMovieTagCard");
     if (tagCard) {
@@ -1764,6 +1804,10 @@
       if (promoControlsEl) {
         promoControlsEl.classList.toggle("hidden", !Boolean(state.design?.singlePromoQuote?.enabled));
       }
+    }
+    const studioCard = document.getElementById("singlePromoStudioCard");
+    if (studioCard) {
+      studioCard.classList.toggle("hidden", !isSingleLayout);
     }
   }
 
@@ -1975,6 +2019,56 @@
     document.getElementById("singlePromoQuoteOffsetY").value = pqOffY;
     document.getElementById("singlePromoQuoteOffsetYVal").textContent = pqOffY;
 
+    const spc = state.design.singlePromoConfig || {};
+    document.getElementById("spCfgHeadlineText").value = spc.headlineText ?? "ADDITIONAL\nSHOW";
+    setSelectValueWithFallback("spCfgHeadlineFont", spc.headlineFont || "Anton", "Anton");
+    const hSize = Number.isFinite(Number(spc.headlineSize)) ? Number(spc.headlineSize) : 72;
+    document.getElementById("spCfgHeadlineSize").value = hSize;
+    document.getElementById("spCfgHeadlineSizeVal").textContent = hSize;
+    document.getElementById("spCfgHeadlineColor").value = spc.headlineColor || "#ffffff";
+    const hSp = Number.isFinite(Number(spc.headlineSpacing)) ? Number(spc.headlineSpacing) : 1.5;
+    document.getElementById("spCfgHeadlineSpacing").value = hSp;
+    document.getElementById("spCfgHeadlineSpacingVal").textContent = hSp;
+    document.getElementById("spCfgSubheadlineText").value = spc.subheadlineText ?? "";
+    setSelectValueWithFallback("spCfgSubheadlineFont", spc.subheadlineFont || "Oswald", "Oswald");
+    const shSize = Number.isFinite(Number(spc.subheadlineSize)) ? Number(spc.subheadlineSize) : 22;
+    document.getElementById("spCfgSubheadlineSize").value = shSize;
+    document.getElementById("spCfgSubheadlineSizeVal").textContent = shSize;
+    document.getElementById("spCfgSubheadlineColor").value = spc.subheadlineColor || "#e2e8f0";
+    const offY = Number.isFinite(Number(spc.blockOffsetY)) ? Number(spc.blockOffsetY) : 0;
+    document.getElementById("spCfgBlockOffsetY").value = offY;
+    document.getElementById("spCfgBlockOffsetYVal").textContent = offY;
+    document.getElementById("spCfgShowDateChip").checked = spc.showDateChip !== false;
+    document.getElementById("spCfgDateOverrideText").value = spc.dateOverrideText ?? "";
+    document.getElementById("spCfgPillBgColor").value = spc.pillBgColor || "#f97316";
+    document.getElementById("spCfgPillTextColor").value = spc.pillTextColor || "#ffffff";
+    document.getElementById("spCfgDateChipBgColor").value = spc.dateChipBgColor || "#ffffff";
+    document.getElementById("spCfgDateChipTextColor").value = spc.dateChipTextColor || "#0f172a";
+    const pRad = Number.isFinite(Number(spc.pillRadius)) ? Number(spc.pillRadius) : 24;
+    document.getElementById("spCfgPillRadius").value = pRad;
+    document.getElementById("spCfgPillRadiusVal").textContent = pRad;
+    setSelectValueWithFallback("spCfgPillIconType", spc.pillIconType || "sunrise", "sunrise");
+    document.getElementById("spCfgOfferLabelText").value = spc.offerLabelText ?? "TICKET PRICE SLASHED TO";
+    document.getElementById("spCfgOfferPreText").value = spc.offerPreText ?? "FROM";
+    document.getElementById("spCfgOfferPriceText").value = spc.offerPriceText ?? "\u20b9150/-";
+    const opSize = Number.isFinite(Number(spc.offerPriceSize)) ? Number(spc.offerPriceSize) : 108;
+    document.getElementById("spCfgOfferPriceSize").value = opSize;
+    document.getElementById("spCfgOfferPriceSizeVal").textContent = opSize;
+    document.getElementById("spCfgOfferPriceColor").value = spc.offerPriceColor || "#22c55e";
+    document.getElementById("spCfgOfferLabelColor").value = spc.offerLabelColor || "#f8fafc";
+    document.getElementById("spCfgOfferBoxBgColor").value = spc.offerBoxBgColor || "#0ea5e9";
+    document.getElementById("spCfgOfferBoxTextColor").value = spc.offerBoxTextColor || "#ffffff";
+    setSelectValueWithFallback("spCfgArtworkAspect", spc.artworkAspect || "16_9", "auto");
+    const aRad = Number.isFinite(Number(spc.artworkRadius)) ? Number(spc.artworkRadius) : 24;
+    document.getElementById("spCfgArtworkRadius").value = aRad;
+    document.getElementById("spCfgArtworkRadiusVal").textContent = aRad;
+    const tw = Number.isFinite(Number(spc.topWashOpacity)) ? Number(spc.topWashOpacity) : 36;
+    document.getElementById("spCfgTopWashOpacity").value = tw;
+    document.getElementById("spCfgTopWashOpacityVal").textContent = tw;
+    const bw = Number.isFinite(Number(spc.bottomWashOpacity)) ? Number(spc.bottomWashOpacity) : 55;
+    document.getElementById("spCfgBottomWashOpacity").value = bw;
+    document.getElementById("spCfgBottomWashOpacityVal").textContent = bw;
+
     document.getElementById("exportFormat").value = state.exportOptions.format;
     document.getElementById("exportScale").value = String(Number(state.exportOptions.scale) === 1 ? 1 : 2);
     document.getElementById("jpgQuality").value = state.exportOptions.jpgQuality;
@@ -2136,6 +2230,93 @@
   bindInput("colorCard", "input", (el) => { state.design.customColors.card = el.value; });
   bindInput("colorAccent", "input", (el) => { state.design.customColors.accent = el.value; });
   bindInput("colorText", "input", (el) => { state.design.customColors.text = el.value; });
+  const SINGLE_BANNER_TEMPLATE_PRESETS = {
+    single_additional_show: {
+      headlineText: "ADDITIONAL\nSHOW",
+      headlineFont: "Anton",
+      headlineSize: 72,
+      headlineColor: "#ffffff",
+      headlineSpacing: 1.5,
+      subheadlineText: "",
+      pillBgColor: "#f97316",
+      pillTextColor: "#ffffff",
+      pillRadius: 24,
+      artworkAspect: "16_9",
+      artworkRadius: 24,
+      topWashOpacity: 34,
+    },
+    single_price_drop: {
+      headlineText: "SPECIAL OFFER",
+      headlineFont: "Anton",
+      headlineSize: 54,
+      headlineColor: "#ffffff",
+      subheadlineText: "",
+      offerLabelText: "TICKET PRICE SLASHED TO",
+      offerLabelColor: "#f8fafc",
+      offerPreText: "FROM",
+      offerBoxBgColor: "#0ea5e9",
+      offerBoxTextColor: "#ffffff",
+      offerPriceText: "\u20b9150/-",
+      offerPriceColor: "#22c55e",
+      offerPriceSize: 108,
+      artworkAspect: "16_9",
+      artworkRadius: 22,
+    },
+    single_morning_demand: {
+      headlineText: "ROMANTIC BLOCKBUSTER",
+      headlineFont: "Anton",
+      headlineSize: 72,
+      headlineColor: "#0f172a",
+      headlineSpacing: 1.5,
+      subheadlineText: "MASSIVE DEMAND - EARLY MORNING SHOWS",
+      subheadlineFont: "Oswald",
+      subheadlineSize: 23,
+      subheadlineColor: "#0f172a",
+      pillBgColor: "#1d4ed8",
+      pillTextColor: "#ffffff",
+      dateChipBgColor: "#ffffff",
+      dateChipTextColor: "#0f172a",
+      pillRadius: 24,
+      pillIconType: "sunrise",
+      artworkAspect: "auto",
+      artworkRadius: 20,
+      topWashOpacity: 26,
+    },
+    single_editorial_split: {
+      headlineText: "NOW SHOWING",
+      headlineFont: "Bebas Neue",
+      headlineSize: 30,
+      headlineColor: "#ffffff",
+      subheadlineText: "",
+      artworkAspect: "tall",
+      artworkRadius: 18,
+    },
+    single_marquee_frame: {
+      headlineText: "NOW IN CINEMAS",
+      headlineFont: "Cinzel",
+      headlineSize: 44,
+      headlineColor: "#ffffff",
+      headlineSpacing: 3,
+      subheadlineText: "EXPERIENCE ON THE BIG SCREEN",
+      subheadlineFont: "Plus Jakarta Sans",
+      subheadlineSize: 15,
+      subheadlineColor: "#cbd5e1",
+      artworkAspect: "auto",
+      artworkRadius: 20,
+    },
+  };
+
+  function applySingleBannerDefaultsForMode(mode, forceReset = false) {
+    const presetVals = SINGLE_BANNER_TEMPLATE_PRESETS[mode];
+    if (!presetVals) return;
+    const cfg = ensureSinglePromoConfigCfg();
+    const knownHeadlines = new Set(["", "ADDITIONAL\nSHOW", "SPECIAL OFFER", "ROMANTIC BLOCKBUSTER", "NOW SHOWING", "NOW IN CINEMAS"]);
+    if (forceReset || knownHeadlines.has(String(cfg.headlineText || ""))) {
+      Object.assign(cfg, presetVals, { blockOffsetY: 0 });
+      populateFormFromState();
+    }
+  }
+
   bindInput("layoutMode", "change", (el) => {
     if (el.disabled) return;
     state.design.layoutMode = el.value;
@@ -2143,6 +2324,8 @@
       ensureSinglePromoQuoteCfg().enabled = true;
       const pqChk = document.getElementById("singlePromoQuoteEnabled");
       if (pqChk) pqChk.checked = true;
+    } else if (SINGLE_BANNER_TEMPLATE_PRESETS[el.value]) {
+      applySingleBannerDefaultsForMode(el.value, false);
     }
     renderMoviesList();
   });
@@ -2258,6 +2441,104 @@
     document.getElementById("singlePromoQuoteOffsetXVal").textContent = "0";
     document.getElementById("singlePromoQuoteOffsetY").value = 0;
     document.getElementById("singlePromoQuoteOffsetYVal").textContent = "0";
+    scheduleRender();
+  });
+  function ensureSinglePromoConfigCfg() {
+    if (!state.design.singlePromoConfig || typeof state.design.singlePromoConfig !== "object") {
+      state.design.singlePromoConfig = {
+        headlineText: "ADDITIONAL\nSHOW",
+        headlineFont: "Anton",
+        headlineSize: 72,
+        headlineColor: "#ffffff",
+        headlineSpacing: 1.5,
+        subheadlineText: "",
+        subheadlineFont: "Oswald",
+        subheadlineSize: 22,
+        subheadlineColor: "#e2e8f0",
+        showDateChip: true,
+        dateOverrideText: "",
+        dateChipBgColor: "#ffffff",
+        dateChipTextColor: "#0f172a",
+        pillBgColor: "#f97316",
+        pillTextColor: "#ffffff",
+        pillRadius: 24,
+        pillIconType: "sunrise",
+        offerLabelText: "TICKET PRICE SLASHED TO",
+        offerLabelColor: "#f8fafc",
+        offerPreText: "FROM",
+        offerBoxBgColor: "#0ea5e9",
+        offerBoxTextColor: "#ffffff",
+        offerPriceText: "\u20b9150/-",
+        offerPriceColor: "#22c55e",
+        offerPriceSize: 108,
+        artworkAspect: "16_9",
+        artworkRadius: 24,
+        topWashOpacity: 36,
+        bottomWashOpacity: 55,
+        blockOffsetY: 0,
+      };
+    }
+    return state.design.singlePromoConfig;
+  }
+  bindInput("spCfgHeadlineText", "input", (el) => { ensureSinglePromoConfigCfg().headlineText = el.value; });
+  bindInput("spCfgHeadlineFont", "change", (el) => { ensureSinglePromoConfigCfg().headlineFont = el.value; });
+  bindInput("spCfgHeadlineSize", "input", (el) => {
+    ensureSinglePromoConfigCfg().headlineSize = Number(el.value);
+    document.getElementById("spCfgHeadlineSizeVal").textContent = el.value;
+  });
+  bindInput("spCfgHeadlineColor", "input", (el) => { ensureSinglePromoConfigCfg().headlineColor = el.value; });
+  bindInput("spCfgHeadlineSpacing", "input", (el) => {
+    ensureSinglePromoConfigCfg().headlineSpacing = Number(el.value);
+    document.getElementById("spCfgHeadlineSpacingVal").textContent = el.value;
+  });
+  bindInput("spCfgSubheadlineText", "input", (el) => { ensureSinglePromoConfigCfg().subheadlineText = el.value; });
+  bindInput("spCfgSubheadlineFont", "change", (el) => { ensureSinglePromoConfigCfg().subheadlineFont = el.value; });
+  bindInput("spCfgSubheadlineSize", "input", (el) => {
+    ensureSinglePromoConfigCfg().subheadlineSize = Number(el.value);
+    document.getElementById("spCfgSubheadlineSizeVal").textContent = el.value;
+  });
+  bindInput("spCfgSubheadlineColor", "input", (el) => { ensureSinglePromoConfigCfg().subheadlineColor = el.value; });
+  bindInput("spCfgBlockOffsetY", "input", (el) => {
+    ensureSinglePromoConfigCfg().blockOffsetY = Number(el.value);
+    document.getElementById("spCfgBlockOffsetYVal").textContent = el.value;
+  });
+  bindInput("spCfgShowDateChip", "change", (el) => { ensureSinglePromoConfigCfg().showDateChip = el.checked; });
+  bindInput("spCfgDateOverrideText", "input", (el) => { ensureSinglePromoConfigCfg().dateOverrideText = el.value; });
+  bindInput("spCfgPillBgColor", "input", (el) => { ensureSinglePromoConfigCfg().pillBgColor = el.value; });
+  bindInput("spCfgPillTextColor", "input", (el) => { ensureSinglePromoConfigCfg().pillTextColor = el.value; });
+  bindInput("spCfgDateChipBgColor", "input", (el) => { ensureSinglePromoConfigCfg().dateChipBgColor = el.value; });
+  bindInput("spCfgDateChipTextColor", "input", (el) => { ensureSinglePromoConfigCfg().dateChipTextColor = el.value; });
+  bindInput("spCfgPillRadius", "input", (el) => {
+    ensureSinglePromoConfigCfg().pillRadius = Number(el.value);
+    document.getElementById("spCfgPillRadiusVal").textContent = el.value;
+  });
+  bindInput("spCfgPillIconType", "change", (el) => { ensureSinglePromoConfigCfg().pillIconType = el.value; });
+  bindInput("spCfgOfferLabelText", "input", (el) => { ensureSinglePromoConfigCfg().offerLabelText = el.value; });
+  bindInput("spCfgOfferPreText", "input", (el) => { ensureSinglePromoConfigCfg().offerPreText = el.value; });
+  bindInput("spCfgOfferPriceText", "input", (el) => { ensureSinglePromoConfigCfg().offerPriceText = el.value; });
+  bindInput("spCfgOfferPriceSize", "input", (el) => {
+    ensureSinglePromoConfigCfg().offerPriceSize = Number(el.value);
+    document.getElementById("spCfgOfferPriceSizeVal").textContent = el.value;
+  });
+  bindInput("spCfgOfferPriceColor", "input", (el) => { ensureSinglePromoConfigCfg().offerPriceColor = el.value; });
+  bindInput("spCfgOfferLabelColor", "input", (el) => { ensureSinglePromoConfigCfg().offerLabelColor = el.value; });
+  bindInput("spCfgOfferBoxBgColor", "input", (el) => { ensureSinglePromoConfigCfg().offerBoxBgColor = el.value; });
+  bindInput("spCfgOfferBoxTextColor", "input", (el) => { ensureSinglePromoConfigCfg().offerBoxTextColor = el.value; });
+  bindInput("spCfgArtworkAspect", "change", (el) => { ensureSinglePromoConfigCfg().artworkAspect = el.value; });
+  bindInput("spCfgArtworkRadius", "input", (el) => {
+    ensureSinglePromoConfigCfg().artworkRadius = Number(el.value);
+    document.getElementById("spCfgArtworkRadiusVal").textContent = el.value;
+  });
+  bindInput("spCfgTopWashOpacity", "input", (el) => {
+    ensureSinglePromoConfigCfg().topWashOpacity = Number(el.value);
+    document.getElementById("spCfgTopWashOpacityVal").textContent = el.value;
+  });
+  bindInput("spCfgBottomWashOpacity", "input", (el) => {
+    ensureSinglePromoConfigCfg().bottomWashOpacity = Number(el.value);
+    document.getElementById("spCfgBottomWashOpacityVal").textContent = el.value;
+  });
+  document.getElementById("btnApplySingleTemplatePreset")?.addEventListener("click", () => {
+    applySingleBannerDefaultsForMode(state.design.layoutMode, true);
     scheduleRender();
   });
   bindInput("highlightPoster", "change", (el) => { state.design.highlightPoster = el.checked; });

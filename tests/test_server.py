@@ -1056,10 +1056,10 @@ class MovieScheduleServerTests(unittest.TestCase):
             seeded = app.read_presets_store()
             self.assertEqual(len(seeded), len(shipped_list))
             grand_visible = app.filter_presets_for_scope(seeded, "grand-cinemas")
-            self.assertEqual(len(grand_visible), 26)
+            self.assertEqual(len(grand_visible), 31)
             self.assertTrue(all(p["data"].get("useTemplateHeaderFooter") for p in grand_visible))
             rag_visible = app.filter_presets_for_scope(seeded, "raghavendra-cinemas")
-            self.assertEqual(len(rag_visible), 26)
+            self.assertEqual(len(rag_visible), 31)
             self.assertIn("raghavendra-cinemas", [p["id"] for p in rag_visible])
 
             # Existing custom preset stays intact when merging missing shipped presets
@@ -1833,6 +1833,30 @@ class MovieScheduleServerTests(unittest.TestCase):
                 design["singlePromoQuote"]["text"],
                 "Best Single Screen Theater in Bengaluru to Experience",
             )
+
+        for suffix, expected_mode in (
+            ("single-additional-show", "single_additional_show"),
+            ("single-price-drop", "single_price_drop"),
+            ("single-morning-demand", "single_morning_demand"),
+            ("single-editorial-split", "single_editorial_split"),
+            ("single-marquee-frame", "single_marquee_frame"),
+        ):
+            self.assertIn(f'value="{expected_mode}"', index_html)
+            for owner in ("grand-cinemas", "raghavendra-cinemas"):
+                pid = f"{owner}-style-{suffix}"
+                self.assertIn(pid, by_id)
+                self.assertEqual(by_id[pid]["owner"], owner)
+                self.assertEqual(by_id[pid]["data"]["design"]["layoutMode"], expected_mode)
+                self.assertIn("singlePromoConfig", by_id[pid]["data"]["design"])
+        for ctrl in (
+            "singlePromoStudioCard",
+            "spCfgHeadlineText",
+            "spCfgOfferPriceText",
+            "spCfgPillBgColor",
+            "spCfgArtworkAspect",
+        ):
+            self.assertIn(ctrl, index_html)
+            self.assertIn(ctrl, app_js)
 
 if __name__ == "__main__":
     unittest.main()
