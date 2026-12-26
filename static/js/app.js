@@ -2921,7 +2921,9 @@
   function remoteSyncToastSuffix(data) {
     const rs = data?.remoteSync;
     if (!rs || !rs.attempted) return "";
-    return rs.ok ? " • Synced to server" : " (local only; server sync failed)";
+    if (rs.ok) return " • Synced to server";
+    const reason = rs.error ? `: ${rs.error}` : "";
+    return ` (saved locally; queued for server sync${reason})`;
   }
 
   async function saveStateToTarget(targetKey) {

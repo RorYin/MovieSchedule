@@ -1924,12 +1924,84 @@ def apply_encrypted_sync_push(
 
 def push_sync_action_to_remote(
     action_payload: dict[str, Any],
-    timeout: float = 8.0,
+    timeout: float = 20.0,
+    queue_on_failure: bool = True,
 ) -> dict[str, Any]:
     """Encrypt a save/delete payload with AUTH_SECRET and push it to PythonAnywhere."""
     if not is_encrypted_push_client_mode():
         return {"attempted": False, "ok": False, "skipped": True}
     base_url = get_template_sync_server_url()
+    ok, resp_data, err_msg = _send_encrypted_sync_envelope(base_url, action_payload, timeout=timeout)
+    if ok:
+        return {"attempted": True, "ok": True, "response": resp_data}
+    if queue_on_failure:
+        _enqueue_pending_sync(action_payload, err_msg)
+    return {"attempted": True, "ok": False, "error": err_msg, "queued": queue_on_failure}
+
+
+_SYNC_QUEUE_LOCK = threading.Lock()
+_LAST_SYNC_STATUS: dict[str, str] = {"lastError": "", "lastSuccessAt": ""}
+
+
+def _pending_sync_path() -> Path:
+    return DATA_DIR / "pending_sync.json"
+
+
+def _read_pending_sync_queue() -> list[dict[str, Any]]:
+    path = _pending_sync_path()
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return [x for x in data if isinstance(x, dict)] if isinstance(data, list) else []
+    except (OSError, json.JSONDecodeError):
+        return []
+
+
+def _write_pending_sync_queue(items: list[dict[str, Any]]) -> None:
+    path = _pending_sync_path()
+    if not items:
+        if path.is_file():
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        return
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(items, indent=2), encoding="utf-8")
+
+
+def _pending_sync_dedupe_key(action_payload: dict[str, Any]) -> str:
+    act = str(action_payload.get("action") or "")
+    scope = str(action_payload.get("scope") or "*")
+    if act in ("save_template", "delete_template"):
+        return f"tpl:{scope}:{action_payload.get('filename') or ''}"
+    if act in ("save_preset", "delete_preset"):
+        pid = (action_payload.get("preset") or {}).get("id") or action_payload.get("presetId") or ""
+        return f"preset:{scope}:{pid}"
+    return f"{act}:{scope}:{action_payload.get('sourceFilename') or ''}"
+
+
+def _enqueue_pending_sync(action_payload: dict[str, Any], error_msg: str) -> None:
+    with _SYNC_QUEUE_LOCK:
+        items = _read_pending_sync_queue()
+        key = _pending_sync_dedupe_key(action_payload)
+        items = [it for it in items if _pending_sync_dedupe_key(it.get("payload") or {}) != key]
+        items.append(
+            {
+                "payload": action_payload,
+                "queuedAt": datetime.now(timezone.utc).isoformat(),
+                "lastError": error_msg,
+            }
+        )
+        _write_pending_sync_queue(items[-100:])
+
+
+def _send_encrypted_sync_envelope(
+    base_url: str,
+    action_payload: dict[str, Any],
+    timeout: float = 20.0,
+) -> tuple[bool, dict[str, Any], str]:
     try:
         envelope = encrypt_sync_payload(action_payload)
         req = urllib.request.Request(
@@ -1940,7 +2012,9 @@ def push_sync_action_to_remote(
         )
         with subscriptions._urlopen_with_cert(req, timeout=timeout) as resp:
             resp_data = json.loads(resp.read().decode("utf-8"))
-        return {"attempted": True, "ok": bool(resp_data.get("ok", True)), "response": resp_data}
+        _LAST_SYNC_STATUS["lastError"] = ""
+        _LAST_SYNC_STATUS["lastSuccessAt"] = datetime.now(timezone.utc).isoformat()
+        return True, resp_data, ""
     except urllib.error.HTTPError as exc:
         err_msg = f"HTTP {exc.code}"
         try:
@@ -1949,41 +2023,96 @@ def push_sync_action_to_remote(
                 err_msg = str(err_body["error"])
         except Exception:
             pass
-        return {"attempted": True, "ok": False, "error": err_msg}
+        _LAST_SYNC_STATUS["lastError"] = err_msg
+        return False, {}, err_msg
     except (urllib.error.URLError, TimeoutError, OSError, PermissionError, ValueError) as exc:
-        return {"attempted": True, "ok": False, "error": str(exc)}
+        err_msg = str(exc)
+        _LAST_SYNC_STATUS["lastError"] = err_msg
+        return False, {}, err_msg
+
+
+def flush_pending_sync_pushes(timeout: float = 20.0) -> dict[str, Any]:
+    """Flush any queued local saves up to PythonAnywhere before pulling remote state."""
+    if not is_encrypted_push_client_mode():
+        return {"flushed": 0, "remaining": len(_read_pending_sync_queue())}
+    base_url = get_template_sync_server_url()
+    with _SYNC_QUEUE_LOCK:
+        queue = _read_pending_sync_queue()
+        if not queue:
+            return {"flushed": 0, "remaining": 0}
+        flushed = 0
+        remaining: list[dict[str, Any]] = []
+        for idx, item in enumerate(queue):
+            payload = item.get("payload")
+            if not isinstance(payload, dict):
+                continue
+            ok, _, err_msg = _send_encrypted_sync_envelope(base_url, payload, timeout=timeout)
+            if ok:
+                flushed += 1
+            else:
+                item["lastError"] = err_msg
+                remaining.append(item)
+                remaining.extend(queue[idx + 1 :])
+                break
+        _write_pending_sync_queue(remaining)
+        return {"flushed": flushed, "remaining": len(remaining)}
 
 
 def push_all_local_to_remote_server(
     owner_scope: str | None = None,
-    timeout: float = 12.0,
+    timeout: float = 25.0,
 ) -> dict[str, Any]:
     """Encrypt and push all visible local templates & user-modified presets to PythonAnywhere."""
     if not is_template_sync_client_mode():
         return {"ok": False, "error": "Remote sync URL is not configured."}
     if not get_sync_encryption_secret():
         return {"ok": False, "error": "AUTH_SECRET is not configured for encrypted sync."}
+    flush_pending_sync_pushes(timeout=timeout)
     scope = str(owner_scope or "*").strip() or "*"
     exported_tpls = export_public_templates(cinema_filter=None if scope == "*" else scope)["templates"]
     visible_presets = filter_presets_for_scope(read_presets_store(), scope)
     push_presets = [p for p in visible_presets if p.get("userModified")]
-    res = push_sync_action_to_remote(
-        {
-            "action": "full_push",
-            "scope": scope,
-            "templates": [{"filename": t["filename"], "raw": t["raw"]} for t in exported_tpls],
-            "presets": push_presets,
-        },
-        timeout=timeout,
-    )
-    if not res.get("ok"):
-        raise RuntimeError(res.get("error") or "Encrypted push to server failed.")
-    resp_data = res.get("response") or {}
+
+    applied_tpls = 0
+    for t in exported_tpls:
+        res = push_sync_action_to_remote(
+            {
+                "action": "save_template",
+                "scope": scope,
+                "filename": t["filename"],
+                "raw": t["raw"],
+            },
+            timeout=timeout,
+            queue_on_failure=False,
+        )
+        if not res.get("ok"):
+            raise RuntimeError(res.get("error") or f"Failed to push template {t['filename']} to server.")
+        applied_tpls += 1
+
+    applied_presets = 0
+    if push_presets:
+        res_p = push_sync_action_to_remote(
+            {
+                "action": "full_push",
+                "scope": scope,
+                "templates": [],
+                "presets": push_presets,
+            },
+            timeout=timeout,
+            queue_on_failure=False,
+        )
+        if not res_p.get("ok"):
+            raise RuntimeError(res_p.get("error") or "Failed to push presets to server.")
+        applied_presets = int((res_p.get("response") or {}).get("appliedPresets", len(push_presets)))
+
+    with _SYNC_QUEUE_LOCK:
+        _write_pending_sync_queue([])
+
     return {
         "ok": True,
         "serverUrl": get_template_sync_server_url(),
-        "appliedTemplates": int(resp_data.get("appliedTemplates", len(exported_tpls))),
-        "appliedPresets": int(resp_data.get("appliedPresets", len(push_presets))),
+        "appliedTemplates": applied_tpls,
+        "appliedPresets": applied_presets,
     }
 
 
@@ -2076,9 +2205,11 @@ def export_public_templates(
 def _merge_remote_presets_into_store(
     remote_presets: list[Any],
     owner_scope: str | None = None,
+    protected_ids: set[str] | None = None,
 ) -> tuple[int, int, list[dict[str, Any]]]:
     """Merge presets pulled from PythonAnywhere into local PRESETS_PATH."""
     local_presets = read_presets_store()
+    protected = protected_ids or set()
     default_by_id = {
         str(item.get("id") or "").strip(): item
         for item in read_default_presets()
@@ -2100,6 +2231,9 @@ def _merge_remote_presets_into_store(
             continue
         pid = str(remote_item.get("id") or "").strip()
         if not pid or not isinstance(remote_item.get("data"), dict):
+            continue
+        if pid in protected:
+            unchanged_count += 1
             continue
         owner = get_preset_owner(remote_item)
         if owner_scope and owner_scope != "*" and owner != owner_scope:
@@ -2137,9 +2271,9 @@ def _merge_remote_presets_into_store(
 
 def sync_templates_from_remote_server(
     owner_scope: str | None = None,
-    timeout: float = 10.0,
+    timeout: float = 12.0,
 ) -> dict[str, Any]:
-    """Pull templates and presets from PythonAnywhere /api/public/templates into local storage."""
+    """Flush queued local saves first, then pull templates & presets from PythonAnywhere."""
     base_url = get_template_sync_server_url()
     if not base_url:
         return {
@@ -2151,9 +2285,22 @@ def sync_templates_from_remote_server(
             "unchangedCount": 0,
             "updatedPresetsCount": 0,
             "unchangedPresetsCount": 0,
+            "flushedPendingCount": 0,
             "templates": list_templates(owner_scope=owner_scope),
             "presets": filter_presets_for_scope(read_presets_store(), owner_scope),
         }
+
+    flush_res = flush_pending_sync_pushes(timeout=max(timeout, 20.0))
+    pending_after_flush = _read_pending_sync_queue()
+    protected_tpls: set[str] = set()
+    protected_presets: set[str] = set()
+    for it in pending_after_flush:
+        pl = it.get("payload") or {}
+        if pl.get("filename"):
+            protected_tpls.add(str(pl["filename"]))
+        pid = (pl.get("preset") or {}).get("id") or pl.get("presetId")
+        if pid:
+            protected_presets.add(str(pid))
 
     qs: dict[str, str] = {"includePresets": "1"}
     if owner_scope and owner_scope != "*":
@@ -2181,6 +2328,9 @@ def sync_templates_from_remote_server(
             continue
         fname = str(item.get("filename") or "").strip()
         if not fname or not TEMPLATE_FILENAME_RE.match(fname):
+            continue
+        if fname in protected_tpls:
+            unchanged_count += 1
             continue
         raw_obj = item.get("raw") if isinstance(item.get("raw"), dict) else item.get("data")
         if not isinstance(raw_obj, dict):
@@ -2244,6 +2394,7 @@ def sync_templates_from_remote_server(
         upd_presets, unch_presets, visible_presets = _merge_remote_presets_into_store(
             remote_presets,
             owner_scope=owner_scope,
+            protected_ids=protected_presets,
         )
     else:
         upd_presets, unch_presets = 0, 0
@@ -2257,6 +2408,8 @@ def sync_templates_from_remote_server(
         "unchangedCount": unchanged_count,
         "updatedPresetsCount": upd_presets,
         "unchangedPresetsCount": unch_presets,
+        "flushedPendingCount": flush_res.get("flushed", 0),
+        "pendingSyncCount": flush_res.get("remaining", 0),
         "templates": list_templates(owner_scope=owner_scope),
         "presets": visible_presets,
     }
@@ -2669,6 +2822,9 @@ def dispatch_request(
                     "templateSyncEnabled": is_template_sync_client_mode(),
                     "templateSyncUrl": get_template_sync_server_url(),
                     "encryptedPushEnabled": is_encrypted_push_client_mode(),
+                    "pendingSyncCount": len(_read_pending_sync_queue()),
+                    "lastSyncError": _LAST_SYNC_STATUS.get("lastError", ""),
+                    "lastSyncSuccessAt": _LAST_SYNC_STATUS.get("lastSuccessAt", ""),
                 }
             )
 

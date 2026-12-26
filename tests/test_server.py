@@ -2263,6 +2263,64 @@ class MovieScheduleServerTests(unittest.TestCase):
             self.assertEqual(decrypted["action"], "save_preset")
             self.assertEqual(decrypted["preset"]["id"], "custom-push-test")
 
+        # 3. Failed push queues into pending_sync.json and flushes BEFORE pulling remote state
+        pending_tpl_dir = Path(self._tmpdir.name) / "pending_tpls"
+        pending_presets_file = Path(self._tmpdir.name) / "pending_presets.json"
+        pending_tpl_dir.mkdir(parents=True, exist_ok=True)
+        pending_presets_file.write_text("[]", encoding="utf-8")
+        flushed_urls: list[str] = []
+
+        class _PullResp:
+            def read(self) -> bytes:
+                return json.dumps({
+                    "ok": True,
+                    "templates": [],
+                    "presets": [{"id": "offline-queued", "name": "Stale Remote", "data": {"design": {"theme": "ember"}}}],
+                }).encode("utf-8")
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        def _offline_open(req, timeout=20.0):
+            raise urllib.error.URLError("offline")
+
+        def _online_open(req, timeout=20.0):
+            flushed_urls.append(req.full_url)
+            if req.full_url.endswith("/api/sync/templates/push"):
+                return _PushResp()
+            return _PullResp()
+
+        with (
+            patch.object(app, "TEMPLATE_DIR", pending_tpl_dir),
+            patch.object(app, "PRESETS_PATH", pending_presets_file),
+            patch.dict(
+                os.environ,
+                {"AUTH_SECRET": auth_secret, "SUBSCRIPTION_SERVER_URL": "https://cineschedule.pythonanywhere.com"},
+                clear=False,
+            ),
+        ):
+            with patch("subscriptions._urlopen_with_cert", side_effect=_offline_open):
+                st_off, _, raw_off = self._request(
+                    "/api/presets",
+                    method="POST",
+                    body={"id": "offline-queued", "name": "Offline Gold", "data": {"design": {"theme": "midnight"}}},
+                )
+                self.assertEqual(st_off, 200)
+                off_json = json.loads(raw_off.decode("utf-8"))
+                self.assertFalse(off_json["remoteSync"]["ok"])
+                self.assertTrue(off_json["remoteSync"]["queued"])
+                self.assertEqual(len(app._read_pending_sync_queue()), 1)
+
+            with patch("subscriptions._urlopen_with_cert", side_effect=_online_open):
+                st_sync, _, raw_sync = self._request("/api/templates/pull-remote", method="POST", body={})
+                self.assertEqual(st_sync, 200)
+                sync_json = json.loads(raw_sync.decode("utf-8"))
+                self.assertEqual(sync_json["flushedPendingCount"], 1)
+                self.assertEqual(sync_json["pendingSyncCount"], 0)
+                self.assertEqual(len(app._read_pending_sync_queue()), 0)
+                self.assertTrue(flushed_urls[0].endswith("/api/sync/templates/push"))
+
 
 if __name__ == "__main__":
     unittest.main()
