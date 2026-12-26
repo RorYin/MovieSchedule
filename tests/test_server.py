@@ -1853,6 +1853,9 @@ class MovieScheduleServerTests(unittest.TestCase):
             "spCfgHeadlineText",
             "spCfgOfferPriceText",
             "spCfgPillBgColor",
+            "spCfgShowTimings",
+            "spCfgTimingSizeScale",
+            "spCfgArtworkScale",
             "spCfgArtworkAspect",
         ):
             self.assertIn(ctrl, index_html)

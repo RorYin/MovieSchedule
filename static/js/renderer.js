@@ -792,7 +792,7 @@ window.CineRenderer = (() => {
 
   function computeSmartTimingLayout(ctx, timings, maxWidth, availHeight, design, maxPerRow = Infinity, maxFontOverride = Infinity) {
     const mode = design?.timingSizeMode || "auto";
-    const scaleMult = Math.max(0.5, Math.min(1.5, (Number(design?.timingScale) || 105) / 100));
+    const scaleMult = Math.max(0.5, Math.min(1.9, (Number(design?.timingScale) || 105) / 100));
 
     let maxFont = 23;
     let minFont = 13;
@@ -836,7 +836,7 @@ window.CineRenderer = (() => {
 
   function computePipeTimingLayout(ctx, timings, maxWidth, availHeight, design, maxPerRow = Infinity, maxFontOverride = Infinity) {
     const mode = design?.timingSizeMode || "auto";
-    const scaleMult = Math.max(0.5, Math.min(1.5, (Number(design?.timingScale) || 105) / 100));
+    const scaleMult = Math.max(0.5, Math.min(1.9, (Number(design?.timingScale) || 105) / 100));
 
     let maxFont = 25;
     let minFont = 13;
@@ -2712,6 +2712,9 @@ window.CineRenderer = (() => {
       offerPriceText: str(userCfg.offerPriceText, base.offerPriceText || "\u20b9150/-"),
       offerPriceColor: str(userCfg.offerPriceColor || base.offerPriceColor, "#22c55e"),
       offerPriceSize: num(userCfg.offerPriceSize, base.offerPriceSize || 108),
+      showTimings: userCfg.showTimings !== false,
+      timingSizeScale: num(userCfg.timingSizeScale, base.timingSizeScale ?? 120),
+      artworkScale: num(userCfg.artworkScale, base.artworkScale ?? 100),
       artworkAspect: str(userCfg.artworkAspect || base.artworkAspect, "auto"),
       artworkRadius: num(userCfg.artworkRadius, base.artworkRadius ?? 24),
       topWashOpacity: num(userCfg.topWashOpacity, base.topWashOpacity ?? 36),
@@ -2923,7 +2926,7 @@ window.CineRenderer = (() => {
     const pillMaxW = Math.min(area.w - 40, 760);
     const leftTitleText = String(movie.title || "UNTITLED").toUpperCase();
     let leftFontSize = 30;
-    let rightFontSize = primaryTimes.length <= 1 ? 42 : primaryTimes.length === 2 ? 32 : 24;
+    let rightFontSize = Math.round((primaryTimes.length <= 1 ? 42 : primaryTimes.length === 2 ? 32 : 24) * Math.max(0.7, Math.min(1.45, cfg.timingSizeScale / 115)));
 
     ctx.save();
     ctx.font = getDisplayFont("Oswald", leftFontSize, 700);
@@ -3074,12 +3077,18 @@ window.CineRenderer = (() => {
     ctx.fillRect(area.x - 40, area.y, area.w + 80, area.h);
     ctx.restore();
 
-    const hasTimings = (movie.timings && movie.timings.length) || (movie.audioShows && movie.audioShows.length);
-    const bottomCalloutH = hasTimings ? 230 : 185;
+    const hasTimings = cfg.showTimings && ((movie.timings && movie.timings.length) || (movie.audioShows && movie.audioShows.length));
+    const calloutH = 160;
+    const calloutY = area.y + area.h - calloutH - 8 + cfg.blockOffsetY;
     const titleSectionH = 88;
-    const maxArtH = Math.max(240, area.h - bottomCalloutH - titleSectionH - 28);
+    const reservedTimingH = hasTimings ? 195 : 22;
+    const baseMaxArtH = Math.max(210, calloutY - area.y - titleSectionH - reservedTimingH - 20);
+    const scaledMaxArtH = Math.max(
+      180,
+      Math.min(calloutY - area.y - titleSectionH - 24, Math.round(baseMaxArtH * (cfg.artworkScale / 100)))
+    );
     const maxArtW = Math.min(area.w - 28, 900);
-    const { w: artW, h: artH } = resolvePromoArtworkSize(maxArtW, maxArtH, pImg, cfg.artworkAspect);
+    const { w: artW, h: artH } = resolvePromoArtworkSize(maxArtW, scaledMaxArtH, pImg, cfg.artworkAspect);
     const artX = centerX - artW / 2;
     const artY = area.y + 8;
     const artRadius = Math.max(8, cfg.artworkRadius);
@@ -3142,22 +3151,40 @@ window.CineRenderer = (() => {
     ctx.restore();
 
     if (hasTimings) {
-      cursorY += 6;
-      drawMovieShowtimeGroups(
+      const availTimingH = Math.max(84, calloutY - 14 - cursorY);
+      const effectiveDesign = {
+        ...state.design,
+        timingScale: Math.max(
+          60,
+          Math.min(185, Math.round(((Number(state.design?.timingScale) || 105) * cfg.timingSizeScale) / 100))
+        ),
+        timingSizeMode: cfg.timingSizeScale >= 120 ? "large" : state.design?.timingSizeMode || "auto",
+      };
+      const timingBoxW = area.w - 60;
+      const measuredH = drawMovieShowtimeGroups(
         ctx,
         movie,
         area.x + 30,
         cursorY,
-        area.w - 60,
-        56,
-        { centerAlign: true, pillStyle: state.design.pillStyle },
-        state.design,
+        timingBoxW,
+        availTimingH,
+        { centerAlign: true, pillStyle: state.design.pillStyle, unclamped: true, dryRun: true },
+        effectiveDesign,
         palette
       );
-      cursorY += 62;
+      const drawTimingY = cursorY + Math.max(0, Math.round((availTimingH - (measuredH || availTimingH)) / 2));
+      drawMovieShowtimeGroups(
+        ctx,
+        movie,
+        area.x + 30,
+        drawTimingY,
+        timingBoxW,
+        availTimingH,
+        { centerAlign: true, pillStyle: state.design.pillStyle, unclamped: true },
+        effectiveDesign,
+        palette
+      );
     }
-
-    const calloutY = Math.max(cursorY + 14, area.y + area.h - 175 + cfg.blockOffsetY);
     const leftBlockX = area.x + 28;
     const leftBlockW = Math.round(area.w * 0.44);
 
@@ -3338,7 +3365,7 @@ window.CineRenderer = (() => {
     const iconSize = 36;
     const iconSlot = hasIcon ? iconSize + 14 : 0;
 
-    let tFontSize = 30;
+    let tFontSize = Math.round(30 * Math.max(0.7, Math.min(1.45, cfg.timingSizeScale / 115)));
     ctx.save();
     ctx.font = getDisplayFont("Oswald", tFontSize, 700);
     const maxRibbonW = cardW - 56;

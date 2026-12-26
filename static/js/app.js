@@ -194,6 +194,9 @@
           offerPriceText: "\u20b9150/-",
           offerPriceColor: "#22c55e",
           offerPriceSize: 108,
+          showTimings: true,
+          timingSizeScale: 120,
+          artworkScale: 100,
           artworkAspect: "16_9",
           artworkRadius: 24,
           topWashOpacity: 36,
@@ -2058,6 +2061,13 @@
     document.getElementById("spCfgOfferLabelColor").value = spc.offerLabelColor || "#f8fafc";
     document.getElementById("spCfgOfferBoxBgColor").value = spc.offerBoxBgColor || "#0ea5e9";
     document.getElementById("spCfgOfferBoxTextColor").value = spc.offerBoxTextColor || "#ffffff";
+    document.getElementById("spCfgShowTimings").checked = spc.showTimings !== false;
+    const tScale = Number.isFinite(Number(spc.timingSizeScale)) ? Number(spc.timingSizeScale) : 120;
+    document.getElementById("spCfgTimingSizeScale").value = tScale;
+    document.getElementById("spCfgTimingSizeScaleVal").textContent = tScale;
+    const aScale = Number.isFinite(Number(spc.artworkScale)) ? Number(spc.artworkScale) : 100;
+    document.getElementById("spCfgArtworkScale").value = aScale;
+    document.getElementById("spCfgArtworkScaleVal").textContent = aScale;
     setSelectValueWithFallback("spCfgArtworkAspect", spc.artworkAspect || "16_9", "auto");
     const aRad = Number.isFinite(Number(spc.artworkRadius)) ? Number(spc.artworkRadius) : 24;
     document.getElementById("spCfgArtworkRadius").value = aRad;
@@ -2471,6 +2481,9 @@
         offerPriceText: "\u20b9150/-",
         offerPriceColor: "#22c55e",
         offerPriceSize: 108,
+        showTimings: true,
+        timingSizeScale: 120,
+        artworkScale: 100,
         artworkAspect: "16_9",
         artworkRadius: 24,
         topWashOpacity: 36,
@@ -2524,6 +2537,15 @@
   bindInput("spCfgOfferLabelColor", "input", (el) => { ensureSinglePromoConfigCfg().offerLabelColor = el.value; });
   bindInput("spCfgOfferBoxBgColor", "input", (el) => { ensureSinglePromoConfigCfg().offerBoxBgColor = el.value; });
   bindInput("spCfgOfferBoxTextColor", "input", (el) => { ensureSinglePromoConfigCfg().offerBoxTextColor = el.value; });
+  bindInput("spCfgShowTimings", "change", (el) => { ensureSinglePromoConfigCfg().showTimings = el.checked; });
+  bindInput("spCfgTimingSizeScale", "input", (el) => {
+    ensureSinglePromoConfigCfg().timingSizeScale = Number(el.value);
+    document.getElementById("spCfgTimingSizeScaleVal").textContent = el.value;
+  });
+  bindInput("spCfgArtworkScale", "input", (el) => {
+    ensureSinglePromoConfigCfg().artworkScale = Number(el.value);
+    document.getElementById("spCfgArtworkScaleVal").textContent = el.value;
+  });
   bindInput("spCfgArtworkAspect", "change", (el) => { ensureSinglePromoConfigCfg().artworkAspect = el.value; });
   bindInput("spCfgArtworkRadius", "input", (el) => {
     ensureSinglePromoConfigCfg().artworkRadius = Number(el.value);

@@ -1210,7 +1210,21 @@
 
               <div class="fade-focus-box">
                 <div class="fade-focus-header">
-                  <span>Poster Frame &amp; Atmospheric Wash</span>
+                  <span>Poster Frame, Timings &amp; Atmospheric Wash</span>
+                  <label class="checkbox-label small">
+                    <input id="spCfgShowTimings" type="checkbox" checked />
+                    <span>Show Timings</span>
+                  </label>
+                </div>
+                <div class="slider-grid mt-6">
+                  <label class="field">
+                    <span>Banner Timing Size (<span id="spCfgTimingSizeScaleVal">120</span>%)</span>
+                    <input id="spCfgTimingSizeScale" type="range" min="65" max="175" step="5" value="120" />
+                  </label>
+                  <label class="field">
+                    <span>Artwork Frame Scale (<span id="spCfgArtworkScaleVal">100</span>%)</span>
+                    <input id="spCfgArtworkScale" type="range" min="60" max="120" step="2" value="100" />
+                  </label>
                 </div>
                 <div class="field-row-2">
                   <label class="field">
